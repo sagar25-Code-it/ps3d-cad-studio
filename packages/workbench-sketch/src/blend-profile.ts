@@ -1,4 +1,4 @@
-import { type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicEndTangents, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { add, badShape, circumcircle, dist, normalize, polar, sampleCurveToFitPoints, scale, splineFromPoints, sub, turn, type ShapeIds, type SketchShape } from "./curve-math.js";
 
 /**
@@ -36,6 +36,14 @@ export function curveEnds(entity: SketchEntity): readonly CurveEnd[] {
     return [
       { entityId: entity.id, which: "start", point: entity.start, outward: scale(travel(entity.start), -1) },
       { entityId: entity.id, which: "end", point: entity.end, outward: travel(entity.end) }
+    ];
+  }
+  if (entity.kind === "conic") {
+    // The conic leaves its start toward its apex and arrives at its end away from it.
+    const tangents = conicEndTangents(entity);
+    return [
+      { entityId: entity.id, which: "start", point: entity.start, outward: scale(tangents.start, -1) },
+      { entityId: entity.id, which: "end", point: entity.end, outward: tangents.end }
     ];
   }
   if (entity.kind === "spline") {

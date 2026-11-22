@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { SketchEntity, Vec2, WorkbenchProject, WorkbenchSketchConstraint } from "../packages/workbench-core/src/index.js";
 import {
   CONIC_RHO_MAX,
@@ -31,6 +33,7 @@ import { dynamicFieldsFor, measureFromCursor, solveDynamicInput } from "../packa
 import { fieldErrorsFor, resolveDynamicEntry } from "../packages/workbench-sketch/src/dynamic-entry.js";
 import { entityExtents } from "../packages/workbench-sketch/src/index.js";
 import { entitiesInSelectionBox } from "../packages/workbench-sketch/src/selection.js";
+import { mirrorEntities, patternEntities, transformEntities } from "../packages/workbench-sketch/src/transform-tools.js";
 import { offsetEntities, trimAt, type SketchEditContext, type SketchEditResult } from "../packages/workbench-sketch/src/edit-tools.js";
 import { nextClickPrompt } from "../packages/workbench-sketch/src/tool-prompts.js";
 import { SKETCH_KEYMAP_COMMANDS } from "../packages/workbench-sketch/src/hotkeys.js";
@@ -38,6 +41,16 @@ import { parseDxf, writeSketchDxf } from "../packages/workbench-sketch/src/dxf.j
 import { parseSvg, writeSketchSvg } from "../packages/workbench-sketch/src/svg.js";
 import { sketchCurvesOnPlane } from "../apps/studio-web/src/sketch-reference.js";
 import { sketchFrameOf } from "../packages/workbench-geometry/src/index.js";
+import { CommandIcon } from "../apps/studio-web/src/ui/CommandIcon.js";
+import { ConicInspector, readRhoText } from "../apps/studio-web/src/workspaces/sketch/ConicInspector.js";
+import { DynamicInputBox } from "../apps/studio-web/src/workspaces/SketchWorkspace.js";
+import { dimensionHandles, resolveDirectSketchDimension, solverPointRef } from "../apps/studio-web/src/workspaces/sketch/dimension-points.js";
+import { nearestEntityId } from "../packages/workbench-sketch/src/edit-tools.js";
+import { shapeSnapRelations } from "../packages/workbench-sketch/src/shape-snap-relations.js";
+import { typedShapeIntent } from "../packages/workbench-sketch/src/typed-shape-intent.js";
+import { renderWorkspaceMarkup } from "./sketch-ui3-dimensions.test.js";
+import { PS3D_AI_COMMAND_RECIPES, createPs3dCollaborationGuide, handleWorkbenchMcpTool } from "../packages/workbench-mcp/src/index.js";
+import { buildBlendCurve } from "../packages/workbench-sketch/src/blend-profile.js";
 import { assert, equal, near, type TestCase } from "./test-kit.js";
 import { buildSolid, committedSketch, meshStats, solidOf } from "./pipeline-kit.js";
 
@@ -627,6 +640,180 @@ export const conicCurveTests: readonly TestCase[] = [
       equal(copies.length, 1, "the reference layer copies the conic");
       const copy = copies[0]!;
       assert(copy.kind === "conic" && copy.construction && copy.rho === 0.7 && Math.abs(copy.apex[1] - 30) < 1e-6, "as a construction conic with the same rho and apex");
+    }
+  },
+  {
+    name: "Conic drawing joints: a start or end clicked on another curve's end is joined to it, the apex click on a point is joined to the apex, and typed values add no dimension",
+    run: () => {
+      const existing = line("l", [-20, 0], [0, 0]);
+      const sketch = projectWith([existing]).sketch;
+      const built = buildConicShape([[0, 0], [40, 0], [20, 30], [20, 15]], ids);
+      assert(built.ok, "the conic builds");
+      if (!built.ok) return;
+      const endpoint = { kind: "endpoint" as const, point: [0, 0] as Vec2, entityId: "entity:l", selector: "end" as const, distanceMm: 0 };
+      const relations = shapeSnapRelations({ tool: "conic", shape: built.value, placed: [{ point: [0, 0], primary: endpoint }, { point: [40, 0] }, { point: [20, 30] }, { point: [20, 15] }], sketch, newId: () => `constraint:snap-${(serial += 1)}` });
+      equal(relations.length, 1, "one joint");
+      const joint = relations[0]!;
+      assert(joint.kind === "coincident" && joint.points?.join(",") === "end,start" && joint.entityIds.join(",") === `entity:l,${built.value.entities[0]!.id}`, "the line's end is joined to the conic's start");
+      const onApex = shapeSnapRelations({ tool: "conic", shape: built.value, placed: [{ point: [0, 0] }, { point: [40, 0] }, { point: [20, 30], primary: { kind: "endpoint", point: [20, 30], entityId: "entity:l", selector: "start", distanceMm: 0 } }, { point: [20, 15] }], sketch, newId: () => `constraint:snap-${(serial += 1)}` });
+      assert(onApex.some((relation) => relation.points?.[1] === "apex"), "an apex click on a point is joined to the apex");
+      equal(typedShapeIntent({ tool: "conic", shape: built.value, typed: { length: 40, rho: 0.5 }, newId: () => `constraint:t-${(serial += 1)}` }).length, 0, "typed values on the conic tool add no dimension (rho is a property of the curve, not a solver dimension)");
+    }
+  },
+  {
+    name: "Conic in the Sketch workspace: it is drawn, shows its legs, the rho handle and the Rho inspector when selected, and the conic tool, every edit tool and dimension mode render with nothing written to the console",
+    run: () => {
+      const project = projectWith([conic("p", [0, 0], [40, 0], [20, 30], 0.35), line("l", [-30, 0], [-10, 8]), { id: "entity:c", kind: "circle", center: [60, 20], radiusMm: 5, construction: false }]);
+      const written: string[] = [];
+      const { error, warn } = console;
+      console.error = (...args: unknown[]): void => { written.push(args.map(String).join(" ").slice(0, 200)); };
+      console.warn = console.error;
+      let plain = "";
+      let selected = "";
+      try {
+        plain = renderWorkspaceMarkup(project, {});
+        selected = renderWorkspaceMarkup(project, { selectedId: "entity:p" });
+        for (const tool of ["conic", "line", "arc"]) renderWorkspaceMarkup(project, { tool });
+        for (const editTool of ["offset", "mirror", "pattern", "move", "rotate", "scale", "stretch", "corner", "fillet", "chamfer", "trim", "extend", "split", "jog", "delete-curve", "offset-move", "make-path", "break"]) renderWorkspaceMarkup(project, { editTool });
+        renderWorkspaceMarkup(project, { dimensionMode: true });
+        renderWorkspaceMarkup(project, { dimensionMode: true, selectedId: "entity:p", displayUnit: "in" });
+      } finally { console.error = error; console.warn = warn; }
+      equal(JSON.stringify(written), "[]", "React wrote nothing");
+      assert(plain.includes('data-selection-id="entity:p"'), "the conic is drawn as a selectable curve");
+      assert(!plain.includes("conic-legs"), "its legs are hidden until it is selected");
+      assert(selected.includes("conic-legs"), "the dashed legs to the apex show when it is selected");
+      assert(selected.includes("Drag Conic rho 0.35") && selected.includes("Drag Conic apex"), "the rho and apex handles are on the canvas with their names");
+      assert(selected.includes('aria-label="Rho of the conic, a number from 0.01 to 0.99"') && selected.includes("ellipse arc"), "the inspector shows the Rho field and the kind of arc");
+    }
+  },
+  {
+    name: "Conic transforms: mirror keeps rho and a symmetric relation that holds, a pattern copies it, rotate and an uneven scale keep it the same conic",
+    run: () => {
+      const shape = conic("p", [10, 0], [40, 5], [22, 30], 0.62);
+      const axis = line("axis", [0, -10], [0, 40]);
+      const project = projectWith([shape, axis]);
+      const mirrored = mirrorEntities(context(project), ["entity:p", "entity:axis"]);
+      assert(mirrored.ok && mirrored.value.addConstraints.length === 1, "mirror plans one symmetric relation for the conic");
+      const committed = commit(project, mirrored);
+      const copy = committed.sketch.entities.find((entity): entity is Conic => entity.kind === "conic" && entity.id !== "entity:p");
+      assert(copy !== undefined, "a mirrored copy exists");
+      if (copy !== undefined) {
+        const ends = [copy.start, copy.end].map((point) => point.join(",")).sort().join("|");
+        equal(ends, [[-10, 0], [-40, 5]].map((point) => point.join(",")).sort().join("|"), "its ends are the mirrored ends");
+        near(copy.apex[0], -22, 1e-6, "its apex is the mirrored apex");
+        equal(copy.rho, 0.62, "and rho is the same");
+      }
+      const patterned = patternEntities(context(project), ["entity:p"], { kind: "rectangular", countX: 3, countY: 1, dxMm: 100, dyMm: 0 });
+      assert(patterned.ok && patterned.value.addEntities.length === 2 && patterned.value.addEntities.every((entity) => entity.kind === "conic" && entity.rho === 0.62), "a pattern makes conic copies with the same rho");
+      const turned = transformEntities(context(project), ["entity:p"], { kind: "rotate", angleDeg: 90, center: [0, 0] }, false);
+      assert(turned.ok, "rotate plans");
+      if (turned.ok) {
+        const rotated = turned.value.updateEntities[0];
+        assert(rotated?.kind === "conic" && Math.abs(rotated.start[0] - 0) < 1e-9 && Math.abs(rotated.start[1] - 10) < 1e-9 && rotated.rho === 0.62, "a quarter turn moves the ends and keeps rho");
+      }
+      // An affine map keeps a conic a conic with the same rho: the stretched curve passes through the stretched points of the original.
+      const stretched = transformEntities(context(project), ["entity:p"], { kind: "scale", factor: 2, factorY: 0.5, center: [0, 0] }, false);
+      assert(stretched.ok, "an uneven scale plans");
+      if (stretched.ok) {
+        const out = stretched.value.updateEntities[0];
+        assert(out?.kind === "conic", "still a conic");
+        if (out?.kind === "conic") {
+          equal(out.rho, 0.62, "rho is unchanged by an affine map");
+          for (const t of [0.2, 0.5, 0.8]) {
+            const original = conicPointAt(shape, t);
+            const mapped = conicPointAt(out, t);
+            near(mapped[0], original[0] * 2, 1e-9, `the point at ${t} is stretched (x)`);
+            near(mapped[1], original[1] * 0.5, 1e-9, `the point at ${t} is stretched (y)`);
+          }
+        }
+      }
+    }
+  },
+  {
+    name: "Conic over MCP: a sketch edit that adds a conic previews and applies, a conic with a bad rho is refused by the preview, and the recipe names the kind",
+    run: async () => {
+      const guide = await createPs3dCollaborationGuide();
+      const guideAcknowledgement = { manifestSha256: String(guide["manifestSha256"]), understood: true };
+      const project = projectWith([]);
+      const edit = (entity: unknown): Record<string, unknown> => ({ kind: "apply-sketch-edit", operationId: `operation:mcp-conic-${(serial += 1)}`, expectedRevision: project.revision, removeEntityIds: [], updateEntities: [], addEntities: [entity], addConstraints: [], label: "Draw conic" });
+      const good = edit({ id: "entity:m", kind: "conic", start: [0, 0], end: [40, 0], apex: [20, 30], rho: 0.4, construction: false });
+      const preview = await handleWorkbenchMcpTool("ps3d_preview_operation", { project, operation: good, guideAcknowledgement });
+      assert(preview.isError !== true, `the preview works: ${JSON.stringify(preview.structuredContent).slice(0, 300)}`);
+      const applied = await handleWorkbenchMcpTool("ps3d_apply_preview", { project, operation: good, receipt: preview.structuredContent["receipt"], confirmed: true, guideAcknowledgement });
+      assert(applied.isError !== true, "the apply works");
+      const saved = (applied.structuredContent["project"] as WorkbenchProject).sketch.entities.find((entity) => entity.id === "entity:m");
+      assert(saved?.kind === "conic" && saved.rho === 0.4, "the conic is in the project with its rho");
+      const bad = await handleWorkbenchMcpTool("ps3d_preview_operation", { project, operation: edit({ id: "entity:m", kind: "conic", start: [0, 0], end: [40, 0], apex: [20, 30], rho: 1.5, construction: false }), guideAcknowledgement });
+      assert(bad.isError === true && /rho/iu.test(JSON.stringify(bad.structuredContent)), `a rho of 1.5 is refused and says why: ${JSON.stringify(bad.structuredContent).slice(0, 200)}`);
+      assert(PS3D_AI_COMMAND_RECIPES.some((recipe) => /conic/u.test(JSON.stringify(recipe))), "the sketch edit recipe lists the conic kind");
+    }
+  },
+  {
+    name: "Conic blend: a Blend curve from a conic end leaves it along the conic's own end tangent (no kink)",
+    run: () => {
+      const shape = conic("p", [0, 0], [40, 0], [20, 30], 0.5);
+      const far = line("far", [90, -80], [120, -80]);
+      const blended = buildBlendCurve([shape, far], [40, 0], [90, -80], 1, 3, ids);
+      assert(blended.ok, `the blend is built: ${blended.ok ? "" : blended.diagnostics[0]?.message}`);
+      if (!blended.ok) return;
+      const spline = blended.value.entities[0]!;
+      assert(spline.kind === "spline", "the blend is a spline");
+      if (spline.kind !== "spline") return;
+      const [a, b] = [spline.fitPoints[0]!, spline.fitPoints[1]!];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const tangent: Vec2 = [20 / Math.hypot(20, 30), -30 / Math.hypot(20, 30)];
+      assert(((b[0] - a[0]) * tangent[0] + (b[1] - a[1]) * tangent[1]) / length > 0.98, "it leaves along the direction the conic arrives in (away from the apex)");
+    }
+  },
+  {
+    name: "Conic canvas: hover and click find the curve (not its empty bulge), Fit sees its exact box, and the Dimension tool dimensions its ends like any point",
+    run: () => {
+      const shape = conic("p", [0, 0], [40, 0], [20, 30], 0.5);
+      const project = projectWith([shape]);
+      equal(nearestEntityId(project.sketch, [20, 15.2], 0.5), "entity:p", "a pointer next to the shoulder finds the conic");
+      equal(nearestEntityId(project.sketch, [20, 25], 0.5), undefined, "a pointer near the apex (off the curve) finds nothing");
+      const bounds = analyzeWorkbenchSketch(project.sketch).boundsMm;
+      near(bounds.max[1], 15, 1e-6, "Fit frames the curve (its top is the shoulder, not the apex)");
+      // The Dimension tool: three points to pick, and a driving distance from a fixed point to a conic end.
+      const handles = dimensionHandles(shape);
+      equal(handles.map((handle) => handle.handle).join(","), "start,end,apex", "start, end and apex are offered");
+      equal(solverPointRef(handles[0]!), "start", "the start can be driven");
+      equal(solverPointRef(handles[2]!), "apex", "and the apex");
+      const direct = resolveDirectSketchDimension([handles[0]!, handles[1]!]);
+      assert(direct !== undefined && direct.between !== undefined && Math.abs(direct.valueMm - 40) < 1e-9, "the two ends make a drivable distance of 40 mm");
+      const anchor: SketchEntity = { id: "entity:anchor", kind: "point", point: [-30, 0], construction: false };
+      const driven = addConstraint(projectWith([anchor, shape], [{ id: "constraint:fix-anchor", kind: "fixed", entityIds: ["entity:anchor"] }]), { id: "constraint:d1", kind: "distance", entityIds: ["entity:anchor", "entity:p"], points: ["self", "start"], valueMm: 25, dimension: "aligned" });
+      assert(driven.ok, `a distance from a fixed point to a conic end is accepted: ${driven.ok ? "" : driven.diagnostics[0]?.message}`);
+      if (driven.ok) {
+        const moved = conicOf(driven.value.project, "entity:p");
+        near(Math.hypot(moved.start[0] + 30, moved.start[1]), 25, 1e-6, "and the conic's start is 25 mm from it");
+        near(moved.rho, 0.5, 0, "rho is not touched by the solver");
+      }
+    }
+  },
+  {
+    name: "Conic UI render: the inspector shows rho, the kind of arc and the length; the typed input shows rho without a length unit; the icon is drawn",
+    run: () => {
+      const shape = conic("p", [0, 0], [40, 0], [20, 30], 0.35);
+      const noop = (): void => undefined;
+      const html = renderToStaticMarkup(createElement(ConicInspector, { entity: shape, onSetRho: noop, onMessage: noop }));
+      assert(html.includes(">Rho<") && html.includes('value="0.35"'), "the inspector shows rho 0.35");
+      assert(html.includes("ellipse arc"), "and says what kind of arc that is");
+      assert(html.includes("Arc length") && html.includes("Shoulder"), "with the length and the shoulder point");
+      assert(renderToStaticMarkup(createElement(ConicInspector, { entity: { ...shape, rho: 0.5 }, onSetRho: noop, onMessage: noop })).includes("parabola"), "rho 0.5 reads as a parabola");
+      assert(renderToStaticMarkup(createElement(ConicInspector, { entity: { ...shape, rho: 0.8 }, onSetRho: noop, onMessage: noop })).includes("hyperbola arc"), "and above 0.5 as a hyperbola arc");
+      // The typed text of the inspector field.
+      const read = readRhoText("0,25");
+      assert(read.ok && read.rho === 0.25, "a decimal comma is read");
+      for (const text of ["", "abc", "0", "1", "0.005", "1.2", "5 mm"]) assert(!readRhoText(text).ok, `"${text}" is refused`);
+      assert(readRhoText("0.01").ok && readRhoText("0.99").ok, "the limits themselves are accepted");
+      // The floating input at the apex step: one field named Rho, no unit, the live value to three places.
+      const fields = dynamicFieldsFor("conic", 3);
+      const box = renderToStaticMarkup(createElement(DynamicInputBox, { unit: "mm", fields, live: { rho: 0.4321 }, text: {}, errors: {}, position: [10, 10], setRef: noop, onChange: noop, onFocus: noop, onBlur: noop, onCommit: () => true, onCancel: noop, onTab: noop }));
+      assert(box.includes("Rho") && box.includes('value="0.432"'), "the live rho shows to three places");
+      assert(!box.includes("<small>mm</small>") && !box.includes("<small>in</small>"), "with no length unit");
+      assert(box.includes("0.01 to 0.99"), "and the limits in its accessible name");
+      assert(renderToStaticMarkup(createElement(CommandIcon, { name: "conic" })).includes('data-icon="conic"'), "the conic icon is drawn");
     }
   },
   {
