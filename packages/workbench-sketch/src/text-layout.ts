@@ -214,7 +214,8 @@ function thicken(path: TextPath, half: number, toleranceMm: number): TextPath[] 
     ...offsetSide(points, false, half, -1).reverse(),
     ...capPoints(points[0]!, [-leftNormal(startDirection)[0], -leftNormal(startDirection)[1]], [-startDirection[0], -startDirection[1]], half)
   ];
-  return [polygonPath(outline)];
+  // An outer outline runs counter-clockwise, like the outlines of the block font, so it counts as ink and not as a hole.
+  return [polygonPath(polygonArea(outline) < 0 ? outline.reverse() : outline)];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -409,7 +410,7 @@ export function textLoops(entity: TextLayoutInput): readonly TextLoop[] {
   });
 }
 
-/** The ink area of a text made of closed outlines: the sum of its loops (holes subtract). */
+/** The ink area of a text made of closed outlines: the sum of its loops (holes subtract). Bold strokes that cross each other (the bar of an A) count the crossing twice. */
 export function textInkAreaMm2(entity: TextLayoutInput): number {
   return textLoops(entity).reduce((sum, loop) => sum + loop.areaMm2, 0);
 }

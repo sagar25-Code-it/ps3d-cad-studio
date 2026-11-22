@@ -107,6 +107,7 @@ function roleOf(sketch: WorkbenchSketch, pick: DimensionPick): Role | string {
     case "arc":
     case "ellipse":
     case "rectangle": return { type: "point", id: entity.id, ref: "center", kind: entity.kind };
+    case "text": return "A text has one dimension, its height (click the text on its own to set it); for a distance, pick a line, a circle, an arc, a rectangle or a point.";
     default: return "A spline takes reference dimensions only; pick a line, a circle, an arc, a rectangle or a point.";
   }
 }

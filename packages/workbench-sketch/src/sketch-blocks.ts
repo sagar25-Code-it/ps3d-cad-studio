@@ -65,7 +65,7 @@ function transformEntity(entity: SketchEntity, id: string, move: (point: Vec2) =
     case "rectangle": return { ...base, kind: "rectangle", center: move(entity.center), widthMm: entity.widthMm * factor, heightMm: entity.heightMm * factor, rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
     case "point": return { ...base, kind: "point", point: move(entity.point) };
     case "spline": return { ...base, kind: "spline", fitPoints: entity.fitPoints.map((point) => move(point)) };
-    case "text": return { ...entity, ...base, position: move(entity.position), heightMm: entity.heightMm * factor, rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
+    case "text": return { ...entity, ...base, position: move(entity.position), heightMm: entity.heightMm * factor, ...(entity.boldMm === undefined ? {} : { boldMm: entity.boldMm * factor }), rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
   }
 }
 

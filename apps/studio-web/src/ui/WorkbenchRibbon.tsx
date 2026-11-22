@@ -176,7 +176,7 @@ const CURVE_TOOLS: readonly { readonly id: SketchTool; readonly icon: string; re
   { id: "circle-tangent-2", icon: "circle", label: "2-tangent circle", hint: "two curves + radius" },
   { id: "blend", icon: "spline", label: "Blend curve", hint: "two curve ends" },
   { id: "profile", icon: "line", label: "Profile", hint: "lines + arcs" },
-  { id: "text", icon: "text", label: "Text", hint: "stroke font" },
+  { id: "text", icon: "text", label: "Text", hint: "block or stroke" },
   { id: "block", icon: "copy", label: "Insert block", hint: "saved group" }
 ];
 

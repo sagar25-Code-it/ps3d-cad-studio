@@ -3085,7 +3085,8 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     if (entity.kind === "ellipse") return <ellipse className={cls} cx={entity.center[0]} cy={-entity.center[1]} rx={entity.majorRadiusMm} ry={entity.minorRadiusMm} transform={`rotate(${-entity.rotationDeg} ${entity.center[0]} ${-entity.center[1]})`} />;
     if (entity.kind === "point") return <circle className={`${cls} sketch-point`} cx={entity.point[0]} cy={-entity.point[1]} r={(hit ? 9 : 3.5) * px} />;
     if (entity.kind === "spline") return <path className={cls} d={sampleSplineToBound(entity.fitPoints).map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
-    if (entity.kind === "text") return <path className={hit ? `${cls} sketch-text-hit` : cls} d={textPathData(entity)} />;
+    // The letters of a block (or bold) text are ink: the inside of a letter picks the text too. Single-line strokes are picked at the line.
+    if (entity.kind === "text") return <path className={hit && (entity.font === "block" || (entity.boldMm ?? 0) > 0) ? `${cls} sketch-text-hit` : cls} d={textPathData(entity)} />;
     return <path className={cls} d={arcPathData(entity.start, entity.mid, entity.end)} />;
   };
   if (reference) return <g data-reference-id={entity.id}>{geometry("sketch-entity reference", false)}</g>;

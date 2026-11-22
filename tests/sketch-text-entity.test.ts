@@ -21,10 +21,22 @@ import { distanceToText, pointInTextInk, textTouchesRect } from "../packages/wor
 import { entitiesUnderPoint, distanceToEntity } from "../packages/workbench-sketch/src/select-other.js";
 import { entitiesInSelectionBox, selectionRect } from "../packages/workbench-sketch/src/selection.js";
 import { dragSketchHandle, grabHandlesOf } from "../packages/workbench-sketch/src/drag.js";
-import { mirrorEntities } from "../packages/workbench-sketch/src/transform-tools.js";
+import { resolveDimensionPair } from "../packages/workbench-sketch/src/dimension-pick.js";
+import { sketchBounds } from "../packages/workbench-sketch/src/index.js";
+import { copySketchSelection, parseClipboard, pasteSketchClipboard, serializeClipboard } from "../packages/workbench-sketch/src/sketch-clipboard.js";
+import { insertSketchBlock, makeSketchBlock } from "../packages/workbench-sketch/src/sketch-blocks.js";
+import { offsetEntities } from "../packages/workbench-sketch/src/offset-tools.js";
+import { breakAtCrossings, extendAt, powerTrim, trimAt } from "../packages/workbench-sketch/src/trim-extend.js";
+import { breakAtIntersections } from "../packages/workbench-sketch/src/break-intersections.js";
+import { deleteCurveHeal, jogLine, splitAt } from "../packages/workbench-sketch/src/split-jog.js";
+import { planPattern } from "../packages/workbench-sketch/src/pattern-path.js";
+import { makePath } from "../packages/workbench-sketch/src/make-path.js";
+import { mirrorEntities, transformEntities } from "../packages/workbench-sketch/src/transform-tools.js";
 import { writeSketchDxf, parseDxf } from "../packages/workbench-sketch/src/dxf.js";
 import { writeSketchSvg } from "../packages/workbench-sketch/src/svg.js";
 import { planEditText, planExplodeText, planPlaceText, planTextHeight, readTextFields, defaultTextFields, textEntityFrom, textFieldsOf, type TextSettings } from "../packages/workbench-sketch/src/text-plans.js";
+import { designOf, type DesignSketchFeature, type DesignSolidFeature } from "../packages/workbench-core/src/index.js";
+import { rebuildSolidFeature, replayAllBodies } from "../apps/studio-web/src/design-regeneration.js";
 import { sketchCurvesOnPlane } from "../apps/studio-web/src/sketch-reference.js";
 import { sketchFrameOf } from "../packages/workbench-geometry/src/index.js";
 import { createGeneralSolidBody } from "../apps/studio-web/src/general-modeling.js";
@@ -467,7 +479,18 @@ export const sketchTextEntityTests: readonly TestCase[] = [
       assert(plain.paths.every((path) => !path.closed), "a plain L is one open stroke");
       assert(bold.paths.length === 1 && bold.paths[0]!.closed, "a bold L is one closed outline");
       // The L is a 4 x 6 stroke path of total length 10; thickened by 0.3 on each side the ink area is about 10 x 0.6 plus the caps.
-      near(Math.abs(textInkAreaMm2(boldText)), 10 * 0.6 + Math.PI * 0.3 * 0.3, 0.2, "ink area of a thickened stroke");
+      near(textInkAreaMm2(boldText), 10 * 0.6 + Math.PI * 0.3 * 0.3, 0.2, "ink area of a thickened stroke (positive: it is ink, not a hole)");
+      assert(textLoops(boldText).every((loop) => !loop.hole), "a thickened open stroke is an outer outline");
+      // Every character thickens to finite, closed, counter-clockwise outlines at any height and turn, and bounds a region.
+      for (const character of ALL_CHARACTERS.replace(" ", "")) {
+        for (const height of [4, 40]) {
+          const entity = textOf(character, { font: "stroke", heightMm: height, boldMm: height / 12, rotationDeg: 17 });
+          const layout = layoutText(entity);
+          assert(layout.paths.length > 0 && layout.paths.every((path) => path.closed), `${character}: bold outlines are closed`);
+          assert(textPolylines(entity, 0.01).every((line) => line.points.every((point) => Number.isFinite(point[0]) && Number.isFinite(point[1]))), `${character}: bold outlines are finite`);
+          assert(textInkAreaMm2(entity) > 0 && detectSketchProfiles(sketchWith([entity])).length > 0, `${character}: bold text has ink and bounds a region`);
+        }
+      }
       const extents = bold.extents!;
       near(extents.min[0], -0.3, 0.02, "the outline reaches half a stroke width past the centre line");
       assert(detectSketchProfiles(sketchWith([boldText])).length === 1, "and bounds a region");
@@ -509,6 +532,131 @@ export const sketchTextEntityTests: readonly TestCase[] = [
       assert(preview.isError !== true, `a text previews: ${preview.content[0]?.text ?? ""}`);
       const refused = await handleWorkbenchMcpTool("ps3d_preview_operation", { project, operation: { ...operation, entity: { ...operation.entity, font: "serif" } }, guideAcknowledgement });
       assert(refused.isError === true && /font/u.test(refused.content[0]?.text ?? ""), "a bad font is refused and named");
+    }
+  },
+  {
+    name: "Sketch text with the other tools: Fit sees it, a distance to it is refused in words, and a text is one name in the lists",
+    run: () => {
+      const entity = textOf("PS3D", { position: [100, 50] });
+      const line: SketchEntity = { id: "entity:l", kind: "line", start: [0, 0], end: [10, 0], construction: false };
+      const bounds = sketchBounds([entity, line]);
+      near(bounds.max[0], layoutText(entity).extents!.max[0], 1e-9, "the sketch bounds (Fit) include the letters");
+      assert(bounds.max[0] > 125, "far right of the anchor");
+      near(bounds.max[1], 60, 1e-9, "and their height");
+      const pair = resolveDimensionPair(sketchWith([entity, line]), { entityId: entity.id }, { entityId: line.id });
+      assert(pair.status === "none" && /height/u.test(pair.message), "a distance to a text is refused and the message names the height dimension");
+    }
+  },
+  {
+    name: "Sketch text copy and blocks: copy and paste keep a text as text (new id, shifted), a block turns and scales it, a patterned copy is still text",
+    run: () => {
+      const entity = textOf("PS3D", { font: "stroke", boldMm: 0.2, letterSpacing: 0.1, position: [3, 4] });
+      const sketch = sketchWith([entity]);
+      const copied = must(copySketchSelection(sketch, [entity.id]));
+      const reread = must(parseClipboard(serializeClipboard(copied)));
+      equal(JSON.stringify(reread.entities[0]), JSON.stringify(entity), "the clipboard text form holds the text exactly");
+      const pasted = must(pasteSketchClipboard({ sketch, newId: nextId }, reread, { offsetMm: [10, 0] }));
+      const copy = pasted.addEntities[0] as SketchTextEntity;
+      assert(isSketchTextEntity(copy) && copy.id !== entity.id && copy.text === "PS3D" && copy.position[0] === 13 && copy.boldMm === 0.2, "pasted: a text with its own id, moved, settings kept");
+      const bad = parseClipboard(serializeClipboard(copied).replace("PS3D", "x".repeat(300)));
+      assert(!bad.ok, "a clipboard text that breaks the limits is refused when read");
+      const block = must(makeSketchBlock("Label", [entity], []));
+      const inserted = must(insertSketchBlock(block, [0, 0], { rotationDeg: 90, scale: 2 }, { entity: () => nextId("entity"), constraint: () => nextId("constraint") }));
+      const placed = inserted.entities[0] as SketchTextEntity;
+      assert(isSketchTextEntity(placed) && Math.abs(placed.heightMm - 20) < 1e-9 && Math.abs(placed.rotationDeg - 90) < 1e-9, "a block insert turns the text and doubles its height");
+    }
+  },
+  {
+    name: "Sketch text Move, Rotate and Scale: a move and a turn keep the text, a uniform scale changes its height (and bold offset), a stretch is refused and a size outside the limits is refused with the numbers",
+    run: () => {
+      const entity = textOf("PS3D", { font: "stroke", boldMm: 0.5, position: [10, 0] });
+      const sketch = sketchWith([entity]);
+      const context = { sketch, newId: nextId };
+      const moved = must(transformEntities(context, [entity.id], { kind: "move", dxMm: 5, dyMm: 2 }, false));
+      equal(JSON.stringify((moved.updateEntities[0] as SketchTextEntity).position), "[15,2]", "moved");
+      const turned = must(transformEntities(context, [entity.id], { kind: "rotate", angleDeg: 90, center: [0, 0] }, false));
+      const turnedText = turned.updateEntities[0] as SketchTextEntity;
+      near(turnedText.rotationDeg, 90, 1e-9, "turned by the angle");
+      near(turnedText.position[1], 10, 1e-9, "about the centre");
+      const scaled = must(transformEntities(context, [entity.id], { kind: "scale", factor: 0.5, center: [0, 0] }, false));
+      const small = scaled.updateEntities[0] as SketchTextEntity;
+      near(small.heightMm, 5, 1e-9, "a uniform scale scales the height");
+      near(small.boldMm ?? 0, 0.25, 1e-9, "and the bold offset");
+      near(small.position[0], 5, 1e-9, "and the anchor");
+      const applied = must(run(projectWith([entity]), { kind: "apply-sketch-edit", ...scaled }));
+      assert(applied.project.sketch.entities.every(isSketchTextEntity), "the scaled sketch still holds the text and validates");
+      const stretched = transformEntities(context, [entity.id], { kind: "scale", factor: 2, factorY: 1, center: [0, 0] }, false);
+      assert(!stretched.ok && /Explode/u.test(stretched.diagnostics[0]!.message), "a stretch is refused and the way round is named");
+      const big = textOf("PS3D", { id: "entity:big", heightMm: 20 });
+      const huge = transformEntities({ sketch: sketchWith([big]), newId: nextId }, [big.id], { kind: "scale", factor: 100, center: [0, 0] }, false);
+      assert(!huge.ok && /2000/u.test(huge.diagnostics[0]!.message), "a text scaled beyond 1000 mm is refused with the size it would get");
+    }
+  },
+  {
+    name: "Sketch text with the edit tools: none of Offset, Trim, Extend, Break, Split, Jog, Delete Curve, Pattern or Make Path throws on a sketch that holds text, and each answers in words or works",
+    run: () => {
+      const entity = textOf("PS3D", { position: [0, 0] });
+      const line: SketchEntity = { id: "entity:cut", kind: "line", start: [-5, 5], end: [60, 5], construction: false };
+      const sketch = sketchWith([entity, line]);
+      const context = { sketch, newId: nextId };
+      const answers: readonly [string, () => { readonly ok: boolean }][] = [
+        ["offset text", () => offsetEntities(context, [entity.id], 2)],
+        ["offset line", () => offsetEntities(context, [line.id], 2)],
+        ["trim text", () => trimAt(context, entity.id, [2, 2])],
+        ["trim the line across text", () => trimAt(context, line.id, [30, 5])],
+        ["extend text", () => extendAt(context, entity.id, [2, 2])],
+        ["power trim", () => powerTrim(context, [[-2, 5], [30, 5]])],
+        ["break at crossings", () => breakAtCrossings(context, [])],
+        ["break at intersections", () => breakAtIntersections(context)],
+        ["split text", () => splitAt(context, entity.id, [2, 2])],
+        ["jog text", () => jogLine(context, entity.id, [2, 2], { offsetMm: 2, widthMm: 2 } as never)],
+        ["delete curve text", () => deleteCurveHeal(context, entity.id)],
+        ["pattern text", () => planPattern(context, [entity.id], { kind: "rectangular", countX: 3, countY: 1, dxMm: 50, dyMm: 0, angleDeg: 0, extent: false } as never)],
+        ["make path text", () => makePath(sketch, [entity.id])]
+      ];
+      for (const [name, act] of answers) {
+        let outcome: { readonly ok: boolean } | undefined;
+        try { outcome = act(); } catch (error) { throw new Error(`${name} threw: ${error instanceof Error ? error.message : String(error)}`); }
+        assert(typeof outcome.ok === "boolean", `${name} answers`);
+      }
+      // The text was not touched by tools that were not about it: the line trimmed across the text leaves the text alone.
+      const trimmed = trimAt(context, line.id, [30, 5]);
+      if (trimmed.ok) assert(!trimmed.value.updateEntities.some((candidate) => candidate.id === entity.id) && !trimmed.value.removeEntityIds.includes(entity.id), "trimming a line across the text does not touch the text");
+      const patterned = planPattern(context, [entity.id], { kind: "rectangular", countX: 3, countY: 1, dxMm: 50, dyMm: 0, angleDeg: 0, extent: false } as never);
+      assert(patterned.ok, "a pattern of the text plans");
+      if (patterned.ok) {
+        const applied = must(run(projectWith([entity]), { kind: "apply-sketch-edit", ...patterned.value })).project;
+        const texts = applied.sketch.entities.filter(isSketchTextEntity);
+        equal(texts.length, 3, "the associative pattern makes two more texts, still editable");
+        equal(texts.map((text) => text.position[0]).join(), "0,50,100", "spaced by the pattern distance");
+        must(validateWorkbenchProject(JSON.parse(JSON.stringify(applied)) as unknown));
+      }
+    }
+  },
+  {
+    name: "Sketch text in the timeline: the text sketch is finished and extruded through the real operations, replays, and survives a save and a load",
+    run: async () => {
+      let project = must(run(createWorkbenchProject("project:text-timeline"), { kind: "new-design-sketch", plane: "datum:xy" })).project;
+      project = must(run(project, { kind: "add-sketch-entity", entity: textOf("PS3D", { id: "entity:label", position: [2, 2] }) })).project;
+      project = must(run(project, { kind: "commit-design-sketch", featureId: "feature:text-sketch", name: "Label" })).project;
+      const sketchFeature = designOf(project).features[0] as DesignSketchFeature;
+      const profiles = detectSketchProfiles(sketchFeature.sketch);
+      const top = profiles.filter((profile) => !profiles.some((other) => (other.holes ?? []).some((hole) => hole.id === profile.id)));
+      const feature: DesignSolidFeature = { id: "feature:text-extrude", name: "Extrude label", kind: "extrude", suppressed: false, sketchFeatureId: sketchFeature.id, profileIds: top.map((profile) => profile.ref ?? profile.id), valueMm: 3, bodyId: "general-body:label" };
+      const built = await rebuildSolidFeature(feature, sketchFeature);
+      assert(built.ok, `the label extrudes: ${built.ok ? "" : built.message}`);
+      if (!built.ok) return;
+      project = must(run(project, { kind: "add-design-solid", feature, body: built.body })).project;
+      const body = project.part.generalBodies!.find((candidate) => candidate.id === "general-body:label")!;
+      const expected = textInkAreaMm2(textOf("PS3D")) * 3;
+      near(solidMetrics(body.positionsMm, body.indices).volumeMm3, expected, expected * 0.005, "the body is the text's ink area times 3 mm");
+      const reloaded = must(validateWorkbenchProject(JSON.parse(JSON.stringify(project)) as unknown));
+      assert((designOf(reloaded).features[0] as DesignSketchFeature).sketch.entities.some(isSketchTextEntity), "the finished sketch still holds the text itself after a load");
+      const results = await replayAllBodies(reloaded);
+      const replayedProject = must(run(reloaded, { kind: "regenerate-design", results }));
+      const again = replayedProject.project.part.generalBodies!.find((candidate) => candidate.id === "general-body:label")!;
+      near(solidMetrics(again.positionsMm, again.indices).volumeMm3, expected, expected * 0.005, "the replayed label has the same volume");
+      assert(designOf(replayedProject.project).features.every((step) => step.health === undefined), "no step is flagged after the replay");
     }
   }
 ];

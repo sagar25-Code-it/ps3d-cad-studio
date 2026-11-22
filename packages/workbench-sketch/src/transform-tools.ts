@@ -3,6 +3,7 @@ import { isDimensionConstraint, measureDimensionConstraint } from "../../workben
 import { entityExtents, entityPoints } from "./index.js";
 import { mapEntity, type SketchEditContext, type SketchEditResult } from "./edit-tools.js";
 import { arcTravel } from "./corner-tools.js";
+import { textHeightProblem } from "./text-plans.js";
 import { alignParallelDirections, constraintHolds, finishPlan, finiteVec, nameOf, pairRelation } from "./edit-relations.js";
 import { internalRelations } from "./sketch-clone.js";
 import { SYMMETRY_DETERMINED_KINDS, isSizeDimension } from "./edit-prune.js";
@@ -322,6 +323,14 @@ function scaleEntity(entity: SketchEntity, id: string, center: Vec2, sx: number,
     const major = entity.majorRadiusMm * (odd ? sy : sx);
     const minor = entity.minorRadiusMm * (odd ? sx : sy);
     return major >= minor ? { ...entity, id, center: point(entity.center), majorRadiusMm: major, minorRadiusMm: minor } : { ...entity, id, center: point(entity.center), majorRadiusMm: minor, minorRadiusMm: major, rotationDeg: wrapDegrees(entity.rotationDeg + 90) };
+  }
+  if (entity.kind === "text") {
+    // A text scales through its height (and bold offset); stretching it along one axis would distort the letters.
+    if (!uniform) return "A non-uniform scale would stretch the letters of a text. Scale it uniformly, or use Explode to curves in the text panel first.";
+    const heightMm = entity.heightMm * sx;
+    const problem = textHeightProblem(heightMm);
+    if (problem !== undefined) return `This scale gives the text a height of ${Number(heightMm.toPrecision(4))} mm. ${problem}`;
+    return { ...entity, id, position: point(entity.position), heightMm, ...(entity.boldMm === undefined ? {} : { boldMm: entity.boldMm * sx }) };
   }
   return mapEntity(entity, id, point, (degrees) => degrees);
 }
