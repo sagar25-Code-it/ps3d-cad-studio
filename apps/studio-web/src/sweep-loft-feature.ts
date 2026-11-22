@@ -10,7 +10,10 @@ import { datumKey, DATUM_PLANE_NORMAL, sketchToWorld, sketchWorldNormal } from "
 
 type Point2 = readonly [number, number];
 
-export type SketchLookup = (featureId: string) => DesignSketchFeature | undefined;
+/** Finds a sketch feature of the timeline by ID. It may also carry `curvePath`, which gives the points of a 3D curve step (a sweep path that is not a sketch's curves). */
+export type SketchLookup = ((featureId: string) => DesignSketchFeature | undefined) & {
+  readonly curvePath?: (stepId: string, strandName?: string) => { readonly ok: true; readonly points: readonly V3[] } | { readonly ok: false; readonly message: string };
+};
 
 export type SweepLoftOutcome =
   | { readonly ok: true; readonly body: GeneralSolidBody; readonly warning?: string }
@@ -233,13 +236,28 @@ export async function buildSweepFeature(feature: DesignSolidFeature, sketchFeatu
     return { ok: true, body: bodyOf(feature, sketchFeature, built.mesh, color) };
   }
 
-  const pathSketch = path.sketchFeatureId === sketchFeature.id ? sketchFeature : lookup?.(path.sketchFeatureId);
-  if (pathSketch === undefined) return { ok: false, message: lookup === undefined ? "The sketch holding this sweep's path could not be reached from here." : "The sketch holding this sweep's path is no longer in the timeline. Pick the path again, or delete the sweep." };
+  const pathSketch = path.curve3d === true ? undefined : path.sketchFeatureId === sketchFeature.id ? sketchFeature : lookup?.(path.sketchFeatureId);
+  if (pathSketch === undefined && path.curve3d !== true) return { ok: false, message: lookup === undefined ? "The sketch holding this sweep's path could not be reached from here." : "The sketch holding this sweep's path is no longer in the timeline. Pick the path again, or delete the sweep." };
   // A sweep's volume follows the length of its sampled path and the area of its sampled section, so both use the finer chord-error rule
   // when the result fits the triangle budget of a stored mesh (every station repeats the whole section); otherwise the ordinary rule, and
   // then each curve of the path is thinned evenly, never below 12 points, until the sweep fits.
   const sectionCount = (fine: boolean): number => profilePolygonMm(region.outer.boundary, undefined, fine).length + region.holes.reduce((total, hole) => total + profilePolygonMm(hole.boundary, undefined, fine).length, 0);
   let fine = true;
+  let worldPath: V3[];
+  let startTangent: V3 | undefined;
+  let endTangent: V3 | undefined;
+  let sameSketch = false;
+  if (pathSketch === undefined) {
+    // A 3D curve step: its sampled points are the path. Too many stations for a stored mesh are thinned evenly (never below 12 points).
+    const found = lookup?.curvePath?.(path.sketchFeatureId, path.entityIds[0]);
+    if (found === undefined) return { ok: false, message: "The 3D curve this sweep follows could not be reached from here. Pick the path again, or delete the sweep." };
+    if (!found.ok) return found;
+    const room = Math.max(12, Math.floor(SWEEP_TRIANGLE_BUDGET / (Math.max(1, sectionCount(true)) * 2)) + 1);
+    const every = Math.max(1, Math.ceil((found.points.length - 1) / (room - 1)));
+    const picked = found.points.filter((_, index) => index % every === 0 || index === found.points.length - 1);
+    worldPath = [...picked];
+    if (every > 1) notes.push("The 3D curve has more points than a stored solid can follow, so the path is sampled more coarsely.");
+  } else {
   let chain = chainSketchCurves(pathSketch, path.entityIds, undefined, true);
   if (!chain.ok) return chain;
   if ((chain.points.length - 1) * sectionCount(true) * 2 > SWEEP_TRIANGLE_BUDGET) {
@@ -255,10 +273,11 @@ export async function buildSweepFeature(feature: DesignSolidFeature, sketchFeatu
     chain = coarser;
   }
   const worldDirection = (at: Point2, direction: Point2): V3 => sub3(sketchToWorld(pathSketch.sketch, at[0] + direction[0], at[1] + direction[1]), sketchToWorld(pathSketch.sketch, at[0], at[1]));
-  let startTangent: V3 | undefined = chain.startTangent === undefined ? undefined : worldDirection(chain.points[0]!, chain.startTangent);
-  let endTangent: V3 | undefined = chain.endTangent === undefined ? undefined : worldDirection(chain.points[chain.points.length - 1]!, chain.endTangent);
-  let worldPath = chain.points.map(([x, y]) => sketchToWorld(pathSketch.sketch, x, y));
-  const sameSketch = pathSketch.id === sketchFeature.id;
+  startTangent = chain.startTangent === undefined ? undefined : worldDirection(chain.points[0]!, chain.startTangent);
+  endTangent = chain.endTangent === undefined ? undefined : worldDirection(chain.points[chain.points.length - 1]!, chain.endTangent);
+  worldPath = chain.points.map(([x, y]) => sketchToWorld(pathSketch.sketch, x, y));
+  sameSketch = pathSketch.id === sketchFeature.id;
+  }
   // The sweep starts at the end of the path that is nearer the profile.
   const profileCentre = centroid3(worldLoops(region, sketchFeature).outer);
   if (dist3(worldPath[0]!, profileCentre) > dist3(worldPath[worldPath.length - 1]!, profileCentre) + 1e-9) {

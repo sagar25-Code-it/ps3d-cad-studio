@@ -4,6 +4,7 @@ import { constructionPlaneCorners, evaluateConstructionAxis, evaluateConstructio
 import { newPrimitiveMesh } from "./primitive-bodies.js";
 import { binderPrimitives } from "./binder-preview.js";
 import { boxMesh, coneMesh, cylinderMesh, sphereMesh } from "./primitive-meshes.js";
+import { curve3dPrimitives } from "./curve3d-preview.js";
 import type { PreviewPrimitive, PreviewScene } from "./types.js";
 
 const RADIAL_SEGMENTS = 64;
@@ -70,6 +71,11 @@ export function buildPartPreview(part: PartIntent): PreviewScene {
       primitives.push(primitive.primitive);
       points.push(primitive.position);
     }
+  }
+  for (const curve of (part.curves3d ?? []).filter((candidate) => candidate.visible)) {
+    const drawn = curve3dPrimitives(curve);
+    primitives.push(...drawn.primitives);
+    points.push(...drawn.bounds);
   }
   for (const binder of (part.constructionBinders ?? []).filter((candidate) => candidate.visible)) {
     const drawn = binderPrimitives(binder, generalBodies);

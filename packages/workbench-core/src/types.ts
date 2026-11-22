@@ -406,6 +406,11 @@ export interface PartIntent {
    */
   readonly constructionPoints?: readonly ConstructionPoint[];
   /**
+   * 3D curves: typed or picked paths through points in space, and projections of sketch curves onto surfaces (see curve3d.ts). Each is
+   * the item a "curve3d" timeline step derives; drawn in the Part view and usable as a sweep path. Optional for backward compatibility.
+   */
+  readonly curves3d?: readonly import("./curve3d.js").Curve3D[];
+  /**
    * User-authored user coordinate systems (UCS). A UCS stores an origin and three orthonormal basis vectors;
    * it is a named world-space frame that other features (future: a sketch plane on a UCS, a hole aligned with it)
    * can refer to. Rendered as a small tri-axis gizmo in the 3D viewport. Optional for backward compatibility.
@@ -1269,8 +1274,12 @@ export type RevolveAxisRef =
 
 /** A sweep path: curves of a sketch, chained end to end (the sketch may be a different one from the profile's, on another plane). */
 export interface SweepPathRef {
+  /** The sketch feature the curves are in; for a 3D curve path (`curve3d` true) the id of the timeline step of that 3D curve. */
   readonly sketchFeatureId: string;
+  /** The curves of the sketch; for a 3D curve path empty, or the name of the one strand to follow when the curve has several. */
   readonly entityIds: readonly string[];
+  /** True when the path is a 3D curve step (a typed 3D path or a projected curve) instead of curves of a sketch. */
+  readonly curve3d?: boolean;
 }
 
 /** A face of a body by the name the body's B-rep gives it (its key, and the role it was made with as a fallback). */
@@ -1290,7 +1299,7 @@ export interface HolePlacement {
 }
 
 export interface DesignSolidFeature extends DesignFeatureBase {
-  readonly kind: "extrude" | "revolve" | "sweep" | "loft" | "edge-fillet" | "edge-chamfer" | "shell" | "draft" | "move-body" | "scale-body" | "move-face" | "offset-face" | "helix" | "thread" | "rib" | "dome" | "emboss" | "indent" | "combine" | "sheet-base" | "sheet-flange" | "sheet-hem" | "sheet-edge-flange" | "hole" | "pattern" | "edge-blend" | "offset-region" | "replace-face" | "web" | "wrap" | "flex" | "sheet-jog" | "sheet-lofted-bend" | "construction-plane" | "construction-axis" | "construction-point" | "primitive";
+  readonly kind: "extrude" | "revolve" | "sweep" | "loft" | "edge-fillet" | "edge-chamfer" | "shell" | "draft" | "move-body" | "scale-body" | "move-face" | "offset-face" | "helix" | "thread" | "rib" | "dome" | "emboss" | "indent" | "combine" | "sheet-base" | "sheet-flange" | "sheet-hem" | "sheet-edge-flange" | "hole" | "pattern" | "edge-blend" | "offset-region" | "replace-face" | "web" | "wrap" | "flex" | "sheet-jog" | "sheet-lofted-bend" | "construction-plane" | "construction-axis" | "construction-point" | "primitive" | "curve3d";
   /**
    * A construction plane, axis, point or primitive step (kinds "construction-plane", "construction-axis", "construction-point" and
    * "primitive"): what it is built from. The step owns the definition; the plane, axis, point or preview body of the part that has the id
@@ -1729,6 +1738,9 @@ export type WorkbenchOperation = OperationEnvelope & (
   | { readonly kind: "delete-construction-point"; readonly pointId: string }
   | { readonly kind: "toggle-construction-point-visibility"; readonly pointId: string }
   | { readonly kind: "rename-construction-point"; readonly pointId: string; readonly name: string }
+  | { readonly kind: "add-curve3d"; readonly curve: import("./curve3d.js").Curve3D }
+  | { readonly kind: "toggle-curve3d-visibility"; readonly curveId: string }
+  | { readonly kind: "follow-curves3d"; readonly results: readonly { readonly featureId: string; readonly strands: readonly import("./curve3d.js").Curve3DStrand[]; readonly missed: readonly import("./curve3d.js").Curve3DMiss[] }[] }
   | { readonly kind: "add-construction-ucs"; readonly ucs: ConstructionUcs }
   | { readonly kind: "delete-construction-ucs"; readonly ucsId: string }
   | { readonly kind: "toggle-construction-ucs-visibility"; readonly ucsId: string }
@@ -1846,6 +1858,7 @@ export const WORKBENCH_OPERATION_KINDS = [
   "add-construction-binder", "delete-construction-binder", "toggle-construction-binder-visibility",
   "add-construction-axis", "delete-construction-axis", "toggle-construction-axis-visibility", "rename-construction-axis",
   "add-construction-point", "delete-construction-point", "toggle-construction-point-visibility", "rename-construction-point",
+  "add-curve3d", "toggle-curve3d-visibility", "follow-curves3d",
   "update-design-reference", "follow-design-planes", "adopt-legacy-references",
   "add-construction-ucs", "delete-construction-ucs", "toggle-construction-ucs-visibility", "rename-construction-ucs",
   "set-part-preview-body-transform", "set-part-preview-body-size", "set-part-preview-body-color", "toggle-part-preview-body-visibility",

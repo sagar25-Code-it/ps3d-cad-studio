@@ -1,4 +1,5 @@
 import { planeDependencies } from "./construction-refs.js";
+import { curve3dDependencies, describeCurve3D, type Curve3D, type Curve3DDefinition } from "./curve3d.js";
 import type {
   ConstructionAxis,
   ConstructionAxisDefinition,
@@ -26,7 +27,7 @@ import type {
  * reducers that keep the part's lists and the timeline in step are in reference-history.ts.
  */
 
-export const REFERENCE_KINDS = ["construction-plane", "construction-axis", "construction-point", "primitive"] as const;
+export const REFERENCE_KINDS = ["construction-plane", "construction-axis", "construction-point", "primitive", "curve3d"] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
 /** What a primitive step records: everything of a preview body except its identity, its name and whether it is shown. */
@@ -36,15 +37,16 @@ export type ReferenceSpec =
   | { readonly kind: "plane"; readonly definition: ConstructionPlaneDefinition }
   | { readonly kind: "axis"; readonly definition: ConstructionAxisDefinition }
   | { readonly kind: "point"; readonly definition: ConstructionPointDefinition }
-  | { readonly kind: "primitive"; readonly body: PrimitiveSpec };
+  | { readonly kind: "primitive"; readonly body: PrimitiveSpec }
+  | { readonly kind: "curve"; readonly definition: Curve3DDefinition };
 
-export type ReferenceItem = ConstructionPlane | ConstructionAxis | ConstructionPoint | PartPreviewBody;
+export type ReferenceItem = ConstructionPlane | ConstructionAxis | ConstructionPoint | PartPreviewBody | Curve3D;
 
 /** A step of one of the four reference kinds. */
 export type ReferenceFeature = DesignSolidFeature & { readonly kind: ReferenceKind; readonly reference: ReferenceSpec };
 
 const KIND_OF_SPEC: Readonly<Record<ReferenceSpec["kind"], ReferenceKind>> = {
-  plane: "construction-plane", axis: "construction-axis", point: "construction-point", primitive: "primitive"
+  plane: "construction-plane", axis: "construction-axis", point: "construction-point", primitive: "primitive", curve: "curve3d"
 };
 
 export function isReferenceKind(kind: string): kind is ReferenceKind {
@@ -70,7 +72,7 @@ export function itemOfStep(project: WorkbenchProject, feature: ReferenceFeature)
 
 export function listFor(project: WorkbenchProject, kind: ReferenceSpec["kind"]): readonly ReferenceItem[] {
   const part = project.part;
-  return kind === "plane" ? part.construction ?? [] : kind === "axis" ? part.constructionAxes ?? [] : kind === "point" ? part.constructionPoints ?? [] : part.previewBodies ?? [];
+  return kind === "plane" ? part.construction ?? [] : kind === "axis" ? part.constructionAxes ?? [] : kind === "point" ? part.constructionPoints ?? [] : kind === "curve" ? part.curves3d ?? [] : part.previewBodies ?? [];
 }
 
 /** The item a step derives, with the given visibility. */
@@ -88,7 +90,7 @@ export function specOfItem(kind: ReferenceSpec["kind"], item: ReferenceItem): Re
     void _id; void _name; void _visible;
     return { kind, body };
   }
-  return { kind, definition: (item as ConstructionPlane | ConstructionAxis | ConstructionPoint).definition } as ReferenceSpec;
+  return { kind, definition: (item as ConstructionPlane | ConstructionAxis | ConstructionPoint | Curve3D).definition } as ReferenceSpec;
 }
 
 /** Deep equality for plain JSON values (key order does not matter). */
@@ -115,7 +117,7 @@ export function referenceConsistencyProblem(project: WorkbenchProject): string |
   return undefined;
 }
 
-const noun = (kind: ReferenceSpec["kind"]): string => kind === "plane" ? "construction plane" : kind === "axis" ? "construction axis" : kind === "point" ? "construction point" : "primitive body";
+const noun = (kind: ReferenceSpec["kind"]): string => kind === "plane" ? "construction plane" : kind === "axis" ? "construction axis" : kind === "point" ? "construction point" : kind === "curve" ? "3D curve" : "primitive body";
 
 // ---------------------------------------------------------------------------------------------
 // Words
@@ -139,6 +141,7 @@ export function describeReference(spec: ReferenceSpec): string {
     const body = spec.body;
     return `${primitiveShapeLabel(body.shape)} ${body.sizeMm.map(num).join(" × ")} mm at (${triple(body.translationMm)}) mm`;
   }
+  if (spec.kind === "curve") return describeCurve3D(spec.definition);
   const d = spec.definition;
   if (spec.kind === "plane") {
     const p = spec.definition;
@@ -182,8 +185,9 @@ export interface ReferenceNeed {
 }
 
 /** The ids of the axes and bodies a definition is built on. */
-export function referenceDependencies(spec: ReferenceSpec): { readonly axisIds: readonly string[]; readonly bodyIds: readonly string[] } {
+export function referenceDependencies(spec: ReferenceSpec): { readonly axisIds: readonly string[]; readonly bodyIds: readonly string[]; /** Sketch steps (by step id) a projected curve reads. */ readonly sketchIds?: readonly string[]; /** 3D curves (by item id) a projected curve reads. */ readonly curveIds?: readonly string[] } {
   if (spec.kind === "primitive") return { axisIds: [], bodyIds: [] };
+  if (spec.kind === "curve") { const found = curve3dDependencies(spec.definition); return { axisIds: [], bodyIds: found.bodyIds, sketchIds: found.sketchIds, curveIds: found.curveIds }; }
   if (spec.kind === "plane") {
     const found = planeDependencies(spec.definition);
     const extra = spec.definition.kind === "tangent-to-cylinder" ? [spec.definition.bodyId] : [];
@@ -228,7 +232,9 @@ export function referenceNeeds(history: DesignHistory, feature: DesignFeature, b
   }
   const found = referenceDependencies(feature.reference);
   for (const axisId of found.axisIds) add(referenceStepOf(history, axisId)?.id, "is built on");
-  for (const bodyId of found.bodyIds) add(bodyMaker(bodyId)?.id, "is built on the body made by");
+  for (const bodyId of found.bodyIds) add(bodyMaker(bodyId)?.id, feature.reference.kind === "curve" ? "is projected onto the body made by" : "is built on the body made by");
+  for (const sketchId of found.sketchIds ?? []) add(history.features.some((candidate) => candidate.id === sketchId && candidate.kind === "sketch") ? sketchId : undefined, "is projected from");
+  for (const curveId of found.curveIds ?? []) add(referenceStepOf(history, curveId)?.id, "is projected from");
   return needs;
 }
 

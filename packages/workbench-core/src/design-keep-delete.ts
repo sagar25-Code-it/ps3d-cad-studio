@@ -66,6 +66,7 @@ export function keepImpact(project: WorkbenchProject, featureId: string): KeepIm
 
 function directLoss(step: DesignSolidFeature, deleted: DesignFeature, deletedIsSketch: boolean, deletedBodyId: string | undefined): { readonly brief: string; readonly message: string } | undefined {
   const tail = " Delete it, or undo the delete (Ctrl+Z).";
+  if (step.sweepPath?.curve3d === true && step.sweepPath.sketchFeatureId === deleted.id) return { brief: "lost the 3D curve it follows", message: `${deleted.name} was deleted, so ${step.name} lost the 3D curve it follows.${tail}` };
   if (deletedIsSketch) {
     if (step.sketchFeatureId === deleted.id && usesSketchGeometry(step)) {
       return canRepairSketch(step)

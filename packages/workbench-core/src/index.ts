@@ -14,6 +14,8 @@ export * from "./primitive-bodies.js";
 export * from "./construction-refs.js";
 export * from "./reference-feature.js";
 export * from "./reference-history.js";
+export * from "./curve3d.js";
+export * from "./curve3d-steps.js";
 export * from "./reference-fields.js";
 export * from "./validation.js";
 export * from "./operations.js";

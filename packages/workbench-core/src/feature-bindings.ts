@@ -272,7 +272,7 @@ const trim = (value: number): string => String(Number(value.toFixed(6)));
 export function validFeatureExpressions(kind: DesignSolidFeature["kind"], expressions: unknown): boolean {
   if (typeof expressions !== "object" || expressions === null || Array.isArray(expressions)) return false;
   const entries = Object.entries(expressions);
-  if (entries.length === 0 || entries.length > 16) return false;
+  if (entries.length === 0 || entries.length > (kind === "curve3d" ? 32 : 16)) return false;
   const known = bindableFieldIdsOfKind(kind);
   return entries.every(([key, text]) => known.includes(key) && typeof text === "string" && text.length >= 1 && text.length <= MAX_EXPRESSION_LENGTH && parseExpression(text).ok);
 }

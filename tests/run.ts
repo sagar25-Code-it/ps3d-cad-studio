@@ -195,6 +195,7 @@ import { failedBodyTests } from "./failed-body.test.js";
 import { oneShotGuardTests } from "./one-shot-guard.test.js";
 import { designReorderTests } from "./design-reorder.test.js";
 import { referenceStepTests } from "./reference-steps.test.js";
+import { curve3dTests } from "./curve3d.test.js";
 import { typedSizeBindingTests } from "./typed-size-binding.test.js";
 import { modelParameterTests } from "./model-parameters.test.js";
 import { sketchesFolderTests } from "./sketches-folder.test.js";
@@ -477,6 +478,7 @@ const tests: readonly TestCase[] = [
   ...oneShotGuardTests,
   ...designReorderTests,
   ...referenceStepTests,
+  ...curve3dTests,
   ...typedSizeBindingTests,
   ...modelParameterTests,
   ...sketchesFolderTests,
