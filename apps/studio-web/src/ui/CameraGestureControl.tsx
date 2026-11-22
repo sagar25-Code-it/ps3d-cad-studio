@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCanvasAnchor } from "../gesture/canvas-anchor.js";
+import { createBrowserGestureDom } from "../gesture/dispatch-dom.js";
+import { createRegisteredGestureEngine, gestureEngineAvailable, subscribeGestureEngineRegistry } from "../gesture/engine-registry.js";
+import { useGestureUi } from "../gesture/gesture-hooks.js";
+import { DEFAULT_GESTURE_APP_SETTINGS, GESTURE_SETTINGS_KEY, parseGestureSettings, serializeGestureSettings } from "../gesture/gesture-settings.js";
+import { gestureUi } from "../gesture/gesture-store.js";
+import { installScriptedFeed } from "../gesture/scripted-feed.js";
+import { GestureWorkSession } from "../gesture/work-session.js";
+import { usePersistedState } from "../workspaces/sketch/usePersistedState.js";
+import { GestureSettingsForm } from "./GestureSettingsForm.js";
 import { CameraLandmarkTracker } from "./camera-landmarks.js";
 import {
   advanceCameraGestureState,
@@ -23,13 +33,14 @@ import {
 } from "./hand-landmarker-protocol.js";
 
 type CameraPhase = "idle" | "requesting" | "loading" | "calibrating" | "tracking" | "paused" | "error";
-type CameraControlMode = "orbit" | "explode";
+/** "work" is hand control of the whole app (two hands, the dock, the HUD); "orbit" and "explode" are the original single right-hand modes. */
+type CameraControlMode = "orbit" | "explode" | "work";
 type ScheduledFrameKind = "video" | "animation";
 
 export type CameraCursorState = CameraCursorSignal;
 
 export interface CameraGestureControlProps {
-  readonly workspace: "part" | "assembly" | "surface" | "vehicle";
+  readonly workspace: "sketch" | "part" | "assembly" | "surface" | "vehicle";
   readonly currentExplodeMm: number;
   readonly maxExplodeMm: number;
   readonly onOrbit: (deltaX: number, deltaY: number) => void;
@@ -39,6 +50,8 @@ export interface CameraGestureControlProps {
   readonly onMessage: (message: string) => void;
 }
 
+const PANEL_WIDTH_PX = 340;
+const LAUNCHER_WIDTH_PX = 170;
 const DEFAULT_NEAR_SCALE_RATIO = 1.62;
 const MODEL_LOAD_TIMEOUT_MS = 30000;
 const STATUS_INTERVAL_MS = 140;
@@ -50,7 +63,7 @@ const HAND_CONNECTIONS: readonly (readonly [number, number])[] = [
   [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]
 ];
 
-export function CameraGestureControl(props: CameraGestureControlProps): React.JSX.Element {
+export function CameraGestureControl(props: CameraGestureControlProps): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [phase, setPhaseState] = useState<CameraPhase>("idle");
   const [mode, setModeState] = useState<CameraControlMode>("orbit");
@@ -99,6 +112,13 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
   const latestExplodeRef = useRef(props.currentExplodeMm);
   const submitFrameRef = useRef<(timestampMs: number) => void>(() => undefined);
   const workerMessageRef = useRef<(response: HandLandmarkerWorkerResponse) => void>(() => undefined);
+  const workSessionRef = useRef<GestureWorkSession<Element> | undefined>(undefined);
+  const [gestureSettings, setGestureSettings] = usePersistedState(GESTURE_SETTINGS_KEY, DEFAULT_GESTURE_APP_SETTINGS, parseGestureSettings, serializeGestureSettings);
+  const gestureSettingsRef = useRef(gestureSettings);
+  gestureSettingsRef.current = gestureSettings;
+  const engineAvailable = useSyncExternalStore(subscribeGestureEngineRegistry, gestureEngineAvailable, gestureEngineAvailable);
+  const workUi = useGestureUi();
+  const anchor = useCanvasAnchor(open ? PANEL_WIDTH_PX : LAUNCHER_WIDTH_PX, props.workspace);
   propsRef.current = props;
 
   const setPhase = useCallback((next: CameraPhase): void => {
@@ -167,6 +187,8 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
     cancelCaptureLoop();
     disposeWorker();
     commitExplodeIfNeeded();
+    // A lost camera must not leave a button held down in the page.
+    workSessionRef.current?.releaseAll();
     for (const track of streamRef.current?.getTracks() ?? []) track.stop();
     streamRef.current = undefined;
     cameraReadyRef.current = false;
@@ -185,6 +207,22 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
   const processTrackedFrame = useCallback((frame: HandLandmarkFrame | null): void => {
     frameInFlightRef.current = false;
     const timestampMs = frame?.timestampMs ?? performance.now();
+    if (modeRef.current === "work") {
+      // Work mode: every frame goes to the engine through the session; the right-hand lock and the orbit and explode logic stay out of it.
+      const session = workSessionRef.current;
+      const snapshot = gestureUi.get();
+      drawLandmarkOverlay(overlayRef.current, frame ?? undefined, { ...gestureStateRef.current, locked: snapshot.engaged, pinching: snapshot.pressed }, false);
+      for (const extra of (frame?.hands ?? []).slice(1)) {
+        drawLandmarkOverlay(overlayRef.current, { ...frame!, landmarks: extra.landmarks }, { ...gestureStateRef.current, locked: snapshot.engaged, pinching: snapshot.pressed }, false, false);
+      }
+      session?.handleCameraFrame(frame, timestampMs);
+      if (frame !== null && timestampMs - lastStatusAtRef.current > STATUS_INTERVAL_MS) {
+        lastStatusAtRef.current = timestampMs;
+        setInferenceMs(Math.round(frame.inferenceMs * 10) / 10);
+        setDroppedFrames(skippedFrameCountRef.current);
+      }
+      return;
+    }
     if (frame === null) {
       trackerRef.current.miss(timestampMs);
       const transition = advanceCameraGestureState(gestureStateRef.current, undefined);
@@ -322,8 +360,13 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
       setRuntimeReady(true);
       if (cameraReadyRef.current) {
         resetPalmLock();
-        setPhase("calibrating");
-        setFeedback("Landmark model ready. Show your open RIGHT palm and hold it steady to lock.");
+        if (modeRef.current === "work") {
+          setPhase("tracking");
+          setFeedback("Landmark model ready. Show an open palm to take control; the HUD says what the hands are doing.");
+        } else {
+          setPhase("calibrating");
+          setFeedback("Landmark model ready. Show your open RIGHT palm and hold it steady to lock.");
+        }
       }
       return;
     }
@@ -460,8 +503,13 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
       startCaptureLoop();
       if (workerReadyRef.current) {
         resetPalmLock();
-        setPhase("calibrating");
-        setFeedback("Landmark model ready. Show your open RIGHT palm and hold it steady to lock.");
+        if (modeRef.current === "work") {
+          setPhase("tracking");
+          setFeedback("Landmark model ready. Show an open palm to take control; the HUD says what the hands are doing.");
+        } else {
+          setPhase("calibrating");
+          setFeedback("Landmark model ready. Show your open RIGHT palm and hold it steady to lock.");
+        }
       } else {
         setPhase("loading");
         setFeedback("Camera is live. Loading the hash-pinned on-device hand landmark model...");
@@ -506,6 +554,11 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
   const togglePause = useCallback((): void => {
     if (phaseRef.current === "paused") {
       previousPinchPointRef.current = undefined;
+      if (modeRef.current === "work") {
+        setPhase("tracking");
+        setFeedback("Landmark tracking resumed; show an open palm to take control again.");
+        return;
+      }
       setPhase(gestureStateRef.current.locked ? "tracking" : "calibrating");
       setFeedback(gestureStateRef.current.locked ? "Landmark tracking resumed; pinch is released." : "Show the open right palm to acquire control.");
       return;
@@ -513,18 +566,32 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
     if (phaseRef.current !== "tracking" && phaseRef.current !== "calibrating") return;
     commitExplodeIfNeeded();
     hideCursor();
+    workSessionRef.current?.releaseAll();
     setPhase("paused");
     setFeedback("Camera preview remains local and live; landmark inference and all CAD motion are paused.");
   }, [commitExplodeIfNeeded, hideCursor, setPhase]);
 
   const changeMode = useCallback((next: CameraControlMode): void => {
     if (next === "explode" && propsRef.current.workspace !== "assembly") return;
-    if (modeRef.current === "explode" && next !== "explode") commitExplodeIfNeeded();
+    if (next !== "work" && propsRef.current.workspace === "sketch") return;
+    if (next === "work" && !gestureEngineAvailable()) return;
+    const previous = modeRef.current;
+    if (previous === "explode" && next !== "explode") commitExplodeIfNeeded();
     modeRef.current = next;
     setModeState(next);
     previousPinchPointRef.current = undefined;
     explodeActiveRef.current = false;
     latestExplodeRef.current = clamp(propsRef.current.currentExplodeMm, 0, propsRef.current.maxExplodeMm);
+    if (next === "work" || previous === "work") {
+      // Entering or leaving work mode changes who is in charge: the single-hand lock is dropped, and the camera pipeline (if it is
+      // running) goes straight to tracking for work mode or back to waiting for the right palm.
+      resetPalmLock();
+      if (cameraReadyRef.current && workerReadyRef.current && phaseRef.current !== "paused") setPhase(next === "work" ? "tracking" : "calibrating");
+      setFeedback(next === "work"
+        ? "Work mode: show an open palm to take control. The pointer hand points and pinches; the other hand moves the view. The dock holds the commands."
+        : "Single right-hand mode: show your open RIGHT palm and hold it steady to lock.");
+      return;
+    }
     setFeedback(next === "orbit"
       ? "Orbit: index moves the cursor; thumb-index pinch and hold activates relative rotation."
       : "Explode: keep the right palm open; move nearer to explode and farther to assemble.");
@@ -547,6 +614,53 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
     latestExplodeRef.current = clamp(latestExplodeRef.current, 0, props.maxExplodeMm);
   }, [props.maxExplodeMm]);
 
+  // Work mode: one session (engine, page adapter, scripted feed, focus guards) for as long as the panel is open in work mode. It works
+  // with or without a camera, so a scripted feed can drive the whole path.
+  const workOn = open && mode === "work" && engineAvailable;
+  useEffect(() => {
+    if (!workOn) return undefined;
+    const engine = createRegisteredGestureEngine();
+    if (engine === undefined) return undefined;
+    const dom = createBrowserGestureDom();
+    const session = new GestureWorkSession<Element>({
+      engine,
+      dom,
+      workspace: propsRef.current.workspace,
+      settings: gestureSettingsRef.current,
+      onOrbit: (deltaX, deltaY) => propsRef.current.onOrbit(deltaX, deltaY)
+    });
+    workSessionRef.current = session;
+    gestureUi.set({ workMode: true, workspace: propsRef.current.workspace, magnetismPx: gestureSettingsRef.current.magnetismPx });
+    const removeFeed = installScriptedFeed(window, session);
+    const removeGuards = session.installGuards(window, document);
+    return () => {
+      removeFeed();
+      removeGuards();
+      session.dispose();
+      dom.dispose();
+      workSessionRef.current = undefined;
+      gestureUi.clearHands();
+      gestureUi.set({ workMode: false, guideOpen: false });
+    };
+  }, [workOn]);
+  useEffect(() => {
+    workSessionRef.current?.setSettings(gestureSettings);
+    gestureUi.set({ magnetismPx: gestureSettings.magnetismPx });
+  }, [gestureSettings]);
+  useEffect(() => {
+    workSessionRef.current?.setWorkspace(props.workspace);
+    if (workSessionRef.current !== undefined) gestureUi.set({ workspace: props.workspace });
+  }, [props.workspace]);
+  // The worker reports two hands in work mode and one otherwise (the single-hand modes read the first hand only).
+  useEffect(() => {
+    const request: HandLandmarkerWorkerRequest = { type: "configure", numHands: mode === "work" ? 2 : 1 };
+    workerRef.current?.postMessage(request);
+  }, [mode, runtimeReady]);
+  // A sketch is flat: there is nothing to orbit or explode, so the sketch has work mode only.
+  useEffect(() => {
+    if (props.workspace === "sketch" && modeRef.current !== "work" && engineAvailable) changeMode("work");
+  }, [props.workspace, engineAvailable, changeMode]);
+
   useEffect(() => () => {
     cancelCaptureLoop();
     disposeWorker();
@@ -556,10 +670,14 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
     streamRef.current = undefined;
   }, [cancelCaptureLoop, commitExplodeIfNeeded, disposeWorker, hideCursor]);
 
-  if (!open) return <button type="button" className="camera-gesture-launcher" onClick={() => setOpen(true)} aria-label="Open right-hand camera control"><span aria-hidden="true">◎</span> Camera control</button>;
+  const anchorStyle = { "--gesture-left": `${anchor.left}px`, "--gesture-bottom": `${anchor.bottom}px` } as React.CSSProperties;
+  // A flat sketch has nothing to orbit or explode, so without the gesture engine there is nothing for this control to do there: no launcher.
+  if (props.workspace === "sketch" && !engineAvailable) return null;
+  if (!open) return <button type="button" className="camera-gesture-launcher gesture-fixed" style={anchorStyle} onClick={() => setOpen(true)} aria-label="Open hand camera control"><span aria-hidden="true">◎</span> Camera control</button>;
 
   const cameraLive = streamRef.current !== undefined;
-  return <section className={`camera-gesture-panel ${phase} ${pinching ? "pinching" : ""} ${backgroundBlur ? "background-blur" : ""}`} aria-label="Right-hand landmark camera control">
+  const workMode = mode === "work";
+  return <section className={`camera-gesture-panel gesture-fixed ${workMode ? "work" : ""} ${phase} ${pinching ? "pinching" : ""} ${backgroundBlur ? "background-blur" : ""}`} style={anchorStyle} aria-label="Hand landmark camera control">
     <header><div><span>ON-DEVICE LANDMARKS</span><strong>Right-hand gesture control</strong></div><span className="camera-privacy-state"><i />{cameraLive ? "camera live" : "camera off"}</span><button type="button" onClick={closePanel} aria-label="Close right-hand camera control">×</button></header>
     <div className="camera-preview">
       <video ref={videoRef} muted playsInline aria-label="Mirrored local camera preview" />
@@ -569,19 +687,28 @@ export function CameraGestureControl(props: CameraGestureControlProps): React.JS
       {!cameraLive && <div className="camera-off-slate"><span>◎</span><strong>Camera is off</strong><small>Starts only after your click</small></div>}
     </div>
     <div className="camera-mode-tabs" role="group" aria-label="Camera control mode">
-      <button type="button" aria-pressed={mode === "orbit"} className={mode === "orbit" ? "active" : ""} onClick={() => changeMode("orbit")}>Orbit · mirrored 4x pinch</button>
+      <button type="button" aria-pressed={mode === "orbit"} className={mode === "orbit" ? "active" : ""} disabled={props.workspace === "sketch"} title={props.workspace === "sketch" ? "A flat sketch has nothing to orbit; use Work mode." : undefined} onClick={() => changeMode("orbit")}>Orbit · mirrored 4x pinch</button>
       <button type="button" aria-pressed={mode === "explode"} className={mode === "explode" ? "active" : ""} disabled={props.workspace !== "assembly"} onClick={() => changeMode("explode")}>Explode · open-palm depth</button>
+      <button type="button" aria-pressed={workMode} className={workMode ? "active" : ""} disabled={!engineAvailable} title={engineAvailable ? "Both hands: sketch, build and move the view" : "Work mode needs the gesture engine, which is not part of this build."} onClick={() => changeMode("work")}>Work · both hands</button>
     </div>
-    <div className="camera-gesture-steps" aria-label="Right-hand gesture sequence">
+    {!workMode && <div className="camera-gesture-steps" aria-label="Right-hand gesture sequence">
       <span className={locked ? "complete" : "active"}><b>1</b> Open right palm</span>
       <span className={locked && !pinching ? "active" : locked ? "complete" : ""}><b>2</b> Index cursor</span>
       <span className={pinching ? "active" : ""}><b>3</b> Pinch orbit</span>
-    </div>
-    <div className="camera-finger-signal" aria-label="Right hand landmark signal">
+    </div>}
+    {!workMode && <div className="camera-finger-signal" aria-label="Right hand landmark signal">
       <span><i className={locked ? "locked" : ""} />{locked ? "RIGHT LOCK" : detectedHandedness === "left" ? "LEFT REJECTED" : "SEARCHING"} <b>{trackingConfidence}%</b></span>
       <meter min="0" max="100" value={mode === "orbit" ? pinchPercent : depthPercent}>{mode === "orbit" ? pinchPercent : depthPercent}%</meter>
       <output>{mode === "orbit" ? pinching ? "PINCH HELD" : `${fingerCount} fingers` : `${depthPercent}% near`}</output>
-    </div>
+    </div>}
+    {workMode && <div className="gesture-work-block">
+      <p className="gesture-work-state" aria-live="polite"><strong>{workUi.engaged ? (workUi.mode === "view" ? "View mode" : "Tool mode") : "Not in control"}</strong> {workUi.handCount === 0 ? "No hand in view" : workUi.handCount === 1 ? "One hand" : "Two hands"}</p>
+      <div className="gesture-work-actions">
+        <button type="button" data-gesture-guide-toggle onClick={() => gestureUi.set({ guideOpen: !gestureUi.get().guideOpen })}>Gesture guide</button>
+        <button type="button" disabled={!workUi.workMode} onClick={() => workSessionRef.current?.releaseAll()}>Let go of everything</button>
+      </div>
+      <GestureSettingsForm settings={gestureSettings} onChange={setGestureSettings} />
+    </div>}
     <div className="camera-runtime-diagnostics" aria-label="Landmark runtime diagnostics">
       <span><b>{runtimeReady ? "ML ready" : "ML idle"}</b> 21 points</span>
       <span>{cameraProfile}</span>
@@ -608,14 +735,15 @@ function drawLandmarkOverlay(
   canvas: HTMLCanvasElement | null,
   frame: HandLandmarkFrame | undefined,
   state: CameraGestureState,
-  calibrating: boolean
+  calibrating: boolean,
+  clear = true
 ): void {
   if (canvas === null) return;
   const context = canvas.getContext("2d");
   if (context === null) return;
   const width = canvas.width;
   const height = canvas.height;
-  context.clearRect(0, 0, width, height);
+  if (clear) context.clearRect(0, 0, width, height);
   if (calibrating) {
     context.strokeStyle = "rgba(79, 211, 203, 0.72)";
     context.lineWidth = 2;

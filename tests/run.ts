@@ -214,6 +214,10 @@ import { holeReferenceFaceTests } from "./hole-reference-faces.test.js";
 import { timelineMarkerKeyTests } from "./timeline-marker-keys.test.js";
 import { partSceneTests } from "./part-scenes.test.js";
 import { partPreviewTests } from "./part-preview.test.js";
+import { handControlDispatchTests } from "./hand-control-dispatch.test.js";
+import { handControlSessionTests } from "./hand-control-session.test.js";
+import { handControlTrackerTests } from "./hand-control-tracker.test.js";
+import { handControlUiTests } from "./hand-control-ui.test.js";
 import { sketchOffsetChainDefaultTests } from "./sketch-offset-chain-default.test.js";
 import { sketchProjectionCurrentTests } from "./sketch-projection-current.test.js";
 import { sketchDimensionPointFirstTests } from "./sketch-dimension-point-first.test.js";
@@ -502,6 +506,10 @@ const tests: readonly TestCase[] = [
   ...edgePickWiringTests,
   ...edgePickThreeTests,
   ...partPreviewTests,
+  ...handControlDispatchTests,
+  ...handControlSessionTests,
+  ...handControlTrackerTests,
+  ...handControlUiTests,
 ];
 let failures = 0;
 

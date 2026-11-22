@@ -18,7 +18,8 @@ export const timelineMenuLayerTests: readonly TestCase[] = [
       const menuLayer = Number(menu![1]);
       let highest = 0;
       for (const file of readdirSync(STYLES).filter((name) => name.endsWith(".css"))) {
-        const css = readFileSync(`${STYLES}/${file}`, "utf8").replace(/\.studio-app \.timeline-menu\s*\{[^}]*\}/u, "");
+        // The hand-control cursor ring is a pointer-events-none overlay (it must be seen over dialogs and menus), not a panel the menu has to clear.
+        const css = readFileSync(`${STYLES}/${file}`, "utf8").replace(/\.studio-app \.timeline-menu\s*\{[^}]*\}/u, "").replace(/\.studio-app \.gesture-ring\s*\{[^}]*\}/u, "");
         for (const match of css.matchAll(/z-index:\s*(\d+)/gu)) highest = Math.max(highest, Number(match[1]));
       }
       assert(highest >= 200, `the scan found the command panel and dialog layers: ${highest}`);
