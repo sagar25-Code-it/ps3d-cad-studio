@@ -156,7 +156,9 @@ export function SketchCurveOptionsPanel({ tool, fields, onChange, blockNames, se
         </select>
       </label>
     );
-    case "text": return (
+    case "text": return textEdit === undefined ? (
+      <p className="profile-help">The Text panel holds the string, font, height, angle and spacing. Click in the sketch to place the text; double-click a placed text to change it later.</p>
+    ) : (
       <>
         <label className="palette-number"><span>Text</span><input type="text" maxLength={TEXT_MAX_CHARACTERS} value={fields.text} aria-label="Sketch text" onChange={(event) => set("text", event.target.value)} /></label>
         {lengthField("Text height", "textHeight", 1, 0.5, 1000)}

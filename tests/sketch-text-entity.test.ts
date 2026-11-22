@@ -11,6 +11,7 @@ import {
   type WorkbenchProject,
   type WorkbenchSketch
 } from "../packages/workbench-core/src/index.js";
+import { PS3D_AI_COMMAND_RECIPES, handleWorkbenchMcpTool } from "../packages/workbench-mcp/src/index.js";
 import { solidMetrics } from "../packages/workbench-core/src/solid-metrics.js";
 import { detectSketchProfiles, entityExtents, resolveProfileRegion, type SketchProfile } from "../packages/workbench-sketch/src/index.js";
 import { BLOCK_FONT_CHARACTERS, blockGlyph } from "../packages/workbench-sketch/src/text-font-block.js";
@@ -19,6 +20,7 @@ import { layoutText, textCurveEntities, textInkAreaMm2, textLoops, textPolylines
 import { distanceToText, pointInTextInk, textTouchesRect } from "../packages/workbench-sketch/src/text-hit.js";
 import { entitiesUnderPoint, distanceToEntity } from "../packages/workbench-sketch/src/select-other.js";
 import { entitiesInSelectionBox, selectionRect } from "../packages/workbench-sketch/src/selection.js";
+import { dragSketchHandle, grabHandlesOf } from "../packages/workbench-sketch/src/drag.js";
 import { mirrorEntities } from "../packages/workbench-sketch/src/transform-tools.js";
 import { writeSketchDxf, parseDxf } from "../packages/workbench-sketch/src/dxf.js";
 import { writeSketchSvg } from "../packages/workbench-sketch/src/svg.js";
@@ -469,6 +471,44 @@ export const sketchTextEntityTests: readonly TestCase[] = [
       const extents = bold.extents!;
       near(extents.min[0], -0.3, 0.02, "the outline reaches half a stroke width past the centre line");
       assert(detectSketchProfiles(sketchWith([boldText])).length === 1, "and bounds a region");
+    }
+  },
+  {
+    name: "Sketch text drag: the anchor handle and the body move the text as one object (it stays text), and a Fixed text refuses",
+    run: () => {
+      const entity = textOf("PS3D", { position: [5, 5] });
+      const sketch = sketchWith([entity]);
+      const handles = grabHandlesOf(entity);
+      equal(handles.length, 1, "one handle: the anchor");
+      equal(handles[0]!.label, "Text anchor", "named for the person");
+      const byHandle = dragSketchHandle(sketch, entity.id, handles[0]!.handle, [5, 5], [20, -3]);
+      assert(byHandle.ok, "dragging the anchor works");
+      if (byHandle.ok) {
+        const moved = byHandle.entities.find(isSketchTextEntity)!;
+        equal(`${moved.position[0]},${moved.position[1]}`, "20,-3", "the anchor follows the pointer");
+        equal(moved.text, "PS3D", "the string is untouched");
+      }
+      const byBody = dragSketchHandle(sketch, entity.id, { kind: "body" }, [6, 6], [16, 6]);
+      assert(byBody.ok && byBody.entities.find(isSketchTextEntity)!.position[0] === 15, "dragging the letters moves the anchor by the pointer's travel");
+      const fixed = must(run(projectWith([entity]), { kind: "add-sketch-constraint", constraint: { id: "constraint:fix-text", kind: "fixed", entityIds: [entity.id] } })).project;
+      assert(!dragSketchHandle(fixed.sketch, entity.id, handles[0]!.handle, [5, 5], [20, -3]).ok, "a Fixed text does not move");
+    }
+  },
+  {
+    name: "Sketch text over MCP: the sketch recipes name the text entity and its fields, and a text previews, applies and is refused field by field like any other entity",
+    run: async () => {
+      const recipe = PS3D_AI_COMMAND_RECIPES.find((candidate) => candidate.id === "ai-command:sketch-geometry")!;
+      assert(recipe.intent.includes("kind \"text\"") && recipe.intent.includes("heightMm") && recipe.intent.includes("boldMm"), "the recipe lists the text fields");
+      assert(recipe.phrases.includes("sketch text"), "and can be found by 'sketch text'");
+      assert(PS3D_AI_COMMAND_RECIPES.find((candidate) => candidate.id === "ai-command:sketch-edit-batch")!.intent.includes("spline, text"), "the batch recipe lists text among its kinds");
+      const guide = await handleWorkbenchMcpTool("ps3d_guide", {});
+      const guideAcknowledgement = { manifestSha256: guide.structuredContent["manifestSha256"], understood: true };
+      const project = createWorkbenchProject("project:mcp-text");
+      const operation = { operationId: "operation:mcp-text", expectedRevision: project.revision, kind: "add-sketch-entity", entity: textOf("MCP", { id: "entity:mcp-text" }) };
+      const preview = await handleWorkbenchMcpTool("ps3d_preview_operation", { project, operation, guideAcknowledgement });
+      assert(preview.isError !== true, `a text previews: ${preview.content[0]?.text ?? ""}`);
+      const refused = await handleWorkbenchMcpTool("ps3d_preview_operation", { project, operation: { ...operation, entity: { ...operation.entity, font: "serif" } }, guideAcknowledgement });
+      assert(refused.isError === true && /font/u.test(refused.content[0]?.text ?? ""), "a bad font is refused and named");
     }
   }
 ];
