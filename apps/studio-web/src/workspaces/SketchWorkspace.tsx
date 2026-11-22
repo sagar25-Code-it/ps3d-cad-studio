@@ -50,7 +50,7 @@ import { circleDimensionFacts, fixesBlockingDimension } from "../../../../packag
 import { isEllipseRadiusConstraint, isPointDistanceConstraint, pointDistanceLayout } from "../../../../packages/workbench-sketch/src/point-distance-layout.js";
 import { convertLengthField, parseLengthField } from "../../../../packages/workbench-sketch/src/edit-fields.js";
 import { defaultLengthText, gridStepsForUnit, lengthFieldText, lengthTextFromDisplay, lengthTextToDisplay } from "../../../../packages/workbench-sketch/src/unit-defaults.js";
-import { WORKING_PATH_SKETCH, chainFromCurve, describePath, pathCurvesOf, pathSketchChoices, pathSketchOf } from "../sweep-path-ui.js";
+import { WORKING_PATH_SKETCH, chainFromCurve, curveChoiceRuns, describeCurvePath, describePath, pathChoiceLabel, pathCurvesOf, pathSketchChoices, pathSketchOf, type SweepCurveChoice } from "../sweep-path-ui.js";
 import { LINE_ARC_DRAG_PIXELS, buildLineTangentArc, lineArcDragStart, type LineArcDragStart } from "../../../../packages/workbench-sketch/src/line-arc-drag.js";
 import { SKETCH_STATE_COLOURS, fixedEntityIds } from "../../../../packages/workbench-sketch/src/state-colours.js";
 import { UnderlayLayer } from "./sketch/UnderlayLayer.js";
@@ -217,6 +217,8 @@ interface SketchWorkspaceProps {
   readonly optionsRevealRequest: number;
   /** The finished sketches of the timeline: a sweep path may come from one of them (another plane). */
   readonly finishedSketches?: readonly DesignSketchFeature[];
+  /** The 3D curve steps of the timeline (typed 3D paths, projected curves): a sweep path may follow one of them. */
+  readonly pathCurves3d?: readonly SweepCurveChoice[];
   /** The model behind the sketch: edges of the visible solids and curves of the other sketches, in this sketch's coordinates. Shown dimmed, snapped to, never stored. */
   readonly reference?: SketchReferenceLayer;
   /** The timeline id of the sketch being edited, when it was opened from the timeline (it is then not offered as a separate path sketch). */
@@ -239,7 +241,7 @@ interface SketchWorkspaceProps {
       readonly sweepDirectionMm?: readonly [number, number, number];
       readonly sweepPathEntityId?: string;
       /** A chained path: the sketch it comes from (WORKING_PATH_SKETCH for the one being drawn) and its curves. */
-      readonly sweepPathSource?: { readonly sketchId: string; readonly entityIds: readonly string[] };
+      readonly sweepPathSource?: { readonly sketchId: string; readonly entityIds: readonly string[]; /** True when `sketchId` is a 3D curve step of the timeline, not a sketch. */ readonly curve3d?: boolean };
       readonly sweepTwistDeg?: number;
       readonly sweepFrameTransport?: boolean;
       readonly loftTopScale?: number;
@@ -739,12 +741,14 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   }, [props.sketch.entities, loftRailEntityId]);
   // The sweep path: a sketch (this one, or a finished one on another plane) and the chain of its curves. A choice that no longer exists reads as this sketch.
   const finishedSketches = props.finishedSketches ?? NO_FINISHED_SKETCHES;
-  const pathChoices = useMemo(() => pathSketchChoices(finishedSketches, props.sketch, props.workingTimelineId ?? null), [finishedSketches, props.sketch, props.workingTimelineId]);
+  const pathChoices = useMemo(() => pathSketchChoices(finishedSketches, props.sketch, props.workingTimelineId ?? null, props.pathCurves3d), [finishedSketches, props.sketch, props.workingTimelineId, props.pathCurves3d]);
   const pathSketchId = pathChoices.some((choice) => choice.id === sweepPathSketch) ? sweepPathSketch : WORKING_PATH_SKETCH;
   const pathSketch = pathSketchOf(pathSketchId, finishedSketches, props.sketch) ?? props.sketch;
-  const pathCurves = useMemo(() => pathCurvesOf(pathSketch), [pathSketch]);
+  // A 3D curve of the timeline (a typed 3D path, a projected curve) is followed whole; only a curve that came out in several runs asks which run.
+  const curveChoice = pathChoices.find((choice) => choice.id === pathSketchId)?.curve3d;
+  const pathCurves = useMemo(() => curveChoice === undefined ? pathCurvesOf(pathSketch) : curveChoice.strands.length > 1 ? curveChoiceRuns(curveChoice) : [], [pathSketch, curveChoice]);
   const pathIds = useMemo(() => sweepPathIds.filter((id) => pathCurves.some((curve) => curve.id === id)), [sweepPathIds, pathCurves]);
-  const pathReport = useMemo(() => describePath(pathSketch, pathIds, pathChoices.find((choice) => choice.id === pathSketchId)?.name), [pathSketch, pathIds, pathChoices, pathSketchId]);
+  const pathReport = useMemo(() => curveChoice !== undefined ? describeCurvePath(curveChoice, pathIds) : describePath(pathSketch, pathIds, pathChoices.find((choice) => choice.id === pathSketchId)?.name), [pathSketch, pathIds, pathChoices, pathSketchId, curveChoice]);
   const mirrorGhosts = useMemo(
     () => (dynamicMirrorEntity === undefined ? [] : mirrorImages(dynamicMirrorEntity, [...(previewEntity === undefined ? [] : [previewEntity]), ...(previewShape?.entities ?? [])])),
     [dynamicMirrorEntity, previewEntity, previewShape]
@@ -2617,18 +2621,18 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
           {solidOp === "sweep" && sweepMode === "path" && <div className="make-solid-row" aria-label="Sweep path sketch">
             <small>Path sketch</small>
             <select aria-label="Sweep path sketch" value={pathSketchId} onChange={(event) => { setSweepPathSketch(event.target.value); setSweepPathIds([]); }}>
-              {pathChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name} ({choice.curves} curve{choice.curves === 1 ? "" : "s"})</option>)}
+              {pathChoices.map((choice) => <option key={choice.id} value={choice.id}>{pathChoiceLabel(choice, (mm) => `${lengthText(mm)} ${unit}`)}</option>)}
             </select>
           </div>}
           {solidOp === "sweep" && sweepMode === "path" && <div className="make-solid-row sweep-path-curves" aria-label="Sweep path curves">
             <small>Path curves</small>
             {pathCurves.length === 0
-              ? <small>This sketch has no lines, arcs or splines to follow.</small>
-              : pathCurves.map((curve) => <label key={curve.id} className="check-row"><input type="checkbox" aria-label={`Path curve ${curve.label}`} checked={pathIds.includes(curve.id)} onChange={(event) => setSweepPathIds(event.target.checked ? [...pathIds, curve.id] : pathIds.filter((id) => id !== curve.id))} /> {curve.label}</label>)}
-            <button type="button" className="palette-action" aria-label="Chain the connected curves of the path" disabled={pathCurves.length === 0 || (pathIds.length === 0 && !(pathSketchId === WORKING_PATH_SKETCH && selectedEntity !== undefined && pathCurves.some((curve) => curve.id === selectedEntity.id)))} title="Adds every curve that continues the checked one end to end" onClick={() => {
+              ? <small>{curveChoice === undefined ? "This sketch has no lines, arcs or splines to follow." : `${curveChoice.name} is followed from end to end.`}</small>
+              : pathCurves.map((curve) => <label key={curve.id} className="check-row"><input type="checkbox" aria-label={`Path curve ${curve.label}`} checked={pathIds.includes(curve.id)} onChange={(event) => setSweepPathIds(curveChoice !== undefined ? (event.target.checked ? [curve.id] : []) : event.target.checked ? [...pathIds, curve.id] : pathIds.filter((id) => id !== curve.id))} /> {curve.label}</label>)}
+            {curveChoice === undefined && <button type="button" className="palette-action" aria-label="Chain the connected curves of the path" disabled={pathCurves.length === 0 || (pathIds.length === 0 && !(pathSketchId === WORKING_PATH_SKETCH && selectedEntity !== undefined && pathCurves.some((curve) => curve.id === selectedEntity.id)))} title="Adds every curve that continues the checked one end to end" onClick={() => {
               const seed = pathIds[0] ?? (pathSketchId === WORKING_PATH_SKETCH ? selectedEntity?.id : undefined);
               if (seed !== undefined) setSweepPathIds(chainFromCurve(pathSketch, seed));
-            }}>Chain connected curves</button>
+            }}>Chain connected curves</button>}
             <small className={pathReport.ok ? "" : "profile-help"}>{pathReport.ok ? `${pathReport.curves} curve${pathReport.curves === 1 ? "" : "s"}, ${lengthText(pathReport.lengthMm)} ${unit} along the path` : pathReport.message}</small>
           </div>}
           {solidOp === "loft" && <div className="make-solid-row" aria-label="Loft mode">
@@ -2778,7 +2782,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
             const advanced = solidOp === "sweep"
               ? {
                 ...(sweepMode === "path"
-                  ? { sweepPathSource: { sketchId: pathSketchId, entityIds: pathIds }, ...(sweepFrameTransport ? { sweepFrameTransport: true } : {}) }
+                  ? { sweepPathSource: { sketchId: pathSketchId, entityIds: pathIds, ...(curveChoice !== undefined ? { curve3d: true } : {}) }, ...(sweepFrameTransport ? { sweepFrameTransport: true } : {}) }
                   : { sweepDirectionMm: [Number(sweepDx), Number(sweepDy), Number(sweepDz)] as const }),
                 ...(Number.isFinite(sweepTwistValue) && sweepTwistValue !== 0 ? { sweepTwistDeg: sweepTwistValue } : {})
               }

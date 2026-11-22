@@ -58,6 +58,27 @@ export function rayPlanePoint(ray: ScreenRay, planePointMm: Mm3, normalMm: Mm3):
   return [ray.originMm[0] + ray.directionMm[0] * t, ray.originMm[1] + ray.directionMm[1] * t, ray.originMm[2] + ray.directionMm[2] * t];
 }
 
+/**
+ * The axis plane most nearly facing a camera at this azimuth and elevation (degrees): the plane a free point is placed in when the
+ * pointer is over empty space (looking down gives the XY plane, from the front the XZ plane, from the side the YZ plane). The result is a
+ * unit normal along a world axis, pointing towards the camera.
+ */
+export function principalPlaneNormal(azimuthDeg: number, elevationDeg: number): Mm3 {
+  const az = azimuthDeg * Math.PI / 180;
+  const el = elevationDeg * Math.PI / 180;
+  const toCamera: Mm3 = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+  const index = Math.abs(toCamera[0]) >= Math.abs(toCamera[1]) && Math.abs(toCamera[0]) >= Math.abs(toCamera[2]) ? 0 : Math.abs(toCamera[1]) >= Math.abs(toCamera[2]) ? 1 : 2;
+  const sign = toCamera[index]! < 0 ? -1 : 1;
+  return [index === 0 ? sign : 0, index === 1 ? sign : 0, index === 2 ? sign : 0];
+}
+
+/** A coordinate rounded to the nearest multiple of a grid step (a step of zero or less leaves it as it is). */
+export function snapToStep(value: number, stepMm: number): number {
+  if (!(stepMm > 0) || !Number.isFinite(value)) return value;
+  const snapped = Math.round(value / stepMm) * stepMm;
+  return Object.is(snapped, -0) ? 0 : Number(snapped.toFixed(9));
+}
+
 const COLOR = "#ffd166";
 const HOT_COLOR = "#ffffff";
 
@@ -76,9 +97,15 @@ export class PointHandleLayer {
     return this.#handles;
   }
 
+  get hot(): number | undefined {
+    return this.#hot;
+  }
+
+  /** Replaces the handles. The markers are only rebuilt when the set of ids changes; a handle that merely moved is placed again by `layout`. */
   set(handles: readonly ViewportPointHandle[]): void {
+    const same = handles.length === this.#handles.length && handles.every((handle, index) => handle.id === this.#handles[index]?.id);
     this.#handles = handles;
-    this.#rebuild();
+    if (!same) this.#rebuild();
   }
 
   setHot(id: number | undefined): void {

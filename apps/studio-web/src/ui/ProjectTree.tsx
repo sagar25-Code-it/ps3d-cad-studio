@@ -41,6 +41,8 @@ interface ProjectTreeProps {
   readonly displayUnit?: "mm" | "in";
   /** Changes the unit (the Units row of Document settings). Absent shows the unit as plain text. */
   readonly onUnit?: (unit: "mm" | "in") => void;
+  /** The eye on a 3D curve row: show or hide that curve. Absent leaves the rows without an eye. */
+  readonly onToggleCurve3d?: (curveId: string) => void;
   /** Goes to a named view (Front, Top, Right, Home). Absent hides the Named views section, as in a 2D environment. */
   readonly onView?: (view: NamedViewId) => void;
   /** The eye on a row of the Sketches folder: show or hide that sketch's curves in the model (HS-24). */
@@ -53,7 +55,7 @@ interface ProjectTreeProps {
 
 type TreeKind = "project" | "health" | "datum" | "sketch" | "feature" | "body" | "component" | "mate" | "surface" | "drawing" | "electrical" | "vehicle" | "route" | "tool" | "history";
 
-export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep, revealSelectionRequest, designHealth, onSelect, onContextMenu, onOpenItem, onRenameStep, onRenameBody, onToggleBody, onToggleSketch, onAdoptLegacy, displayUnit, onUnit, onView, renameRequest }: ProjectTreeProps): React.JSX.Element {
+export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep, revealSelectionRequest, designHealth, onSelect, onContextMenu, onOpenItem, onRenameStep, onRenameBody, onToggleBody, onToggleSketch, onToggleCurve3d, onAdoptLegacy, displayUnit, onUnit, onView, renameRequest }: ProjectTreeProps): React.JSX.Element {
   const treeRef = useRef<HTMLElement>(null);
   const handledRevealRequest = useRef(0);
   /** The row being renamed inline (a step ID or a body ID). */
@@ -163,6 +165,10 @@ export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep,
       {(project.part.constructionPoints ?? []).map((point) => {
         const row = referenceRow(history, point.id);
         return <TreeItem key={point.id} kind="datum" id={point.id} label={point.name} meta={`point · ${point.definition.kind.replaceAll("-", " ")}${point.visible ? "" : " · hidden"} · ${row.note}`} selectedId={selectedId} onSelect={onSelect} indent {...referenceRowProps(row, onOpenItem)} />;
+      })}
+      {(project.part.curves3d ?? []).map((curve) => {
+        const row = referenceRow(history, curve.id);
+        return <TreeItem key={curve.id} kind="datum" id={curve.id} icon="path3d" label={curve.name} meta={`3D curve · ${curve.definition.kind === "path" ? "path" : "projection"}${curve.visible ? "" : " · hidden"} · ${row.note}`} selectedId={selectedId} onSelect={onSelect} indent {...referenceRowProps(row, onOpenItem)} {...(onToggleCurve3d === undefined ? {} : { eye: { shown: curve.visible, what: "3D curve", onToggle: () => onToggleCurve3d(curve.id) } })} />;
       })}
       {onAdoptLegacy !== undefined && adoptRowLabel(project) !== undefined && <button type="button" className="tree-item tree-adopt-row" title="Older planes, axes, points and primitives are shown as they are but are not steps of the timeline, so rolling back, suppressing and editing do not reach them. This adds them to the timeline in the order they are listed, without changing any geometry." onClick={onAdoptLegacy}><span className="tree-glyph datum" aria-hidden="true"><CommandIcon name="plane" /></span><span><strong>{adoptRowLabel(project)}</strong><small>keeps every shape as it is</small></span></button>}
     </TreeSection>}

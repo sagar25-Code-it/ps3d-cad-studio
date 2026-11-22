@@ -12,6 +12,9 @@ import { creaseEdgesOfMeshes, makeVisibilityTest, pickCameraOf } from "./three-p
 import { clampCreaseAngle } from "../../workbench-geometry/src/crease-edges.js";
 import { buildGhostGroup, buildHandleGroup, disposePreviewGroup, layoutHandleGroup, type ViewportGhost, type ViewportHandle, type ViewportHandleDrag } from "./preview-layer.js";
 import { deltaMmFromDrag, hitHandle, projectHandleAxis, type HandleScreenAxis } from "./handle-drag.js";
+import { hitPointHandle, PointHandleLayer, principalPlaneNormal, rayPlanePoint, type Mm3 as PointMm3, type ScreenRay, type ViewportPointDrag, type ViewportPointHandle } from "./point-handles.js";
+
+export { hitPointHandle, POINT_HANDLE_PICK_RADIUS_PX, PointHandleLayer, principalPlaneNormal, rayPlanePoint, snapToStep, type ScreenRay, type ViewportPointDrag, type ViewportPointHandle } from "./point-handles.js";
 
 export { buildAnalysisGroup, disposeAnalysisGroup, EMPTY_ANALYSIS_OVERLAY, type OverlayRgb, type ViewportAnalysisLines, type ViewportAnalysisMesh, type ViewportAnalysisOverlay } from "./analysis-overlay.js";
 export { classifyPointer, flattenPickEdges, stackAtPointer, edgeTargetOf, vertexTargetOf, type PointerPickInput } from "./hover-pick.js";
@@ -117,6 +120,8 @@ export interface ViewportMeasurePoint {
   readonly edgeTarget?: HoverTarget;
   /** With the vertex pick intent: the corner under the pointer, found on screen. */
   readonly vertexTarget?: HoverTarget;
+  /** True when no surface was under the pointer and the point is where the ray met the grid plane (see setGridPick); `normalMm` is that plane's normal. */
+  readonly onGrid?: boolean;
 }
 
 /** A line to draw over the model while the user is picking an edge: its end points in millimetres. */
@@ -217,6 +222,11 @@ export class ThreeViewportAdapter {
   #handle: ViewportHandle | undefined;
   #handleHot = false;
   #handleDrag: { readonly pointerId: number; readonly startX: number; readonly startY: number; readonly axis: HandleScreenAxis } | undefined;
+  /** Draggable point markers for a 3D path being drawn (see setPointHandles) and the grid plane a click on empty space lands in (see setGridPick). */
+  readonly #pointLayer = new PointHandleLayer();
+  #pointDrag: { readonly pointerId: number; readonly id: number; readonly startMm: PointMm3; readonly offsetMm: PointMm3; readonly normalMm: PointMm3 } | undefined;
+  #pointCallback: ((drag: ViewportPointDrag) => void) | undefined;
+  #gridPick: { readonly anchorMm: PointMm3 } | null = null;
   #ghostHiddenBodyId: string | undefined;
   readonly #ghostHidden = new Set<THREE.Object3D>();
   #analysisGroup: THREE.Group | undefined;
@@ -301,6 +311,7 @@ export class ThreeViewportAdapter {
     this.#scene.add(this.#ghostGroup);
     this.#handleGroup.visible = false;
     this.#scene.add(this.#handleGroup);
+    this.#scene.add(this.#pointLayer.group);
     this.#scene.add(this.#hoverGroup);
     this.#scene.add(this.#selectedEdgeGroup);
     this.#scene.add(this.#hemisphereLight);
@@ -864,6 +875,8 @@ export class ThreeViewportAdapter {
     this.setPreviewGhost(null);
     this.setPreviewHandle(null);
     disposePreviewGroup(this.#handleGroup);
+    this.#pointDrag = undefined;
+    this.#pointLayer.dispose();
     this.setSelectedEdges([]);
     this.#canvas.removeEventListener("wheel", this.#onWheel);
     this.#canvas.removeEventListener("contextmenu", this.#onContextMenu);
@@ -886,6 +899,8 @@ export class ThreeViewportAdapter {
     if (event.button === 2) return;
     // A press on the preview arrow drags the arrow (never the camera); middle-button and every other press go on as before.
     if (event.button === 0 && this.#beginHandleDrag(event)) return;
+    // A press on a point marker of a 3D path drags that point inside its plane (never the camera).
+    if (event.button === 0 && this.#beginPointDrag(event)) return;
     this.#canvas.setPointerCapture(event.pointerId);
     if (event.pointerType === "touch") {
       event.preventDefault();
@@ -911,6 +926,8 @@ export class ThreeViewportAdapter {
 
   readonly #onPointerMove = (event: PointerEvent): void => {
     if (this.#handleDrag !== undefined) { if (this.#handleDrag.pointerId === event.pointerId) this.#moveHandleDrag(event); return; }
+    if (this.#pointDrag !== undefined) { if (this.#pointDrag.pointerId === event.pointerId) this.#movePointDrag(event); return; }
+    if (this.#pointLayer.handles.length > 0 && this.#drag === undefined && event.pointerType !== "touch" && this.#hoverPoint(event)) return;
     if (this.#handle !== undefined && this.#drag === undefined && event.pointerType !== "touch" && this.#hoverHandle(event)) return;
     if (event.pointerType === "touch" && this.#touchPointers.has(event.pointerId)) {
       event.preventDefault();
@@ -969,6 +986,7 @@ export class ThreeViewportAdapter {
 
   readonly #onPointerUp = (event: PointerEvent): void => {
     if (this.#handleDrag !== undefined) { if (this.#handleDrag.pointerId === event.pointerId) this.#endHandleDrag(event, event.type === "pointercancel" ? "cancel" : "end"); return; }
+    if (this.#pointDrag !== undefined) { if (this.#pointDrag.pointerId === event.pointerId) this.#endPointDrag(event, event.type === "pointercancel" ? "cancel" : "end"); return; }
     if (event.pointerType === "touch") {
       this.#touchPointers.delete(event.pointerId);
       if (this.#assemblyTouchGesture !== undefined && this.#touchPointers.size < 2) {
@@ -1122,19 +1140,25 @@ export class ThreeViewportAdapter {
   }
 
   #measurePick(event: PointerEvent, x: number = event.clientX, y: number = event.clientY): void {
-    if (this.#pickable.length === 0) return;
+    if (this.#pickable.length === 0 && this.#gridPick === null) return;
     const rect = this.#canvas.getBoundingClientRect();
     // A command that waits for an edge or a corner is told which one the pointer is on, found on screen, even where no surface lies behind the cursor.
     const wanted = this.#measureIntent === null ? null : this.#resolveClick(x, y, event.pointerType, this.#measureIntent, event.timeStamp);
     this.#pointer.set((x - rect.left) / rect.width * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     this.#raycaster.setFromCamera(this.#pointer, this.#activeCamera());
-    const hit = this.#raycaster.intersectObjects(this.#pickable, false).find((entry) => this.#selectionAllows(entry.object));
+    // With a grid pick on (a 3D path being drawn), Alt takes the grid plane even where a solid is under the pointer.
+    const hit = this.#gridPick !== null && event.altKey ? undefined : this.#raycaster.intersectObjects(this.#pickable, false).find((entry) => this.#selectionAllows(entry.object));
     if (hit === undefined) {
       if (wanted !== null && wanted.kind === "edge") {
         const mid = wanted.segments[0];
         if (mid !== undefined) this.#options.onMeasurePoint?.({ pointMm: [(mid.a[0] + mid.b[0]) / 2, (mid.a[1] + mid.b[1]) / 2, (mid.a[2] + mid.b[2]) / 2], semanticId: wanted.bodyId, edgeTarget: wanted });
       } else if (wanted !== null && wanted.kind === "vertex") {
         this.#options.onMeasurePoint?.({ pointMm: wanted.pointMm, semanticId: wanted.bodyId, vertexTarget: wanted });
+      } else if (this.#gridPick !== null) {
+        const normalMm = principalPlaneNormal(THREE.MathUtils.radToDeg(this.#azimuth), THREE.MathUtils.radToDeg(this.#elevation));
+        const ray = this.#rayAt(x, y);
+        const onPlane = ray === undefined ? undefined : rayPlanePoint(ray, this.#gridPick.anchorMm, normalMm);
+        if (onPlane !== undefined) this.#options.onMeasurePoint?.({ pointMm: onPlane, semanticId: null, normalMm, onGrid: true });
       }
       return;
     }
@@ -1177,6 +1201,7 @@ export class ThreeViewportAdapter {
     this.#updateProjection();
     this.#refreshRods();
     this.#layoutHandle();
+    this.#layoutPoints();
     this.#emitViewState();
   }
 
@@ -1264,6 +1289,7 @@ export class ThreeViewportAdapter {
   readonly #onPointerLeave = (): void => {
     this.#setHover(null);
     if (this.#handleHot && this.#handleDrag === undefined) { this.#handleHot = false; this.#layoutHandle(); }
+    if (this.#pointDrag === undefined && this.#pointLayer.hot !== undefined) { this.#pointLayer.setHot(undefined); this.#canvas.style.cursor = this.#modeCursor(); }
   };
 
   /** Raycasts the cursor and pre-highlights the face, edge or body a click would pick (PT-08). */
@@ -1445,6 +1471,120 @@ export class ThreeViewportAdapter {
     event.stopPropagation();
     this.#endHandleDrag(undefined, "cancel");
   };
+
+  /**
+   * The draggable point markers of a 3D path being drawn (an empty list removes them). A press on a marker drags that point inside its own
+   * plane and reports each position through `onDrag` (phase "start", "move", then "end", or "cancel" on Escape, which reports the start
+   * position); a press anywhere else behaves as before. The caller moves the markers by passing the new list.
+   */
+  setPointHandles(handles: readonly ViewportPointHandle[], onDrag?: (drag: ViewportPointDrag) => void): void {
+    const held = this.#pointDrag?.id;
+    if (held !== undefined && !handles.some((handle) => handle.id === held)) this.#endPointDrag(undefined, "cancel");
+    this.#pointCallback = onDrag;
+    this.#pointLayer.set(handles);
+    this.#layoutPoints();
+  }
+
+  /**
+   * While on, a click in measure mode that meets no surface reports the point where the ray meets the plane through `anchorMm` that faces
+   * the camera most (the XY, XZ or YZ plane), with `onGrid: true`; Alt forces the plane even over a solid. null turns it off.
+   */
+  setGridPick(anchorMm: readonly [number, number, number] | null): void {
+    this.#gridPick = anchorMm === null ? null : { anchorMm };
+  }
+
+  #layoutPoints(): void {
+    this.#pointLayer.layout(THREE.MathUtils.clamp(this.#radius * 0.006, 0.0005, 0.004));
+  }
+
+  /** The line of sight through a client pixel in millimetres, or undefined when the canvas has no size. */
+  #rayAt(clientX: number, clientY: number): ScreenRay | undefined {
+    const rect = this.#canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return undefined;
+    this.#pointer.set((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.#raycaster.setFromCamera(this.#pointer, this.#activeCamera());
+    const { origin, direction } = this.#raycaster.ray;
+    return { originMm: [origin.x * 1000, origin.y * 1000, origin.z * 1000], directionMm: [direction.x, direction.y, direction.z] };
+  }
+
+  #screenOf(pointMm: PointMm3): readonly [number, number] | undefined {
+    const rect = this.#canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return undefined;
+    const camera = this.#activeCamera();
+    camera.updateMatrixWorld();
+    const vector = new THREE.Vector3(pointMm[0] / 1000, pointMm[1] / 1000, pointMm[2] / 1000).project(camera);
+    if (vector.z > 1 || vector.z < -1) return undefined;
+    return [rect.left + (vector.x + 1) / 2 * rect.width, rect.top + (1 - vector.y) / 2 * rect.height];
+  }
+
+  #beginPointDrag(event: PointerEvent): boolean {
+    if (this.#pointLayer.handles.length === 0 || this.#pointDrag !== undefined || this.#drag !== undefined || this.#handleDrag !== undefined) return false;
+    const handle = hitPointHandle(this.#pointLayer.handles, (point) => this.#screenOf(point), [event.clientX, event.clientY]);
+    if (handle === undefined) return false;
+    const ray = this.#rayAt(event.clientX, event.clientY);
+    const grabbed = ray === undefined ? undefined : rayPlanePoint(ray, handle.pointMm, handle.planeNormalMm);
+    // The point stays where it is under the pointer: only the pointer's movement moves it.
+    const offsetMm: PointMm3 = grabbed === undefined ? [0, 0, 0] : [handle.pointMm[0] - grabbed[0], handle.pointMm[1] - grabbed[1], handle.pointMm[2] - grabbed[2]];
+    event.preventDefault();
+    this.#canvas.setPointerCapture(event.pointerId);
+    this.#pointDrag = { pointerId: event.pointerId, id: handle.id, startMm: handle.pointMm, offsetMm, normalMm: handle.planeNormalMm };
+    this.#pointLayer.setHot(handle.id);
+    this.#setHover(null);
+    this.#canvas.style.cursor = "grabbing";
+    this.#canvas.ownerDocument.defaultView?.addEventListener("keydown", this.#onPointKey, true);
+    this.#pointCallback?.({ phase: "start", id: handle.id, pointMm: handle.pointMm, shiftKey: event.shiftKey });
+    return true;
+  }
+
+  #pointUnderDrag(event: PointerEvent): PointMm3 | undefined {
+    const drag = this.#pointDrag;
+    if (drag === undefined) return undefined;
+    const ray = this.#rayAt(event.clientX, event.clientY);
+    const hit = ray === undefined ? undefined : rayPlanePoint(ray, drag.startMm, drag.normalMm);
+    return hit === undefined ? undefined : [hit[0] + drag.offsetMm[0], hit[1] + drag.offsetMm[1], hit[2] + drag.offsetMm[2]];
+  }
+
+  #movePointDrag(event: PointerEvent): void {
+    const drag = this.#pointDrag;
+    const at = this.#pointUnderDrag(event);
+    if (drag === undefined || at === undefined) return;
+    this.#pointCallback?.({ phase: "move", id: drag.id, pointMm: at, shiftKey: event.shiftKey });
+  }
+
+  #endPointDrag(event: PointerEvent | undefined, phase: "end" | "cancel"): void {
+    const drag = this.#pointDrag;
+    if (drag === undefined) return;
+    this.#pointDrag = undefined;
+    this.#canvas.ownerDocument.defaultView?.removeEventListener("keydown", this.#onPointKey, true);
+    if (this.#canvas.hasPointerCapture(drag.pointerId)) this.#canvas.releasePointerCapture(drag.pointerId);
+    this.#canvas.style.cursor = this.#modeCursor();
+    this.#pointLayer.setHot(undefined);
+    const at = phase === "cancel" || event === undefined ? undefined : this.#pointUnderDrag(event);
+    this.#pointCallback?.({ phase, id: drag.id, pointMm: at ?? drag.startMm, shiftKey: event?.shiftKey ?? false });
+  }
+
+  /** Escape while a point is held drops the drag, not the command. */
+  readonly #onPointKey = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || this.#pointDrag === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.#endPointDrag(undefined, "cancel");
+  };
+
+  /** Hover over a point marker: it brightens and the cursor offers a grab. Returns true while the pointer is over one. */
+  #hoverPoint(event: PointerEvent): boolean {
+    const handle = hitPointHandle(this.#pointLayer.handles, (point) => this.#screenOf(point), [event.clientX, event.clientY]);
+    if (handle?.id !== this.#pointLayer.hot) {
+      this.#pointLayer.setHot(handle?.id);
+      this.#canvas.style.cursor = handle === undefined ? this.#modeCursor() : "grab";
+    }
+    if (handle !== undefined) this.#setHover(null);
+    return handle !== undefined;
+  }
+
+  #modeCursor(): string {
+    return this.#navigationMode === "orbit" ? "grab" : this.#navigationMode === "pan" ? "move" : this.#navigationMode === "measure" ? "crosshair" : "default";
+  }
 
   /** Hover over the arrow: it brightens and the cursor offers a grab. Returns true while the pointer is over it (the model's own hover then stays off). */
   #hoverHandle(event: PointerEvent): boolean {

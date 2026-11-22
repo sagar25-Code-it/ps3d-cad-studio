@@ -1,4 +1,5 @@
-import type { DesignSketchFeature, SweepPathRef, WorkbenchSketch } from "../../../packages/workbench-core/src/index.js";
+import type { DesignSketchFeature, SweepPathRef, WorkbenchProject, WorkbenchSketch } from "../../../packages/workbench-core/src/index.js";
+import { closedLoop, curve3dStrands, designOf, isFeatureActive, isReferenceFeature, polylineLengthMm } from "../../../packages/workbench-core/src/index.js";
 import { chainSketchCurves } from "./sweep-loft-feature.js";
 
 /**
@@ -11,11 +12,51 @@ import { chainSketchCurves } from "./sweep-loft-feature.js";
 export const WORKING_PATH_SKETCH = "working";
 
 export interface PathSketchChoice {
-  /** `WORKING_PATH_SKETCH` for the sketch being drawn, otherwise the id of a finished sketch feature. */
+  /** `WORKING_PATH_SKETCH` for the sketch being drawn, otherwise the id of a finished sketch feature (or of a 3D curve step, see `curve3d`). */
   readonly id: string;
   readonly name: string;
   /** How many lines, arcs and splines it offers as path curves. */
   readonly curves: number;
+  /** Set when the choice is a 3D curve step of the timeline (a typed 3D path or a projected curve) instead of a sketch. */
+  readonly curve3d?: SweepCurveChoice;
+}
+
+/** A 3D curve step a sweep can follow: its timeline step id, its name and the runs it is made of (a path has one; a projection may have several). */
+export interface SweepCurveChoice {
+  readonly stepId: string;
+  readonly name: string;
+  readonly strands: readonly { readonly name: string; readonly lengthMm: number }[];
+}
+
+/** The 3D curve steps of the timeline that have something to follow (a projection that landed nothing has no run left and is not offered). */
+export function sweepCurveChoices(project: WorkbenchProject): readonly SweepCurveChoice[] {
+  const history = designOf(project);
+  const choices: SweepCurveChoice[] = [];
+  for (const step of history.features) {
+    if (!isReferenceFeature(step) || step.reference.kind !== "curve" || !isFeatureActive(history, step.id)) continue;
+    const strands = curve3dStrands(step.reference.definition).map((strand) => ({ name: strand.name, lengthMm: polylineLengthMm(closedLoop(strand)) }));
+    if (strands.length > 0) choices.push({ stepId: step.id, name: step.name, strands });
+  }
+  return choices;
+}
+
+/** The label of a choice in the path sketch menu: "Sketch 1 (3 curves)" or "Route (3D curve, 120 mm)". */
+export function pathChoiceLabel(choice: PathSketchChoice, unitText: (mm: number) => string): string {
+  if (choice.curve3d === undefined) return `${choice.name} (${choice.curves} curve${choice.curves === 1 ? "" : "s"})`;
+  const total = choice.curve3d.strands.reduce((sum, strand) => sum + strand.lengthMm, 0);
+  return `${choice.name} (3D curve, ${unitText(total)}${choice.curve3d.strands.length > 1 ? `, ${choice.curve3d.strands.length} runs` : ""})`;
+}
+
+/** The runs of a 3D curve as the "curves" of the path controls: a sweep follows one of them (the only one when there is just one). */
+export function curveChoiceRuns(choice: SweepCurveChoice): readonly { readonly id: string; readonly kind: "line"; readonly label: string }[] {
+  return choice.strands.map((strand) => ({ id: strand.name, kind: "line" as const, label: strand.name }));
+}
+
+/** Whether a 3D curve choice can be followed, and how long the followed run is; with several runs one has to be picked. */
+export function describeCurvePath(choice: SweepCurveChoice, pickedRunIds: readonly string[]): PathDescription {
+  if (choice.strands.length === 1) return { ok: true, curves: 1, lengthMm: choice.strands[0]!.lengthMm };
+  const run = choice.strands.find((strand) => strand.name === pickedRunIds[0]);
+  return run === undefined ? { ok: false, message: `${choice.name} has ${choice.strands.length} separate runs; a sweep follows one. Tick the run to follow.` } : { ok: true, curves: 1, lengthMm: run.lengthMm };
 }
 
 const PATH_KINDS = new Set(["line", "arc", "spline"]);
@@ -33,7 +74,7 @@ export function pathCurvesOf(sketch: WorkbenchSketch): readonly { readonly id: s
 }
 
 /** The sketches a path can come from: the working sketch first, then every finished sketch that has path curves. */
-export function pathSketchChoices(finished: readonly DesignSketchFeature[], working: WorkbenchSketch, workingTimelineId: string | null): readonly PathSketchChoice[] {
+export function pathSketchChoices(finished: readonly DesignSketchFeature[], working: WorkbenchSketch, workingTimelineId: string | null, curves3d: readonly SweepCurveChoice[] = []): readonly PathSketchChoice[] {
   const choices: PathSketchChoice[] = [{ id: WORKING_PATH_SKETCH, name: "This sketch", curves: pathCurvesOf(working).length }];
   for (const feature of finished) {
     // The sketch being edited is the working sketch; it is not offered twice.
@@ -41,6 +82,8 @@ export function pathSketchChoices(finished: readonly DesignSketchFeature[], work
     const curves = pathCurvesOf(feature.sketch).length;
     if (curves > 0) choices.push({ id: feature.id, name: feature.name, curves });
   }
+  // 3D curves of the timeline (a typed 3D path, a projected curve) follow the sketches.
+  for (const curve of curves3d) choices.push({ id: curve.stepId, name: curve.name, curves: curve.strands.length, curve3d: curve });
   return choices;
 }
 
@@ -120,7 +163,9 @@ export interface SweepPathParams {
  * path then share a sketch); anything else - several curves, or a finished sketch - is a chained `sweepPath` that points at that sketch.
  * `workingFeatureId` is the id the working sketch gets once it is finished.
  */
-export function sweepPathParams(choiceId: string, entityIds: readonly string[], workingFeatureId: string): SweepPathParams {
+export function sweepPathParams(choiceId: string, entityIds: readonly string[], workingFeatureId: string, curve3d = false): SweepPathParams {
+  // A 3D curve step is followed whole; the one run to follow is named only when the curve has several (a projection that left its target and came back).
+  if (curve3d) return { sweepPath: { sketchFeatureId: choiceId, entityIds: entityIds.slice(0, 1), curve3d: true } };
   if (entityIds.length === 0) return {};
   if (choiceId === WORKING_PATH_SKETCH) {
     return entityIds.length === 1 ? { sweepPathEntityId: entityIds[0]! } : { sweepPath: { sketchFeatureId: workingFeatureId, entityIds: [...entityIds] } };

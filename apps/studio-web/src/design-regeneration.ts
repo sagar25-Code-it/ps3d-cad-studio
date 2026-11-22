@@ -632,6 +632,8 @@ export async function rebuildDependentsOfAll(project: WorkbenchProject, featureI
 export function hasModifiers(project: WorkbenchProject): boolean {
   return designOf(project).features.some((feature: DesignFeature) => modifiesBody(feature) || feature.kind === "pattern"
     || (feature.kind !== "sketch" && isToExtent(feature.extent))
+    // A projected 3D curve follows the sketches and solids it reads, and a sweep along a 3D curve follows the curve: both are replayed with the change.
+    || (feature.kind !== "sketch" && (feature.sweepPath?.curve3d === true || (feature.reference?.kind === "curve" && feature.reference.definition.kind === "projection")))
     || (feature.kind === "sketch" && (feature.sketch.planeFace !== undefined || projectionBodyIds(feature.sketch).length > 0)));
 }
 
