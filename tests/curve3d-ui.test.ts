@@ -345,3 +345,26 @@ export const curve3dUiTests: readonly TestCase[] = [
     }
   }
 ];
+
+/** A pipe has no command of its own in PS3D: a ring profile swept along a 3D curve is the pipe, and its volume is the ring's area times the length. */
+export const curve3dPipeTests: readonly TestCase[] = [
+  {
+    name: "A ring profile swept along a typed 3D path is a pipe of the expected volume that follows an edit of the path",
+    run: async () => {
+      const { project: withProfile, sketch } = committedSketch("datum:xy", [circ("o", 0, 0, 4), circ("i", 0, 0, 3)]);
+      let project = run(withProfile, { kind: "add-curve3d", curve: { id: "curve3d:centre", name: "Centre line", visible: true, definition: { kind: "path", type: "polyline", closed: false, points: [[0, 0, 0], [0, 0, 30], [0, 40, 30]] } } });
+      const centre = referenceStepOf(designOf(project), "curve3d:centre")!;
+      const feature = solidFeature("sweep", sketch, { sweepPath: { sketchFeatureId: centre.id, entityIds: [], curve3d: true }, valueMm: 1 }, 1);
+      const built = await rebuildSolidFeature(feature, sketch, "#b9c2c8", sketchLookupOf(designOf(project)));
+      assert(built.ok, `the pipe builds: ${built.ok ? "" : built.message}`);
+      if (!built.ok) return;
+      near(meshStats(solidOf(built)).volume / (Math.PI * (16 - 9) * 70), 1, 0.01, "the pipe's volume is the ring's area times the centre line's length");
+      project = run(project, { kind: "add-design-solid", feature, body: solidOf(built) });
+      const longer = run(project, { kind: "update-design-reference", feature: { ...centre, reference: { kind: "curve", definition: { kind: "path", type: "polyline", closed: false, points: [[0, 0, 0], [0, 0, 30], [0, 60, 30]] } } } });
+      const rebuilt = await rebuildSolidFeature(feature, sketch, "#b9c2c8", sketchLookupOf(designOf(longer)));
+      assert(rebuilt.ok, "the pipe rebuilds on the edited path");
+      if (!rebuilt.ok) return;
+      near(meshStats(solidOf(rebuilt)).volume / (Math.PI * 7 * 90), 1, 0.01, "and follows the longer centre line");
+    }
+  }
+];
