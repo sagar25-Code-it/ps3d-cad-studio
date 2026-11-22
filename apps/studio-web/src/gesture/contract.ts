@@ -70,6 +70,11 @@ export interface GestureSettings {
   /** Size of the work area in pixels, so pixel thresholds (dead zone) can be used. Set by the host. */
   readonly workAreaWidthPx: number;
   readonly workAreaHeightPx: number;
+  /**
+   * Additive: mirror x so the cursor moves like the user's hand in a mirror (default true). Landmarks must be passed as the camera sees them
+   * (not already mirrored); set this to false only when the frames were mirrored before they reach the engine.
+   */
+  readonly mirrorX?: boolean;
 }
 
 export const DEFAULT_GESTURE_SETTINGS: GestureSettings = {
@@ -112,6 +117,7 @@ export type GestureIntent =
   | { readonly kind: "orbit"; readonly dx: number; readonly dy: number }
   | { readonly kind: "pan"; readonly dx: number; readonly dy: number }
   | { readonly kind: "zoom"; readonly factor: number; readonly x: number; readonly y: number }
+  /** Roll about the view axis; positive is clockwise on screen (the angle of the line between the two hands, y down). */
   | { readonly kind: "roll"; readonly radians: number }
   /** Held with the support hand while the dominant hand works: a modifier like Shift (constrain) or Ctrl (add to selection). */
   | { readonly kind: "modifier"; readonly name: "constrain" | "add"; readonly down: boolean }
@@ -129,6 +135,8 @@ export interface GestureEngineState {
   readonly pressed: boolean;
   /** Whether the engine currently sees one hand, two hands or none. */
   readonly handCount: 0 | 1 | 2;
+  /** Additive: 0 to 1 while an open palm is being held to engage (for a HUD ring); 1 once engaged, 0 when there is nothing to engage. */
+  readonly engageProgress?: number;
 }
 
 export interface GestureEngineStep {
