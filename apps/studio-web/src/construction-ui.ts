@@ -1,4 +1,4 @@
-import { datumPointOf } from "../../../packages/workbench-core/src/index.js";
+import { datumPointOf, sampleConic } from "../../../packages/workbench-core/src/index.js";
 import type { ConstructionAxis, ConstructionBinder, ConstructionPlaneDefinition, ConstructionBinderTarget, ConstructionEdgeRef, ConstructionPathRef, DesignHistory, GeneralSolidBody, SketchEntity, Vec3, WorkbenchSketch } from "../../../packages/workbench-core/src/index.js";
 import { faceTargetOf, nearestBodyFace, nearestPickableEdge, pickableEdges, placePoint } from "../../../packages/workbench-geometry/src/index.js";
 import { sampleArc, sampleSpline } from "../../../packages/workbench-sketch/src/index.js";
@@ -33,6 +33,7 @@ function samplesOf(entity: SketchEntity): readonly (readonly [number, number])[]
   if (entity.kind === "line") return [entity.start, entity.end];
   if (entity.kind === "arc") return sampleArc(entity.start, entity.mid, entity.end);
   if (entity.kind === "spline") return sampleSpline(entity.fitPoints);
+  if (entity.kind === "conic") return sampleConic(entity).points;
   if (entity.kind === "circle") {
     return Array.from({ length: CIRCLE_SAMPLES + 1 }, (_, index): readonly [number, number] => [
       entity.center[0] + entity.radiusMm * Math.cos(Math.PI * 2 * index / CIRCLE_SAMPLES),
@@ -42,7 +43,7 @@ function samplesOf(entity: SketchEntity): readonly (readonly [number, number])[]
   return [];
 }
 
-const KIND_LABEL: Readonly<Record<string, string>> = { line: "Line", arc: "Arc", spline: "Spline", circle: "Circle" };
+const KIND_LABEL: Readonly<Record<string, string>> = { line: "Line", arc: "Arc", spline: "Spline", circle: "Circle", conic: "Conic" };
 
 /** The lines, arcs, splines and circles of the working sketch and of every sketch in the timeline, as world-space paths. */
 export function sketchPathOptions(working: WorkbenchSketch, history: DesignHistory): readonly SketchPathOption[] {

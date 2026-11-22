@@ -1,6 +1,7 @@
 import type { SketchEntity, Vec2 } from "../../workbench-core/src/index.js";
 import { buildArrangement, clusterPoints } from "./arrangement.js";
 import { isClosedFitSpline } from "./curve-sampling.js";
+import type { OpenCurve } from "./endpoint-join.js";
 import type { SketchProfile } from "./index.js";
 import { profilesOfArrangement } from "./profile-regions.js";
 
@@ -16,13 +17,13 @@ import { profilesOfArrangement } from "./profile-regions.js";
 export function detectShapes(entities: readonly SketchEntity[], toleranceMm: number): readonly SketchProfile[] {
   const sorted = [...entities].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   const sets: (readonly SketchEntity[])[] = [];
-  const opens: Extract<SketchEntity, { kind: "line" | "arc" | "spline" }>[] = [];
+  const opens: OpenCurve[] = [];
   for (const entity of sorted) {
     if (entity.kind === "rectangle" || entity.kind === "circle" || entity.kind === "ellipse") sets.push([entity]);
     else if (entity.kind === "spline") {
       if (isClosedFitSpline(entity.fitPoints, toleranceMm)) sets.push([entity]);
       else opens.push(entity);
-    } else if (entity.kind === "line" || entity.kind === "arc") opens.push(entity);
+    } else if (entity.kind === "line" || entity.kind === "arc" || entity.kind === "conic") opens.push(entity);
   }
   const endsOf = (entity: (typeof opens)[number]): readonly [Vec2, Vec2] =>
     entity.kind === "spline" ? [entity.fitPoints[0]!, entity.fitPoints[entity.fitPoints.length - 1]!] : [entity.start, entity.end];

@@ -112,6 +112,7 @@ export function entityVariableCount(geometry: SketchGeometry): number {
     case "slot": return 5;
     case "rectangle": return 5;
     case "spline": return 0;
+    case "conic": return 6;
   }
 }
 
@@ -130,6 +131,7 @@ export function readEntityValues(geometry: SketchGeometry): number[] {
     case "slot": return [geometry.startCenter[0], geometry.startCenter[1], geometry.endCenter[0], geometry.endCenter[1], geometry.widthMm];
     case "rectangle": return [geometry.center[0], geometry.center[1], geometry.widthMm, geometry.heightMm, geometry.rotationRad];
     case "spline": return [];
+    case "conic": return [geometry.start[0], geometry.start[1], geometry.end[0], geometry.end[1], geometry.apex[0], geometry.apex[1]];
   }
 }
 
@@ -149,6 +151,7 @@ export function writeEntityValues(geometry: SketchGeometry, v: ArrayLike<number>
     case "slot": return { ...geometry, startCenter: [g(0), g(1)], endCenter: [g(2), g(3)], widthMm: g(4) };
     case "rectangle": return { ...geometry, center: [g(0), g(1)], widthMm: g(2), heightMm: g(3), rotationRad: g(4) };
     case "spline": return geometry;
+    case "conic": return { ...geometry, start: [g(0), g(1)], end: [g(2), g(3)], apex: [g(4), g(5)] };
   }
 }
 
@@ -278,6 +281,8 @@ class ModelBuilder {
           y: (x) => x[b + 1]! + Math.sin(x[b + 4]!) * sx * x[b + 2]! + Math.cos(x[b + 4]!) * sy * x[b + 3]!
         };
       }
+      case "conic":
+        return selector === "start" ? at(b, b + 1) : selector === "end" ? at(b + 2, b + 3) : selector === "apex" ? at(b + 4, b + 5) : undefined;
       case "spline":
         return undefined;
     }
@@ -370,6 +375,8 @@ class ModelBuilder {
       case "polygon":
       case "rectangle":
         return selector === "center" ? [0, 2] : undefined;
+      case "conic":
+        return selector === "start" ? [0, 2] : selector === "end" ? [2, 4] : selector === "apex" ? [4, 6] : undefined;
       case "spline":
         return undefined;
     }
@@ -684,6 +691,7 @@ class ModelBuilder {
       return this.invalid(id, "Tangent requires two existing curves.");
     }
     if (first.id === second.id) return this.invalid(id, "Tangent needs two different curves.");
+    if (first.geometry.kind === "conic" || second.geometry.kind === "conic") return this.buildConicTangent(id, first.geometry.kind === "conic" ? first : second, first.geometry.kind === "conic" ? second : first);
     const lineSide = first.geometry.kind === "line" ? first : second.geometry.kind === "line" ? second : undefined;
     const circleSide = radial(first.geometry) && lineSide === second ? first : radial(second.geometry) && lineSide === first ? second : undefined;
     if (lineSide !== undefined && circleSide !== undefined) {
@@ -737,6 +745,48 @@ class ModelBuilder {
     return unsupportedPair;
   }
 
+  /**
+   * A line or an arc tangent to a conic where the two meet at one of the conic's ends (a Coincident joint between that end and the line or
+   * arc must exist). The conic leaves its start along the way to its apex and arrives at its end coming from the apex, so the line is
+   * parallel to that leg, or the arc's radius there is square to it. Away from the ends the solver does not hold a tangency.
+   */
+  private buildConicTangent(id: string, conic: EntityLayout, other: EntityLayout): readonly Equation[] | Failure {
+    const kind = other.geometry.kind;
+    if (kind !== "line" && kind !== "arc" && kind !== "circle") return this.unsupported(id, "The solver makes a line, a circle or an arc tangent to a conic at one of its ends.", "Use a line, circle or arc with the conic.");
+    let endSelector: "start" | "end" | undefined;
+    for (const constraint of this.document.constraints) {
+      if (constraint.suppressed || constraint.kind !== "coincident") continue;
+      const [a, b] = [constraint.first, constraint.second];
+      const conicRef = a.entityId === conic.id && b.entityId === other.id ? a : b.entityId === conic.id && a.entityId === other.id ? b : undefined;
+      if (conicRef === undefined || (conicRef.selector !== "start" && conicRef.selector !== "end")) continue;
+      endSelector = conicRef.selector;
+      break;
+    }
+    if (endSelector === undefined) {
+      return this.unsupported(id, "A tangent to a conic holds at the end of the conic where the other curve is joined to it, and no joint was found.", "Join the line or arc to the conic's start or end with a Coincident relation, then add the Tangent.");
+    }
+    const b = conic.base;
+    const apex = this.point({ entityId: conic.id, selector: "apex" })!;
+    const end = this.point({ entityId: conic.id, selector: endSelector })!;
+    // The leg of the conic's triangle at that end, pointing the way the curve runs through it.
+    const leg = (x: Float64Array): readonly [number, number] => endSelector === "start" ? [apex.x(x) - end.x(x), apex.y(x) - end.y(x)] : [end.x(x) - apex.x(x), end.y(x) - apex.y(x)];
+    const conicVars = [b, b + 1, b + 2, b + 3, b + 4, b + 5];
+    if (kind === "line") {
+      const line = this.line({ entityId: other.id, selector: "curve" })!;
+      return [this.make(id, "constraint", 1, [conic.id, other.id], [conicVars, line.p.vars, line.q.vars], (x, out, o) => {
+        const [tx, ty] = leg(x);
+        const ux = line.q.x(x) - line.p.x(x);
+        const uy = line.q.y(x) - line.p.y(x);
+        out[o] = (ux * ty - uy * tx) / Math.max(Math.hypot(ux, uy) * Math.hypot(tx, ty), 1e-12);
+      })];
+    }
+    const cb = other.base;
+    return [this.make(id, "constraint", 1, [conic.id, other.id], [conicVars, [cb, cb + 1]], (x, out, o) => {
+      const [tx, ty] = leg(x);
+      out[o] = ((end.x(x) - x[cb]!) * tx + (end.y(x) - x[cb + 1]!) * ty) / Math.max(Math.hypot(tx, ty), 1e-12);
+    })];
+  }
+
   private buildOnCurve(constraint: Extract<SketchConstraint, { kind: "on-curve" }>): readonly Equation[] | Failure {
     const id = constraint.id;
     const point = this.point(constraint.point);
@@ -774,8 +824,27 @@ class ModelBuilder {
           const minor = Math.max(x[b + 4]!, 1e-12);
           out[o] = (Math.hypot(along / major, across / minor) - 1) * Math.min(major, minor);
         })];
+      case "conic": {
+        // The conic's implicit equation in the barycentric frame of its triangle (start, apex, end): b^2 = 4 w^2 a c, where (a, b, c) are the
+        // point's weights on the start, apex and end. The residual is scaled by the triangle's size so it reads like a length. Like an arc's
+        // circle, it holds the point to the whole conic the arc belongs to, not only to the arc between its ends.
+        const w = entry.geometry.rho / (1 - entry.geometry.rho);
+        const w2 = 4 * w * w;
+        return [this.make(id, "constraint", 1, entities, [point.vars, [b, b + 1, b + 2, b + 3, b + 4, b + 5]], (x, out, o) => {
+          const px = point.x(x);
+          const py = point.y(x);
+          const turn = (x[b + 4]! - x[b]!) * (x[b + 3]! - x[b + 1]!) - (x[b + 5]! - x[b + 1]!) * (x[b + 2]! - x[b]!);
+          const area = Math.max(Math.abs(turn), 1e-12);
+          const sign = turn < 0 ? -1 : 1;
+          const crossAbout = (ax: number, ay: number, bx: number, by: number): number => ((ax - px) * (by - py) - (ay - py) * (bx - px)) * sign / area;
+          const a = crossAbout(x[b + 4]!, x[b + 5]!, x[b + 2]!, x[b + 3]!);
+          const beta = crossAbout(x[b + 2]!, x[b + 3]!, x[b]!, x[b + 1]!);
+          const c = crossAbout(x[b]!, x[b + 1]!, x[b + 4]!, x[b + 5]!);
+          out[o] = (beta * beta - w2 * a * c) * Math.sqrt(area);
+        })];
+      }
       default:
-        return this.unsupported(id, `A point cannot be put on a ${entry.geometry.kind} yet.`, "Choose a line, circle, arc or ellipse.");
+        return this.unsupported(id, `A point cannot be put on a ${entry.geometry.kind} yet.`, "Choose a line, circle, arc, ellipse or conic.");
     }
   }
 

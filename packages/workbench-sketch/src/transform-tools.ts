@@ -451,11 +451,13 @@ export function stretchEntities(context: SketchEditContext, ids: readonly string
       if (inside(entity.start) || inside(entity.mid) || inside(entity.end)) updated.push({ ...entity, start: shift(entity.start), mid: shift(entity.mid), end: shift(entity.end) });
     } else if (entity.kind === "spline") {
       if (entity.fitPoints.some(inside)) updated.push({ ...entity, fitPoints: entity.fitPoints.map(shift) });
+    } else if (entity.kind === "conic") {
+      if (inside(entity.start) || inside(entity.end) || inside(entity.apex)) updated.push({ ...entity, start: shift(entity.start), end: shift(entity.end), apex: shift(entity.apex) });
     } else if (entity.kind === "circle" || entity.kind === "ellipse") {
       if (inside(entity.center)) updated.push({ ...entity, center: shift(entity.center) });
     } else if (entity.kind === "point") {
       if (inside(entity.point)) updated.push({ ...entity, point: shift(entity.point) });
-    } else {
+    } else if (entity.kind === "rectangle") {
       const corners = entityPoints(entity);
       const hit = corners.map(inside);
       if (hit.every(Boolean)) { updated.push({ ...entity, center: [entity.center[0] + dxMm, entity.center[1] + dyMm] }); continue; }

@@ -1,8 +1,8 @@
-import { isSketchDatumEntityId, type SketchEntity, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicLengthMm, isSketchDatumEntityId, type SketchEntity, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { solveLiveSketch } from "../../workbench-core/src/sketch-solve.js";
 import { analyzeWorkbenchSketch, detectSketchProfiles, sampleSpline } from "./index.js";
 import { arcFrame, editPlan, type SketchEditContext, type SketchEditPlan } from "./edit-tools.js";
-import { curveEnd, isOpenCurve, jointBetween, withCurveEnd, type CurveEnd } from "./endpoint-join.js";
+import { curveEnd, isOpenCurve, jointBetween, withCurveEnd, type CurveEnd, type OpenCurve } from "./endpoint-join.js";
 import { applyPlanToSketch, planHolds } from "./sketch-clone.js";
 import { arrangeSketch } from "./profile-detect.js";
 import { diagnoseProfiles } from "./profile-diagnostics.js";
@@ -67,7 +67,7 @@ const ZERO_MM = 1e-3;
 const TINY_MM = 0.1;
 const MAX_CULPRIT_TRIALS = 80;
 
-type Open = Extract<SketchEntity, { kind: "line" | "arc" | "spline" }>;
+type Open = OpenCurve;
 
 function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -244,6 +244,7 @@ function measureOf(entity: SketchEntity): number | undefined {
       for (let index = 1; index < samples.length; index += 1) total += dist(samples[index - 1]!, samples[index]!);
       return total;
     }
+    case "conic": return conicLengthMm(entity);
     default: return undefined;
   }
 }
@@ -265,6 +266,7 @@ function sameCurve(a: SketchEntity, b: SketchEntity, tolerance: number): boolean
       const backward = a.fitPoints.every((point, index) => close(point, o.fitPoints[o.fitPoints.length - 1 - index]!));
       return forward || backward;
     }
+    case "conic": { const o = b as typeof a; return close(a.apex, o.apex) && Math.abs(a.rho - o.rho) <= 1e-6 && ((close(a.start, o.start) && close(a.end, o.end)) || (close(a.start, o.end) && close(a.end, o.start))); }
     default: return false;
   }
 }

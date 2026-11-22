@@ -44,6 +44,7 @@ function joinPoints(entity: SketchEntity): readonly Vec2[] {
   switch (entity.kind) {
     case "line": return [entity.start, entity.end];
     case "arc": return [entity.start, entity.end];
+    case "conic": return [entity.start, entity.end];
     case "point": return [entity.point];
     case "circle": return [entity.center];
     case "ellipse": return [entity.center];

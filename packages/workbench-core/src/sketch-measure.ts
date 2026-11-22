@@ -1,3 +1,4 @@
+import { conicLengthMm } from "./conic-curve.js";
 import { splineLengthMm } from "./spline-curvature.js";
 import type { SketchEntity, SketchPointRef, Vec2, WorkbenchSketch, WorkbenchSketchConstraint } from "./types.js";
 import { SKETCH_AXIS_X_ID, SKETCH_AXIS_Y_ID, SKETCH_ORIGIN_ID } from "./types.js";
@@ -53,6 +54,7 @@ export function entityLengthMm(entity: SketchEntity): number | undefined {
     case "rectangle": return 2 * (entity.widthMm + entity.heightMm);
     case "ellipse": return ellipsePerimeterMm(entity.majorRadiusMm, entity.minorRadiusMm);
     case "spline": return splineLengthMm(entity.fitPoints);
+    case "conic": return conicLengthMm(entity);
     default: return undefined;
   }
 }
@@ -94,6 +96,7 @@ export function livePointOf(entity: SketchEntity | undefined, ref: SketchPointRe
       const turn = (entity.rotationDeg * Math.PI) / 180;
       return [entity.center[0] + Math.cos(turn) * sx - Math.sin(turn) * sy, entity.center[1] + Math.sin(turn) * sx + Math.cos(turn) * sy];
     }
+    case "conic": return ref === "start" ? entity.start : ref === "end" ? entity.end : ref === "apex" ? entity.apex : undefined;
     case "spline": return undefined;
   }
 }
@@ -124,7 +127,7 @@ export function measureDimensionConstraint(sketch: Pick<WorkbenchSketch, "entiti
       return wrapped > 360 - 1e-9 ? 0 : wrapped;
     }
     case "arc-length":
-      return first === undefined || entities.length !== 1 ? undefined : first.kind === "arc" || first.kind === "spline" || first.kind === "line" ? entityLengthMm(first) : undefined;
+      return first === undefined || entities.length !== 1 ? undefined : first.kind === "arc" || first.kind === "spline" || first.kind === "line" || first.kind === "conic" ? entityLengthMm(first) : undefined;
     case "perimeter": {
       let total = 0;
       for (const entity of entities as readonly SketchEntity[]) {

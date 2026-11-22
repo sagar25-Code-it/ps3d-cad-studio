@@ -1,4 +1,6 @@
 import {
+  conicRhoFromPoint,
+  conicShoulderPoint,
   dragLiveSketch,
   solveLiveSketch,
   type SketchEntity,
@@ -31,6 +33,8 @@ export type DragHandle =
   | { readonly kind: "tangent"; readonly index: number }
   /** An end of an ellipse's major or minor axis: dragging it resizes the ellipse (the major end also turns it). */
   | { readonly kind: "ellipse-axis"; readonly which: "major" | "minor" }
+  /** The handle on a conic's shoulder (the curve's middle): dragging it sets rho, the ratio of the shoulder's distance between the chord (0) and the apex (1). */
+  | { readonly kind: "rho" }
   | { readonly kind: "body" };
 
 export type DragResult =
@@ -175,6 +179,20 @@ export function dragSketchHandle(sketch: WorkbenchSketch, entityId: string, hand
     }
   }
 
+  if (entity.kind === "conic") {
+    if (handle.kind === "point" && (handle.ref === "start" || handle.ref === "end" || handle.ref === "apex")) return liveDrag(sketch, entityId, handle.ref, pointerMm, previous);
+    if (isFixed(sketch, entityId)) return fail(fixedNote);
+    if (handle.kind === "body") {
+      const shift = (point: Vec2): Vec2 => [point[0] + delta[0], point[1] + delta[1]];
+      return settle(sketch, { ...entity, start: shift(entity.start), end: shift(entity.end), apex: shift(entity.apex) });
+    }
+    if (handle.kind === "rho") {
+      const rho = conicRhoFromPoint(entity.start, entity.end, entity.apex, pointerMm);
+      if (rho === undefined) return fail("The apex is on the middle of the chord, so there is no direction to set rho along. Move the apex first.");
+      return settle(sketch, { ...entity, rho: Math.round(rho * 10000) / 10000 });
+    }
+  }
+
   if (entity.kind === "spline") {
     if (isFixed(sketch, entityId)) return fail(fixedNote);
     if (handle.kind === "tangent") {
@@ -236,6 +254,14 @@ export function grabHandlesOf(entity: SketchEntity): readonly SketchGrabHandle[]
       make("center", { kind: "point", ref: "center" } as const, entity.center, "Ellipse center"),
       make("major", { kind: "ellipse-axis", which: "major" } as const, [entity.center[0] + entity.majorRadiusMm * Math.cos(radians), entity.center[1] + entity.majorRadiusMm * Math.sin(radians)], "Ellipse major radius"),
       make("minor", { kind: "ellipse-axis", which: "minor" } as const, [entity.center[0] - entity.minorRadiusMm * Math.sin(radians), entity.center[1] + entity.minorRadiusMm * Math.cos(radians)], "Ellipse minor radius")
+    ];
+  }
+  if (entity.kind === "conic") {
+    return [
+      make("start", { kind: "point", ref: "start" }, entity.start, "Conic start"),
+      make("end", { kind: "point", ref: "end" }, entity.end, "Conic end"),
+      make("apex", { kind: "point", ref: "apex" }, entity.apex, "Conic apex"),
+      make("rho", { kind: "rho" }, conicShoulderPoint(entity), `Conic rho ${Number(entity.rho.toFixed(4))}`)
     ];
   }
   return entity.fitPoints.map((point, index) => make(`fit-${index}`, { kind: "fit", index }, point, "Spline point"));

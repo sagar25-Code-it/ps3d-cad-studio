@@ -1,5 +1,6 @@
 import type { SketchEntity, Vec2 } from "../../workbench-core/src/index.js";
 import { sampleArc, sampleSpline } from "./index.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 
 /** One tooth of a curvature comb: it stands on the curve at `base` and points away from the centre of curvature. */
 export interface CombTooth {
@@ -80,6 +81,7 @@ export function curvatureCombOf(points: readonly Vec2[], closed: boolean, scaleM
 export function combSamplesOf(entity: SketchEntity): { readonly points: readonly Vec2[]; readonly closed: boolean } | undefined {
   if (entity.kind === "arc") return { points: sampleArc(entity.start, entity.mid, entity.end), closed: false };
   if (entity.kind === "spline") return { points: sampleSpline(entity.fitPoints), closed: false };
+  if (entity.kind === "conic") return { points: sampleConic(entity, 0.005).points, closed: false };
   if (entity.kind === "circle") {
     const points: Vec2[] = [];
     for (let i = 0; i < CIRCLE_SAMPLES; i += 1) {

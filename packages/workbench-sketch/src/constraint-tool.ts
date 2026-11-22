@@ -54,7 +54,7 @@ export type ConstraintToolStep =
   /** The pick cannot be used; the earlier picks are kept. */
   | { readonly status: "refused"; readonly picks: readonly ConstraintToolPick[]; readonly message: string };
 
-const ANY_KINDS: readonly SketchEntityKind[] = ["line", "circle", "arc", "ellipse", "rectangle", "point", "spline", "axis"];
+const ANY_KINDS: readonly SketchEntityKind[] = ["line", "circle", "arc", "ellipse", "rectangle", "point", "spline", "conic", "axis"];
 const PAIR_TOOLS: readonly ConstraintToolKind[] = ["parallel", "perpendicular", "collinear", "concentric", "equal", "tangent"];
 
 const samePick = (a: ConstraintToolPick, b: ConstraintToolPick): boolean => a.entityId === b.entityId && a.ref === b.ref;

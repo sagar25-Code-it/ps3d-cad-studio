@@ -3,6 +3,8 @@ import {
   SPLINE_MAX_FIT_POINTS,
   SPLINE_MIN_FIT_POINTS,
   circleThroughThreePoints,
+  conicEndTangents,
+  conicExtents,
   constraintFit,
   describeConstraint,
   entityKindOf,
@@ -563,6 +565,7 @@ export function entityExtents(entity: SketchEntity): { readonly min: Vec2; reado
   }
   else if (entity.kind === "arc") points = sampleArc(entity.start, entity.mid, entity.end);
   else if (entity.kind === "spline") points = sampleSpline(entity.fitPoints);
+  else if (entity.kind === "conic") return conicExtents(entity);
   else points = entityPoints(entity);
   let minX = Infinity;
   let minY = Infinity;
@@ -620,6 +623,8 @@ export function entityPoints(entity: SketchEntity): readonly Vec2[] {
   }
   if (entity.kind === "point") return [entity.point];
   if (entity.kind === "spline") return entity.fitPoints;
+  // A conic's snappable points are its two ends; its apex is not on the curve.
+  if (entity.kind === "conic") return [entity.start, entity.end];
   return [entity.start, entity.mid, entity.end];
 }
 
@@ -680,7 +685,7 @@ export function sketchChainBranchCount(sketch: WorkbenchSketch, entityIds: reado
 
 
 function curveEndpoints(entity: SketchEntity): readonly Vec2[] {
-  if (entity.kind === "line" || entity.kind === "arc") return [entity.start, entity.end];
+  if (entity.kind === "line" || entity.kind === "arc" || entity.kind === "conic") return [entity.start, entity.end];
   if (entity.kind === "spline") return [entity.fitPoints[0]!, entity.fitPoints[entity.fitPoints.length - 1]!];
   return [];
 }
@@ -718,6 +723,10 @@ function curveEndTangents(entity: SketchEntity): readonly { readonly point: Vec2
       return normalize2(counterClockwise ? [-radialY, radialX] : [radialY, -radialX]);
     };
     return [{ point: entity.start, tangent: tangentAt(entity.start) }, { point: entity.end, tangent: tangentAt(entity.end) }];
+  }
+  if (entity.kind === "conic") {
+    const tangents = conicEndTangents(entity);
+    return [{ point: entity.start, tangent: tangents.start }, { point: entity.end, tangent: tangents.end }];
   }
   if (entity.kind === "spline") {
     const fit = entity.fitPoints;

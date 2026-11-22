@@ -1,5 +1,5 @@
 import type { SketchEntity, Vec2 } from "../../workbench-core/src/index.js";
-import { chordErrorBoundMm, ENVELOPE_LIMITS } from "../../workbench-core/src/index.js";
+import { chordErrorBoundMm, conicCross2, conicPointAt, conicParamAtFraction, conicProblem, conicTangentAt, ENVELOPE_LIMITS, sampleConic, sampleConicToBound, type ConicShape } from "../../workbench-core/src/index.js";
 import { arcCircle, arcStepCount, CHORD_TOLERANCE_MM, flattenSpline, isClosedFitSpline } from "./curve-sampling.js";
 
 /**
@@ -47,7 +47,11 @@ interface EllipseCurve extends CurveBase {
   readonly sin: number;
   readonly poly: Poly;
 }
-interface SplineCurve extends CurveBase { readonly kind: "spline"; readonly fit: readonly Vec2[]; readonly poly: Poly }
+/**
+ * A fit-point spline, or a conic (then `conic` is set and `fit` is empty): the conic is flattened like a spline, with the position along the
+ * curve measured as a fraction of its length, and keeps the exact curve so a split point lies on it and an edge's area is exact.
+ */
+interface SplineCurve extends CurveBase { readonly kind: "spline"; readonly fit: readonly Vec2[]; readonly poly: Poly; readonly conic?: { readonly shape: ConicShape; readonly params: readonly number[] } }
 type Curve = LineCurve | RoundCurve | EllipseCurve | SplineCurve;
 
 interface Poly {
@@ -260,6 +264,21 @@ function buildCurves(entities: readonly SketchEntity[], tol: number, chordTol: n
       push((index) => ({ kind: "ellipse", index, entityId: entity.id, side: -1, closed: true, c: entity.center, a: major, b: minor, cos, sin, poly: { pts, ts }, bbox: boxOf(pts), length }));
       continue;
     }
+    if (entity.kind === "conic") {
+      const shape: ConicShape = { start: entity.start, end: entity.end, apex: entity.apex, rho: entity.rho };
+      if (!finiteVec(entity.start) || !finiteVec(entity.end) || !finiteVec(entity.apex) || !Number.isFinite(entity.rho)) { skipped.push({ entityId: entity.id, reason: "has a coordinate that is not a number" }); continue; }
+      if (conicProblem(shape, Math.max(tol, 1e-9)) !== undefined) {
+        // An apex in line with the ends (or a rho outside its range) leaves no curve to speak of: the ends alone, joined by a straight edge, if they are apart.
+        if (dist(entity.start, entity.end) > tol && Number.isFinite(entity.rho) && entity.rho > 0 && entity.rho < 1) addLine(entity.id, entity.start, entity.end, -1);
+        else skipped.push({ entityId: entity.id, reason: "is shorter than the gap tolerance" });
+        continue;
+      }
+      const samples = chordTol === undefined ? sampleConicToBound(shape) : sampleConic(shape, chordTol);
+      const length = polylineLength(samples.points);
+      if (length <= tol) { skipped.push({ entityId: entity.id, reason: "is shorter than the gap tolerance" }); continue; }
+      push((index) => ({ kind: "spline", index, entityId: entity.id, side: -1, closed: false, fit: [], poly: { pts: samples.points, ts: samples.fractions }, conic: { shape, params: samples.params }, bbox: boxOf(samples.points), length }));
+      continue;
+    }
     if (entity.kind === "spline") {
       const fit = entity.fitPoints;
       if (fit.length < 2 || !fit.every(finiteVec)) { skipped.push({ entityId: entity.id, reason: "has a fit point that is not a number" }); continue; }
@@ -301,7 +320,13 @@ function curvePoint(curve: Curve, t: number): Vec2 {
     const ly = curve.b * Math.sin(phi);
     return [curve.c[0] + lx * curve.cos - ly * curve.sin, curve.c[1] + lx * curve.sin + ly * curve.cos];
   }
+  if (curve.conic !== undefined) return t <= 0 ? curve.conic.shape.start : t >= 1 ? curve.conic.shape.end : conicPointAt(curve.conic.shape, conicParamOf(curve, t));
   return polyPointAt(curve.poly, t);
+}
+
+/** The conic's own curve parameter (0 to 1) for a position along it given as a fraction of its length. */
+function conicParamOf(curve: SplineCurve, fraction: number): number {
+  return conicParamAtFraction({ params: curve.conic!.params, fractions: curve.poly.ts }, fraction);
 }
 
 function polyPointAt(poly: Poly, t: number): Vec2 {
@@ -359,6 +384,12 @@ function exactArea2(curve: RoundCurve | EllipseCurve, t0: number, t1: number, or
 
 /** Twice the exact area integral of the curve between two parameters minus that of the sampled polygon, about `origin`. */
 function curveCorrection2(curve: Curve, t0: number, t1: number, sampled: readonly Vec2[], origin: Vec2): number {
+  if (curve.kind === "spline" && curve.conic !== undefined) {
+    // A conic's area is exact: the polygon of its flattened edges is short by the thin slivers between each edge and the curve.
+    let polygon = 0;
+    for (let index = 0; index + 1 < sampled.length; index += 1) polygon += crossRel(sampled[index]!, sampled[index + 1]!, origin);
+    return conicCross2(curve.conic.shape, conicParamOf(curve, t0), conicParamOf(curve, t1), origin) - polygon;
+  }
   if (curve.kind === "line" || curve.kind === "spline") return 0;
   let polygon = 0;
   for (let index = 0; index + 1 < sampled.length; index += 1) polygon += crossRel(sampled[index]!, sampled[index + 1]!, origin);
@@ -645,7 +676,7 @@ function endpointOnCurve(context: Context, source: Curve, target: Curve): void {
 function findIntersections(context: Context): void {
   const curves = context.curves;
   const polys = new Map<number, Poly>();
-  for (const curve of curves) if (curve.kind === "spline") selfIntersect(context, curve);
+  for (const curve of curves) if (curve.kind === "spline" && curve.conic === undefined) selfIntersect(context, curve);
   const order = curves.map((_, index) => index).sort((left, right) => curves[left]!.bbox[0] - curves[right]!.bbox[0]);
   const margin = context.tol;
   for (let i = 0; i < order.length; i += 1) {
@@ -733,6 +764,10 @@ function exactDirection(curve: Curve, t: number, sign: 1 | -1): number | undefin
     const angle = curve.a0 + curve.sweep * t;
     const turn = curve.sweep >= 0 ? 1 : -1;
     return Math.atan2(Math.cos(angle) * turn * sign, -Math.sin(angle) * turn * sign);
+  }
+  if (curve.kind === "spline" && curve.conic !== undefined) {
+    const tangent = conicTangentAt(curve.conic.shape, conicParamOf(curve, t));
+    return tangent === undefined ? undefined : Math.atan2(tangent[1] * sign, tangent[0] * sign);
   }
   return undefined;
 }

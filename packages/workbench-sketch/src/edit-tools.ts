@@ -8,6 +8,7 @@ import {
   type WorkbenchSketchConstraint
 } from "../../workbench-core/src/index.js";
 import { analyzeWorkbenchSketch, detectSketchProfiles, entityPoints, sampleSpline } from "./index.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 import { arrangeSketch } from "./profile-detect.js";
 import { solveLiveSketch } from "../../workbench-core/src/sketch-solve.js";
 import { sketchEntityNames } from "../../workbench-core/src/sketch-names.js";
@@ -205,6 +206,8 @@ function mapEntity(entity: SketchEntity, id: string, point: (value: Vec2) => Vec
   if (entity.kind === "rectangle") return { ...entity, id, center: point(entity.center), rotationDeg: wrapDegrees(rotation(entity.rotationDeg)) };
   if (entity.kind === "point") return { ...entity, id, point: point(entity.point) };
   if (entity.kind === "ellipse") return { ...entity, id, center: point(entity.center), rotationDeg: wrapDegrees(rotation(entity.rotationDeg)) };
+  // A conic keeps its shape under any affine map of its two ends and its apex: rho does not change.
+  if (entity.kind === "conic") return { ...entity, id, start: point(entity.start), end: point(entity.end), apex: point(entity.apex) };
   return { ...entity, id, fitPoints: entity.fitPoints.map(point) };
 }
 
@@ -242,6 +245,11 @@ function curvesOf(entity: SketchEntity): readonly Curve[] {
   }
   if (entity.kind === "spline") {
     const samples = sampleSpline(entity.fitPoints);
+    return samples.slice(0, -1).map((sample, index): Curve => ({ kind: "line", a: sample, b: samples[index + 1]! }));
+  }
+  if (entity.kind === "conic") {
+    // The curve flattened to within 0.01 mm, so Trim and Extend can cut it against other curves like a spline.
+    const samples = sampleConic(entity).points;
     return samples.slice(0, -1).map((sample, index): Curve => ({ kind: "line", a: sample, b: samples[index + 1]! }));
   }
   if (entity.kind === "ellipse") {

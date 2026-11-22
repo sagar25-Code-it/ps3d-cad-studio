@@ -1,4 +1,4 @@
-import { datumPointOf } from "../../../packages/workbench-core/src/index.js";
+import { datumPointOf, sampleConic } from "../../../packages/workbench-core/src/index.js";
 import type { DesignSketchFeature, GeneralSolidBody, WorkbenchOperation, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { designOf, isFormBody, isSurfaceBody } from "../../../packages/workbench-core/src/index.js";
 import {
@@ -68,6 +68,7 @@ export function sketchCurvesOf(project: WorkbenchProject): readonly SketchCurve[
       if (entity.kind === "line") flat = [entity.start, entity.end];
       else if (entity.kind === "arc") flat = sampleArc(entity.start, entity.mid, entity.end);
       else if (entity.kind === "spline") flat = sampleSpline(entity.fitPoints);
+      else if (entity.kind === "conic") flat = sampleConic(entity).points;
       else if (entity.kind === "circle") {
         closed = true;
         flat = Array.from({ length: 73 }, (_, i) => [entity.center[0] + entity.radiusMm * Math.cos((i / 72) * Math.PI * 2), entity.center[1] + entity.radiusMm * Math.sin((i / 72) * Math.PI * 2)] as const);

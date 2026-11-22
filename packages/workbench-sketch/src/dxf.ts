@@ -1,4 +1,4 @@
-import { failure, SPLINE_MAX_FIT_POINTS, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
+import { conicExtents, failure, SPLINE_MAX_FIT_POINTS, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
 import {
   arcFromAngles,
   arcGeometry,
@@ -12,6 +12,7 @@ import {
 } from "./sketch-exchange.js";
 import { splineSpanHermite } from "../../workbench-core/src/spline-curvature.js";
 import { flattenSpline } from "./curve-sampling.js";
+import { conicAsRationalSpline } from "./conic-export.js";
 
 /**
  * DXF for sketches.
@@ -128,6 +129,7 @@ function curveBounds(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": { const half = Math.hypot(entity.widthMm, entity.heightMm) / 2; return [[entity.center[0] - half, entity.center[1] - half], [entity.center[0] + half, entity.center[1] + half]]; }
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 4);
+    case "conic": { const box = conicExtents(entity); return [box.min, box.max]; }
   }
 }
 
@@ -233,6 +235,22 @@ export function writeSketchDxf(sketch: WorkbenchSketch, options: DxfWriteOptions
         for (const control of chain.controls) { body.pair(10, control[0]); body.pair(20, control[1]); body.pair(30, 0); }
         // The fit points ride along, so PS3D reads back the same spline (same points, same count) and not a refit of the curve.
         for (const point of fit) { body.pair(11, point[0]); body.pair(21, point[1]); body.pair(31, 0); }
+        break;
+      }
+      case "conic": {
+        // Exact: a rational quadratic SPLINE (flags: rational 4 + planar 8), degree 2, three control points with the weights 1, w, 1.
+        common("SPLINE", "AcDbSpline", entity);
+        const rational = conicAsRationalSpline(entity);
+        body.pair(210, 0); body.pair(220, 0); body.pair(230, 1);
+        body.intPair(70, 12);
+        body.intPair(71, rational.degree);
+        body.intPair(72, rational.knots.length);
+        body.intPair(73, rational.controls.length);
+        body.intPair(74, 0);
+        body.pair(42, 1e-7); body.pair(43, 1e-7);
+        for (const knot of rational.knots) body.pair(40, knot);
+        for (const weight of rational.weights) body.pair(41, weight);
+        for (const control of rational.controls) { const p = mapPoint(control, factor); body.pair(10, p[0]); body.pair(20, p[1]); body.pair(30, 0); }
         break;
       }
     }

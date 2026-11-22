@@ -473,7 +473,7 @@ export const sketchBuilderGuards3Tests: readonly TestCase[] = [
         ["rounded rectangle", () => buildCurveTool("rectangle-rounded", [[0, 0], [NaN, 10]], O, ids)],
         ["rounded rectangle radius", () => buildCurveTool("rectangle-rounded", [[0, 0], [40, 20]], { ...O, cornerRadiusMm: NaN }, ids)],
         ["parabola", () => buildCurveTool("parabola", [[0, 0], [20, 0], [NaN, 12]], O, ids)],
-        ["conic rho", () => buildCurveTool("conic", [[0, 0], [20, 0], [10, 12]], { ...O, rho: NaN }, ids)],
+        ["conic shoulder", () => buildCurveTool("conic", [[0, 0], [20, 0], [10, 12], [NaN, 5]], O, ids)],
         ["arc slot", () => buildCurveTool("slot-arc-three-point", [[0, 0], [10, 6], [20, 0], [10, Infinity]], O, ids)],
         ["text", () => buildCurveTool("text", [[NaN, 0]], { ...O, text: "A" }, ids)],
         ["text height", () => buildCurveTool("text", [[0, 0]], { ...O, text: "A", textHeightMm: NaN }, ids)]
@@ -631,7 +631,8 @@ export const sketchFit3Tests: readonly TestCase[] = [
   {
     name: "Curve creation T13: the tool prompts of the conic and control-point tools state the tolerance they hold",
     run: () => {
-      for (const tool of ["conic", "parabola", "hyperbola", "conic-five", "spline-control"] as const) {
+      // (The Conic Curve is an exact curve now, so it has no fit tolerance to state.)
+      for (const tool of ["parabola", "hyperbola", "conic-five", "spline-control"] as const) {
         assert(/0\.01 mm/u.test(CURVE_TOOL_PROMPTS[tool].join(" ")), `${tool}'s prompt states its tolerance`);
       }
     }

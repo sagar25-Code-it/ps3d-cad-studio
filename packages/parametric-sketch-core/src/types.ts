@@ -69,6 +69,18 @@ export interface SplineGeometry extends GeometryBase {
   readonly closed: boolean;
 }
 
+/**
+ * A conic arc: an exact rational quadratic Bezier from `start` to `end` whose end tangents meet at `apex`. Its six coordinates are
+ * unknowns; `rho` (0.01 to 0.99, the shoulder ratio: below 0.5 an ellipse arc, 0.5 a parabola, above a hyperbola arc) is a constant of the solve.
+ */
+export interface ConicGeometry extends GeometryBase {
+  readonly kind: "conic";
+  readonly start: Vec2;
+  readonly end: Vec2;
+  readonly apex: Vec2;
+  readonly rho: number;
+}
+
 export interface PolygonGeometry extends GeometryBase {
   readonly kind: "polygon";
   readonly center: Vec2;
@@ -99,6 +111,7 @@ export type SketchGeometry =
   | ArcGeometry
   | EllipseGeometry
   | SplineGeometry
+  | ConicGeometry
   | PolygonGeometry
   | SlotGeometry
   | RectangleGeometry;
@@ -114,6 +127,7 @@ export type GeometrySelector =
   | "radius"
   | "major-axis"
   | "minor-axis"
+  | "apex"
   | "corner-0"
   | "corner-1"
   | "corner-2"

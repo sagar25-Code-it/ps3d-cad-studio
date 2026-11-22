@@ -157,6 +157,19 @@ export type SketchEntity =
       readonly fitPoints: readonly Vec2[];
       readonly construction: boolean;
       readonly visible?: boolean;
+    }
+  | {
+      readonly id: string;
+      /** A conic arc: an exact rational quadratic Bezier from `start` to `end` whose end tangents meet at `apex` (see conic-curve.ts). */
+      readonly kind: "conic";
+      readonly start: Vec2;
+      readonly end: Vec2;
+      /** Where the tangents at the two ends meet. */
+      readonly apex: Vec2;
+      /** How far the curve's shoulder sits from the chord's middle toward the apex, 0.01 to 0.99: below 0.5 an ellipse arc, 0.5 a parabola, above 0.5 a hyperbola arc. */
+      readonly rho: number;
+      readonly construction: boolean;
+      readonly visible?: boolean;
     };
 
 export type SketchConstraintKind =
@@ -186,7 +199,7 @@ export type SketchConstraintKind =
  * `curve` means "anywhere on the curve", which turns a Coincident into point-on-curve; `corner-0` to `corner-3` are a rectangle's
  * corners, counter-clockwise from the lower left of its own frame.
  */
-export const SKETCH_POINT_REFS = ["start", "end", "mid", "center", "self", "curve", "corner-0", "corner-1", "corner-2", "corner-3"] as const;
+export const SKETCH_POINT_REFS = ["start", "end", "mid", "center", "self", "curve", "corner-0", "corner-1", "corner-2", "corner-3", "apex"] as const;
 export type SketchPointRef = (typeof SKETCH_POINT_REFS)[number];
 
 /**

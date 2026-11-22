@@ -419,6 +419,7 @@ function entityKey(entity: SketchEntity, tolerance: number): string {
     case "ellipse": return `ellipse|${p(entity.center)}|${q(entity.majorRadiusMm)}|${q(entity.minorRadiusMm)}|${q(entity.rotationDeg)}`;
     case "point": return `point|${p(entity.point)}`;
     case "spline": return `spline|${entity.fitPoints.map(p).join(">")}`;
+    case "conic": { const a = p(entity.start); const b = p(entity.end); return `conic|${a < b ? a : b}|${a < b ? b : a}|${p(entity.apex)}|${q(entity.rho * 1000)}`; }
     case "rectangle": return `rect|${p(entity.center)}`;
   }
 }

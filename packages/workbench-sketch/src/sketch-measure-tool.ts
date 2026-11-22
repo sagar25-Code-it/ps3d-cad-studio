@@ -104,6 +104,7 @@ function pointCandidates(entity: SketchEntity): readonly { readonly at: Vec2; re
   } else if (entity.kind === "point") found.push({ at: entity.point, label: "sketch point" });
   else if (entity.kind === "rectangle") entityPoints(entity).forEach((corner, index) => found.push({ at: corner, label: `rectangle corner ${index + 1}` }));
   else if (entity.kind === "spline") entity.fitPoints.forEach((point, index) => found.push({ at: point, label: `spline point ${index + 1}` }));
+  else if (entity.kind === "conic") found.push({ at: entity.start, label: "conic start" }, { at: entity.end, label: "conic end" }, { at: entity.apex, label: "conic apex" });
   return found;
 }
 

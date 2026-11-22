@@ -1,5 +1,6 @@
 import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { entityPoints, sampleArc, sampleSpline } from "./index.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 
 /**
  * Select Other: when several curves lie under the pointer (two coincident lines, a line along the edge of a rectangle, a
@@ -38,6 +39,7 @@ export function distanceToEntity(entity: SketchEntity, point: Vec2): number {
     case "rectangle": return distanceToPolyline(point, entityPoints(entity), true);
     case "arc": return distanceToPolyline(point, sampleArc(entity.start, entity.mid, entity.end), false);
     case "spline": return distanceToPolyline(point, sampleSpline(entity.fitPoints), false);
+    case "conic": return distanceToPolyline(point, sampleConic(entity).points, false);
     case "ellipse": {
       const radians = (entity.rotationDeg * Math.PI) / 180;
       const cos = Math.cos(radians);
@@ -55,7 +57,7 @@ export function distanceToEntity(entity: SketchEntity, point: Vec2): number {
 }
 
 const KIND_NAMES: Readonly<Record<SketchEntity["kind"], string>> = {
-  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", spline: "Spline", ellipse: "Ellipse", point: "Point"
+  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", spline: "Spline", ellipse: "Ellipse", point: "Point", conic: "Conic"
 };
 
 function describe(entity: SketchEntity): string {

@@ -1,4 +1,4 @@
-import { failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicExtents, failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import type { ShapeIds, SketchShape } from "./shapes.js";
 import { circumcircle, turn } from "./curve-math.js";
 
@@ -27,6 +27,7 @@ function extentsOf(entity: SketchEntity): { readonly min: Vec2; readonly max: Ve
   if (entity.kind === "line") points.push(entity.start, entity.end);
   else if (entity.kind === "point") points.push(entity.point);
   else if (entity.kind === "spline") points.push(...entity.fitPoints);
+  else if (entity.kind === "conic") { const box = conicExtents(entity); points.push(box.min, box.max); }
   else if (entity.kind === "circle") points.push([entity.center[0] - entity.radiusMm, entity.center[1] - entity.radiusMm], [entity.center[0] + entity.radiusMm, entity.center[1] + entity.radiusMm]);
   else if (entity.kind === "rectangle" || entity.kind === "ellipse") {
     const radians = (entity.rotationDeg * Math.PI) / 180;
@@ -63,6 +64,7 @@ function transformEntity(entity: SketchEntity, id: string, move: (point: Vec2) =
     case "rectangle": return { ...base, kind: "rectangle", center: move(entity.center), widthMm: entity.widthMm * factor, heightMm: entity.heightMm * factor, rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
     case "point": return { ...base, kind: "point", point: move(entity.point) };
     case "spline": return { ...base, kind: "spline", fitPoints: entity.fitPoints.map((point) => move(point)) };
+    case "conic": return { ...base, kind: "conic", start: move(entity.start), end: move(entity.end), apex: move(entity.apex), rho: entity.rho };
   }
 }
 

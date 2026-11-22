@@ -61,6 +61,11 @@ export function relationPointsOf(entity: SketchEntity): readonly RelationPoint[]
     case "point":
       add("self", entity.point, "Sketch point");
       break;
+    case "conic":
+      add("start", entity.start, "Conic start");
+      add("end", entity.end, "Conic end");
+      add("apex", entity.apex, "Conic apex");
+      break;
     default:
       break;
   }

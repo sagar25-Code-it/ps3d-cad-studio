@@ -3,7 +3,8 @@ import { buildBlendCurve } from "./blend-profile.js";
 import { buildCenterline, buildCenterpointArcSlot, buildMidpointLine, buildParallelogram, buildRoundedRectangle, buildThreePointArcSlot } from "./basic-curve-shapes.js";
 import { buildEllipticalArc } from "./ellipse-arc.js";
 import { buildTangentCircleThree, buildTangentCircleTwo } from "./tangent-circles.js";
-import { buildConicByRho, buildConicFromFivePoints, buildControlPointSpline, buildHyperbola, buildParabola } from "./conic-curves.js";
+import { buildConicFromFivePoints, buildControlPointSpline, buildHyperbola, buildParabola } from "./conic-curves.js";
+import { buildConicShape, CONIC_TOOL_POINTS, CONIC_TOOL_PROMPTS } from "./conic-tool.js";
 import { sketchPointsProblem } from "./entity-limits.js";
 import { FIT_TOLERANCE_NOTE } from "./fit-tolerance.js";
 import { badShape, type ShapeIds, type SketchShape } from "./curve-math.js";
@@ -47,7 +48,7 @@ const FIXED_POINTS: Readonly<Record<FixedCurveToolId, number>> = {
   "slot-arc-center": 4,
   parabola: 3,
   hyperbola: 3,
-  conic: 3,
+  conic: CONIC_TOOL_POINTS,
   "conic-five": 5,
   "ellipse-arc": 5,
   "circle-tangent-3": 3,
@@ -67,7 +68,7 @@ export const CURVE_TOOL_LABELS: Readonly<Record<CurveToolId, string>> = {
   "spline-control": "Control-point spline",
   parabola: "Parabola",
   hyperbola: "Hyperbola",
-  conic: "Conic (rho)",
+  conic: "Conic curve",
   "conic-five": "Conic (5 points)",
   "ellipse-arc": "Elliptical arc",
   "circle-tangent-3": "3-tangent circle",
@@ -89,7 +90,7 @@ export const CURVE_TOOL_PROMPTS: Readonly<Record<CurveToolId, readonly string[]>
   "spline-control": [`control point (click the first one again or press Enter to finish; stored as a spline within ${FIT_TOLERANCE_NOTE})`],
   parabola: [`start (stored as a spline within ${FIT_TOLERANCE_NOTE})`, "end", "the point where the end tangents meet"],
   hyperbola: [`centre (stored as a spline within ${FIT_TOLERANCE_NOTE})`, "vertex", "a point on the branch"],
-  conic: [`start (stored as a spline within ${FIT_TOLERANCE_NOTE})`, "end", "the point where the end tangents meet"],
+  conic: CONIC_TOOL_PROMPTS,
   "conic-five": [`point 1 (stored as a spline within ${FIT_TOLERANCE_NOTE})`, "point 2", "point 3", "point 4", "point 5"],
   "ellipse-arc": ["centre of the ellipse", "end of the major axis", "a point that sets the minor radius", "where the arc starts", "where the arc ends (counter-clockwise from the start)"],
   "circle-tangent-3": ["near the first curve", "near the second curve", "near the third curve"],
@@ -127,7 +128,7 @@ export function curveToolRequiredPoints(tool: string): number | undefined {
 export interface CurveToolOptions {
   /** Rounded rectangle corner radius; also the radius of a 2-tangent circle. */
   readonly cornerRadiusMm: number;
-  /** Conic (rho) shoulder ratio, 0.02 to 0.98. */
+  /** The shoulder ratio of the older spline-stored conic builder (buildConicByRho); the Conic Curve tool reads rho from its fourth point instead. */
   readonly rho: number;
   /** Blend curve tension, 0.2 to 3. */
   readonly blendTension: number;
@@ -186,7 +187,7 @@ export function buildCurveTool(tool: FixedCurveToolId, points: readonly Vec2[], 
     case "slot-arc-center": return buildCenterpointArcSlot(p(0), p(1), p(2), p(3), ids);
     case "parabola": return buildParabola(p(0), p(1), p(2), ids);
     case "hyperbola": return buildHyperbola(p(0), p(1), p(2), ids);
-    case "conic": return buildConicByRho(p(0), p(1), p(2), options.rho, ids);
+    case "conic": return buildConicShape(points, ids);
     case "conic-five": return buildConicFromFivePoints(points, ids);
     case "ellipse-arc": return buildEllipticalArc(p(0), p(1), p(2), p(3), p(4), ids);
     case "circle-tangent-3": return buildTangentCircleThree(options.entities, points, options.pickReachMm, ids);

@@ -1,7 +1,7 @@
-import { failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { failure, sampleConic, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { sampleArc, sampleSpline } from "./index.js";
 import { editPlan, type SketchEditContext, type SketchEditResult } from "./edit-tools.js";
-import { curveEnd, isOpenCurve, jointBetween, withCurveEnd, type CurveEnd } from "./endpoint-join.js";
+import { curveEnd, isOpenCurve, jointBetween, withCurveEnd, type CurveEnd, type OpenCurve } from "./endpoint-join.js";
 import { pinnedAmong, planHolds } from "./sketch-clone.js";
 import { MAX_SPLINE_FIT_POINTS } from "../../workbench-core/src/spline-limits.js";
 
@@ -12,7 +12,7 @@ import { MAX_SPLINE_FIT_POINTS } from "../../workbench-core/src/spline-limits.js
  * spline so the single-curve sweep path picker can use it.
  */
 
-type Open = Extract<SketchEntity, { kind: "line" | "arc" | "spline" }>;
+type Open = OpenCurve;
 
 export interface PathSegment {
   readonly entityId: string;
@@ -62,6 +62,7 @@ function dist(a: Vec2, b: Vec2): number {
 function samplesOf(entity: Open): readonly Vec2[] {
   if (entity.kind === "line") return [entity.start, entity.end];
   if (entity.kind === "arc") return sampleArc(entity.start, entity.mid, entity.end);
+  if (entity.kind === "conic") return sampleConic(entity).points;
   return sampleSpline(entity.fitPoints);
 }
 

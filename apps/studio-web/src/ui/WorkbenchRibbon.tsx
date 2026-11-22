@@ -138,7 +138,8 @@ const SKETCH_TOOLS: readonly { readonly id: SketchTool; readonly icon: string; r
   { id: "ellipse", icon: "ellipse", label: "Center ellipse" },
   { id: "arc", icon: "arc", label: "3-point arc" },
   { id: "arc-center", icon: "arc", label: "Centerpoint arc" },
-  { id: "arc-tangent", icon: "arc", label: "Tangent arc" }
+  { id: "arc-tangent", icon: "arc", label: "Tangent arc" },
+  { id: "conic", icon: "conic", label: "Conic curve" }
 ];
 
 /** The chip under a tool button, read from the live keymap: the tool's own key ("R", "⇧R"), or "R ×3" when R is pressed three times in a row. */
@@ -169,7 +170,6 @@ const CURVE_TOOLS: readonly { readonly id: SketchTool; readonly icon: string; re
   { id: "spline-control", icon: "spline", label: "Control spline", hint: "control polygon" },
   { id: "parabola", icon: "arc", label: "Parabola", hint: "ends + apex" },
   { id: "hyperbola", icon: "arc", label: "Hyperbola", hint: "centre + vertex" },
-  { id: "conic", icon: "arc", label: "Conic (rho)", hint: "ends + apex" },
   { id: "conic-five", icon: "ellipse", label: "Conic (5 pts)", hint: "five points" },
   { id: "ellipse-arc", icon: "ellipse", label: "Elliptical arc", hint: "ellipse + 2 ends" },
   { id: "circle-tangent-3", icon: "circle", label: "3-tangent circle", hint: "three curves" },
