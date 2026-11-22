@@ -63,6 +63,7 @@ export * from "./units.js";
 export * from "./arc-geometry.js";
 export * from "./spline-limits.js";
 export * from "./sketch-objects.js";
+export * from "./sketch-text-entity.js";
 export * from "./mesh-pack.js";
 export * from "./plane-convention.js";
 export * from "./display-unit.js";

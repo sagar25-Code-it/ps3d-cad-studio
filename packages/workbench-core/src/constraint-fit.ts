@@ -28,6 +28,7 @@ export const SOLVABLE_POINT_REFS: Readonly<Record<SketchEntityKind, readonly Ske
   point: ["self"],
   rectangle: ["center", "corner-0", "corner-1", "corner-2", "corner-3"],
   spline: [],
+  text: [],
   origin: ["self"],
   axis: []
 };

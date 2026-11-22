@@ -133,6 +133,7 @@ import { sameTrimPreview, trimHoverPreview, type TrimPreview } from "../../../..
 import { ORIGIN_DIMENSION_POINT as ORIGIN_POINT, allDimensionPoints, dimensionHandles, defaultDimensionPoints, resolveDirectSketchDimension, solverPointRef, type DirectSketchDimension, type SketchDimensionPoint } from "./sketch/dimension-points.js";
 import { applyOf, circleDiameterApply, type DimensionApply } from "./sketch/dimension-requests.js";
 import { dimensionAllowsZero, readDimensionText } from "../../../../packages/workbench-sketch/src/dimension-text.js";
+import { textBoxPoints, textPathData } from "./sketch/text-draw.js";
 
 type DrivingDimension = "length" | "width" | "height" | "radius" | "angle" | "arc-length" | "perimeter";
 type PlaneKey = "xy" | "xz" | "yz";
@@ -3045,6 +3046,7 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     if (entity.kind === "ellipse") return <ellipse className={cls} cx={entity.center[0]} cy={-entity.center[1]} rx={entity.majorRadiusMm} ry={entity.minorRadiusMm} transform={`rotate(${-entity.rotationDeg} ${entity.center[0]} ${-entity.center[1]})`} />;
     if (entity.kind === "point") return <circle className={`${cls} sketch-point`} cx={entity.point[0]} cy={-entity.point[1]} r={(hit ? 9 : 3.5) * px} />;
     if (entity.kind === "spline") return <path className={cls} d={sampleSplineToBound(entity.fitPoints).map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
+    if (entity.kind === "text") return <path className={cls} d={textPathData(entity)} />;
     return <path className={cls} d={arcPathData(entity.start, entity.mid, entity.end)} />;
   };
   if (reference) return <g data-reference-id={entity.id}>{geometry("sketch-entity reference", false)}</g>;
@@ -3059,6 +3061,7 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     {name !== undefined && <title>{name}</title>}
     {geometry("sketch-hit", true)}
     {geometry(className, false)}
+    {entity.kind === "text" && (selected || hovered) && <polygon className="sketch-text-box" points={textBoxPoints(entity)} />}
     {(selected || hovered) && handles?.map((handle) => <g key={handle.id}>
       <circle className="grab-hit" cx={handle.point[0]} cy={-handle.point[1]} r={hitRadiusPx * px} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect(false); onHandlePick?.(handle); onGrab?.(event, handle.handle); }} />
       <circle
@@ -3146,6 +3149,7 @@ function entityAnchor(entity: SketchEntity): Vec2 {
   if (entity.kind === "line") return [(entity.start[0] + entity.end[0]) / 2, (entity.start[1] + entity.end[1]) / 2];
   if (entity.kind === "rectangle" || entity.kind === "circle" || entity.kind === "ellipse") return entity.center;
   if (entity.kind === "point") return entity.point;
+  if (entity.kind === "text") return entity.position;
   if (entity.kind === "spline") return entity.fitPoints[Math.floor(entity.fitPoints.length / 2)]!;
   return entity.mid;
 }

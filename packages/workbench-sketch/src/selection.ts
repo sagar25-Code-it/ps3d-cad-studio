@@ -1,5 +1,6 @@
 import { circleThroughThreePoints, type SketchEntity, type Vec2 } from "../../workbench-core/src/index.js";
 import { entityExtents, entityPoints, sampleArc, sampleSpline } from "./index.js";
+import { textTouchesRect } from "./text-hit.js";
 
 /** An axis-aligned selection rectangle in sketch millimetres. */
 export interface SketchSelectionRect {
@@ -51,6 +52,7 @@ function entityPolyline(entity: SketchEntity): { readonly points: readonly Vec2[
     });
     return { points, closed: true };
   }
+  if (entity.kind === "text") return { points: [entity.position], closed: false };
   return { points: [entity.point], closed: false };
 }
 
@@ -108,6 +110,7 @@ function circleOutlineTouchesRect(center: Vec2, radiusMm: number, rect: SketchSe
 
 export function entityTouchesRect(entity: SketchEntity, rect: SketchSelectionRect): boolean {
   if (entity.kind === "circle") return circleOutlineTouchesRect(entity.center, entity.radiusMm, rect);
+  if (entity.kind === "text") return textTouchesRect(entity, rect.min, rect.max);
   const { points, closed } = entityPolyline(entity);
   if (points.length === 1) {
     const point = points[0]!;

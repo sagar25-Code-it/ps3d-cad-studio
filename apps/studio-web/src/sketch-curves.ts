@@ -2,6 +2,7 @@ import type { DesignSketchFeature, SketchEntity, WorkbenchProject } from "../../
 import { designOf, isSketchShown, sketchPathPolyline } from "../../../packages/workbench-core/src/index.js";
 import type { PreviewPrimitive, PreviewScene } from "../../../packages/workbench-geometry/src/index.js";
 import { sketchToWorld } from "./sketch-world.js";
+import { textPolylines } from "../../../packages/workbench-sketch/src/text-layout.js";
 
 /**
  * HS-24: the curves of the timeline sketches that are shown, as lines in the Part view, in the sketch's own place in space (its plane
@@ -38,6 +39,18 @@ export function sketchCurvePrimitives(project: WorkbenchProject): readonly Previ
     if (feature.kind !== "sketch" || !isSketchShown(history, feature)) continue;
     for (const entity of feature.sketch.entities) {
       if (entity.visible === false) continue;
+      if (entity.kind === "text") {
+        // Text is drawn as the paths of its letters, one line per outline or stroke.
+        textPolylines(entity, 0.05).forEach((path, index) => {
+          if (path.points.length < 2) return;
+          const ring = path.closed ? [...path.points, path.points[0]!] : path.points;
+          lines.push({
+            id: `${feature.id}:curve:${entity.id}:${index}`, name: `${feature.name} text`, color: entity.construction ? CONSTRUCTION_COLOR : SKETCH_COLOR, opacity: entity.construction ? 0.7 : 0.95, selectable: false, kind: "line",
+            pointsMm: ring.flatMap(([u, v]) => { const point = sketchToWorld(feature.sketch, u, v); return [point[0], point[1], point[2]]; }), dashed: entity.construction
+          });
+        });
+        continue;
+      }
       const line = sketchCurvePrimitive(feature, entity);
       if (line !== undefined) lines.push(line);
     }

@@ -119,6 +119,7 @@ function toSolverGeometry(entity: SketchEntity, arcFrames: Map<string, ArcFrame>
       return { ...base, kind: "arc", center: circle.center, radiusMm: circle.radiusMm, startAngleRad: solverStart, endAngleRad: solverStart + sweep };
     }
     case "spline":
+    case "text":
       return undefined;
   }
 }
@@ -179,7 +180,7 @@ function rebuildArc(entity: Extract<SketchEntity, { kind: "arc" }>, solved: ArcG
 // ---------------------------------------------------------------------------------------------------------------------
 
 const KIND_NAMES: Readonly<Record<SketchEntity["kind"], string>> = {
-  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline"
+  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline", text: "Text"
 };
 
 /** "Line 2", "Circle 1": the position among entities of the same kind in the sketch's own order. The origin and axes get their plain names. */

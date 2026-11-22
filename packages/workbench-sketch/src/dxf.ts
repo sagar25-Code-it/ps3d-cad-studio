@@ -12,6 +12,7 @@ import {
 } from "./sketch-exchange.js";
 import { splineSpanHermite } from "../../workbench-core/src/spline-curvature.js";
 import { flattenSpline } from "./curve-sampling.js";
+import { layoutText, textPolylines } from "./text-layout.js";
 
 /**
  * DXF for sketches.
@@ -128,6 +129,7 @@ function curveBounds(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": { const half = Math.hypot(entity.widthMm, entity.heightMm) / 2; return [[entity.center[0] - half, entity.center[1] - half], [entity.center[0] + half, entity.center[1] + half]]; }
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 4);
+    case "text": { const ink = layoutText(entity).extents; return ink === undefined ? [entity.position] : [ink.min, ink.max]; }
   }
 }
 
@@ -233,6 +235,16 @@ export function writeSketchDxf(sketch: WorkbenchSketch, options: DxfWriteOptions
         for (const control of chain.controls) { body.pair(10, control[0]); body.pair(20, control[1]); body.pair(30, 0); }
         // The fit points ride along, so PS3D reads back the same spline (same points, same count) and not a refit of the curve.
         for (const point of fit) { body.pair(11, point[0]); body.pair(21, point[1]); body.pair(31, 0); }
+        break;
+      }
+      case "text": {
+        // Editable text leaves as geometry: one LWPOLYLINE per letter outline (closed) or stroke (open), arcs sampled to 0.005 mm.
+        for (const line of textPolylines(entity, 0.005)) {
+          if (line.points.length < 2) continue;
+          common("LWPOLYLINE", "AcDbPolyline", entity);
+          body.intPair(90, line.points.length); body.intPair(70, line.closed ? 1 : 0);
+          for (const point of line.points) { const p = mapPoint(point, factor); body.pair(10, p[0]); body.pair(20, p[1]); }
+        }
         break;
       }
     }

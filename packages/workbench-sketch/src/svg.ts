@@ -1,5 +1,6 @@
 import { failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { splineAsBezierChain } from "./dxf.js";
+import { layoutText, textPolylines } from "./text-layout.js";
 import { arcExtremePoints, arcGeometry, catmullRomSamples, curvesFromDensePolyline, type DetectedUnits, type ParseResult, type ParsedDrawing, type RawCurve } from "./sketch-exchange.js";
 
 /**
@@ -50,6 +51,7 @@ function extentOf(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": { const half = Math.hypot(entity.widthMm, entity.heightMm) / 2; return [[entity.center[0] - half, entity.center[1] - half], [entity.center[0] + half, entity.center[1] + half]]; }
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 8);
+    case "text": { const ink = layoutText(entity).extents; return ink === undefined ? [entity.position] : [ink.min, ink.max]; }
   }
 }
 
@@ -101,6 +103,13 @@ export function writeSketchSvg(sketch: WorkbenchSketch, options: SvgWriteOptions
         // The fit points ride along (in the same coordinates as the path) so PS3D reads the same spline back, not a refit of the curve.
         const fit = entity.fitPoints.map((point) => `${x(point[0])} ${y(point[1])}`).join(" ");
         return `<path d="${d}" data-ps3d-fit="${fit}"/>`;
+      }
+      case "text": {
+        // Editable text leaves as geometry: a polygon per closed letter outline, a polyline per open stroke (arcs sampled to 0.005 mm).
+        return textPolylines(entity, 0.005).filter((line) => line.points.length >= 2).map((line) => {
+          const list = line.points.map((point) => `${x(point[0])},${y(point[1])}`).join(" ");
+          return line.closed ? `<polygon points="${list}"/>` : `<polyline points="${list}"/>`;
+        }).join("");
       }
     }
   };

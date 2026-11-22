@@ -283,6 +283,7 @@ export function entityDefiningPoints(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": return [entity.center];
     case "point": return [entity.point];
     case "spline": return entity.fitPoints;
+    case "text": return [entity.position];
   }
 }
 
@@ -301,6 +302,7 @@ export function transformSketchEntity(entity: SketchEntity, id: string, point: (
     case "rectangle": return { ...entity, id, center: point(entity.center), rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
     case "point": return { ...entity, id, point: point(entity.point) };
     case "spline": return { ...entity, id, fitPoints: entity.fitPoints.map(point) };
+    case "text": return { ...entity, id, position: point(entity.position), rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
   }
 }
 

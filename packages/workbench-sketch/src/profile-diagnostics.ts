@@ -2,6 +2,7 @@ import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/s
 import { PROFILE_GAP_TOLERANCE_MM, type Arrangement } from "./arrangement.js";
 import { arrangeSketch } from "./profile-detect.js";
 import { profileGapToleranceOf } from "./profile-regions.js";
+import { expandTextEntities } from "./text-layout.js";
 
 /**
  * Why a sketch has the regions it has, and why it has none: gaps, free ends, curves that stop short of another, crossings,
@@ -153,7 +154,7 @@ export function diagnoseArrangement(arrangement: Arrangement, sketch: Pick<Workb
 /** Diagnoses a whole sketch: what stops regions from closing and what is split or merged to make the ones that do. */
 export function diagnoseProfiles(sketch: WorkbenchSketch): ProfileDiagnosis {
   const arrangement = arrangeSketch(sketch);
-  const diagnosis = diagnoseArrangement(arrangement, sketch, sketch.entities);
+  const diagnosis = diagnoseArrangement(arrangement, sketch, expandTextEntities(sketch.entities));
   if (diagnosis.noProfileReasons.length === 0 && arrangement.faces.length === 0) return diagnosis;
   if (arrangement.faces.length > 0) return diagnosis;
   const hasHidden = sketch.entities.some((entity) => entity.kind !== "point" && (entity.construction || entity.visible === false));

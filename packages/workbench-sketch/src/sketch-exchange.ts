@@ -420,6 +420,7 @@ function entityKey(entity: SketchEntity, tolerance: number): string {
     case "point": return `point|${p(entity.point)}`;
     case "spline": return `spline|${entity.fitPoints.map(p).join(">")}`;
     case "rectangle": return `rect|${p(entity.center)}`;
+    case "text": return `text|${p(entity.position)}|${entity.text}`;
   }
 }
 

@@ -3,6 +3,7 @@ import {
   SPLINE_MIN_FIT_POINTS,
   failure,
   MODEL_ENVELOPE,
+  sketchEntityProblem,
   WORKBENCH_LIMITS,
   type SketchEntity,
   type Vec2,
@@ -137,6 +138,8 @@ function cleanEntity(value: unknown): SketchEntity | undefined {
         ? { ...base, kind: "ellipse", center: value.center, majorRadiusMm: value.majorRadiusMm, minorRadiusMm: value.minorRadiusMm, rotationDeg: value.rotationDeg } : undefined;
     case "spline":
       return known(["fitPoints"]) && Array.isArray(value.fitPoints) && value.fitPoints.length >= SPLINE_MIN_FIT_POINTS && value.fitPoints.length <= SPLINE_MAX_FIT_POINTS && value.fitPoints.every(isPoint) ? { ...base, kind: "spline", fitPoints: value.fitPoints as Vec2[] } : undefined;
+    case "text":
+      return known(["text", "position", "heightMm", "rotationDeg", "font", "align", "letterSpacing", "lineHeight", "boldMm"]) && sketchEntityProblem(value) === undefined ? { ...value } as unknown as SketchEntity : undefined;
     default: return undefined;
   }
 }

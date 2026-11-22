@@ -51,6 +51,7 @@ export function outlineSamples(entity: SketchEntity): readonly Vec2[] {
       });
     }
     case "point": return [];
+    case "text": return [];
   }
 }
 

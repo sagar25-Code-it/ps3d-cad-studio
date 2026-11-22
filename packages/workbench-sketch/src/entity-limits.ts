@@ -43,6 +43,7 @@ export function sketchEntityLimitProblem(entity: SketchEntity): string | undefin
     case "arc": return sketchPointsProblem([entity.start, entity.mid, entity.end]);
     case "point": return sketchPointProblem(entity.point);
     case "spline": return sketchPointsProblem(entity.fitPoints);
+    case "text": return sketchPointProblem(entity.position);
     case "circle": {
       const problem = sketchPointProblem(entity.center);
       if (problem !== undefined) return problem;

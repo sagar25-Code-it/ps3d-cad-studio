@@ -27,6 +27,7 @@ import { detectProfilesOf, shapesOf } from "./profile-detect.js";
 import type { ProfileDetectionOptions } from "./profile-regions.js";
 
 import { sampleArc, sampleSpline } from "./curve-sampling.js";
+import { layoutText } from "./text-layout.js";
 export { sampleArc, sampleArcToBound, sampleSpline, sampleSplineToBound, CHORD_TOLERANCE_MM, isClosedFitSpline } from "./curve-sampling.js";
 export { PROFILE_GAP_TOLERANCE_MM } from "./arrangement.js";
 export { buildLineRectangle, isLineRectangleTool, lineRectangleCentreDiagonal, lineRectangleSizeSides, type LineRectangleTool } from "./line-rectangle.js";
@@ -36,6 +37,7 @@ export { lostProfileRefs, matchProfileRef, profileInBox, type ProfileRegionGroup
 export { diagnoseProfiles, explainNoProfiles, type ProfileDiagnosis, type ProfileProblem } from "./profile-diagnostics.js";
 export { breakAtIntersections } from "./break-intersections.js";
 export { arrangeSketch } from "./profile-detect.js";
+export { layoutText, textCurveEntities, textLoops, textInkAreaMm2, textPolylines, unsupportedTextCharacters, expandTextEntities, explodeTextEntity } from "./text-layout.js";
 export { shapesOf as closedShapesOf } from "./profile-detect.js";
 
 /**
@@ -563,7 +565,10 @@ export function entityExtents(entity: SketchEntity): { readonly min: Vec2; reado
   }
   else if (entity.kind === "arc") points = sampleArc(entity.start, entity.mid, entity.end);
   else if (entity.kind === "spline") points = sampleSpline(entity.fitPoints);
-  else points = entityPoints(entity);
+  else if (entity.kind === "text") {
+    const ink = layoutText(entity).extents;
+    points = ink === undefined ? [entity.position] : [ink.min, ink.max];
+  } else points = entityPoints(entity);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -620,6 +625,7 @@ export function entityPoints(entity: SketchEntity): readonly Vec2[] {
   }
   if (entity.kind === "point") return [entity.point];
   if (entity.kind === "spline") return entity.fitPoints;
+  if (entity.kind === "text") return [entity.position];
   return [entity.start, entity.mid, entity.end];
 }
 

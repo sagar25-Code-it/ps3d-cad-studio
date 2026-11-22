@@ -1,6 +1,7 @@
 import { failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import type { ShapeIds, SketchShape } from "./shapes.js";
 import { circumcircle, turn } from "./curve-math.js";
+import { layoutText } from "./text-layout.js";
 
 /**
  * Reusable sketch blocks: a named group of curves (and the relations between them) that is saved once and dropped into
@@ -26,6 +27,7 @@ function extentsOf(entity: SketchEntity): { readonly min: Vec2; readonly max: Ve
   const points: Vec2[] = [];
   if (entity.kind === "line") points.push(entity.start, entity.end);
   else if (entity.kind === "point") points.push(entity.point);
+  else if (entity.kind === "text") { const ink = layoutText(entity).extents; points.push(...(ink === undefined ? [entity.position] : [ink.min, ink.max])); }
   else if (entity.kind === "spline") points.push(...entity.fitPoints);
   else if (entity.kind === "circle") points.push([entity.center[0] - entity.radiusMm, entity.center[1] - entity.radiusMm], [entity.center[0] + entity.radiusMm, entity.center[1] + entity.radiusMm]);
   else if (entity.kind === "rectangle" || entity.kind === "ellipse") {
@@ -63,6 +65,7 @@ function transformEntity(entity: SketchEntity, id: string, move: (point: Vec2) =
     case "rectangle": return { ...base, kind: "rectangle", center: move(entity.center), widthMm: entity.widthMm * factor, heightMm: entity.heightMm * factor, rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
     case "point": return { ...base, kind: "point", point: move(entity.point) };
     case "spline": return { ...base, kind: "spline", fitPoints: entity.fitPoints.map((point) => move(point)) };
+    case "text": return { ...entity, ...base, position: move(entity.position), heightMm: entity.heightMm * factor, rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
   }
 }
 

@@ -75,6 +75,7 @@ export function dimensionHandles(entity: SketchEntity): readonly SketchDimension
     return [point("center", entity.center, "Ellipse center"), point("right", majorEnd, "Ellipse major-axis end"), point("top", minorEnd, "Ellipse minor-axis end")];
   }
   if (entity.kind === "point") return [point("center", entity.point, "Sketch point")];
+  if (entity.kind === "text") return [point("center", entity.position, "Text anchor")];
   if (entity.kind === "spline") return [point("start", entity.fitPoints[0]!, "Spline start"), point("end", entity.fitPoints[entity.fitPoints.length - 1]!, "Spline end")];
   return [point("start", entity.start, "Arc start"), point("mid", entity.mid, "Arc middle"), point("end", entity.end, "Arc end")];
 }

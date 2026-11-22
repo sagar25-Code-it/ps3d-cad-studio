@@ -1,6 +1,7 @@
 import type { DesignSketchFeature, GeneralSolidBody, SketchEntity, Vec2, WorkbenchSketch } from "../../../packages/workbench-core/src/index.js";
 import { planProjection, sketchFrameOf, sketchToWorld, worldToSketch, type SketchFrame } from "../../../packages/workbench-geometry/src/index.js";
 import { entityPoints } from "../../../packages/workbench-sketch/src/index.js";
+import { expandTextEntities } from "../../../packages/workbench-sketch/src/text-layout.js";
 
 /**
  * The model behind the sketch. While a sketch is open, the edges of every visible solid and the curves of the other finished sketches
@@ -68,7 +69,8 @@ export function sketchCurvesOnPlane(source: WorkbenchSketch, target: SketchFrame
     if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01) return;
     found.push({ id: newId(entity), kind: "line", start: a, end: b, construction: true });
   };
-  for (const entity of source.entities) {
+  // Text is shown through the curves its letters are made of.
+  for (const entity of expandTextEntities(source.entities)) {
     if (entity.visible === false) continue;
     if (entity.kind === "line") line(entity, entity.start, entity.end);
     else if (entity.kind === "point") found.push({ id: newId(entity), kind: "point", point: map(entity.point), construction: true });

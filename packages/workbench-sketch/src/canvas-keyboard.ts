@@ -64,6 +64,7 @@ export function describeEntityForAccessibility(entity: SketchEntity, label: stri
   else if (entity.kind === "ellipse") detail = `radii ${n(entity.majorRadiusMm)} and ${n(entity.minorRadiusMm)} ${describeUnitWord()}, centre ${n(entity.center[0])}, ${n(entity.center[1])}`;
   else if (entity.kind === "arc") detail = `from ${n(entity.start[0])}, ${n(entity.start[1])} to ${n(entity.end[0])}, ${n(entity.end[1])}`;
   else if (entity.kind === "point") detail = `at ${n(entity.point[0])}, ${n(entity.point[1])}`;
+  else if (entity.kind === "text") detail = `${entity.font} font, ${n(entity.heightMm)} ${describeUnitWord()} high, anchored at ${n(entity.position[0])}, ${n(entity.position[1])}`;
   else detail = `${entity.fitPoints.length} fit points`;
   return `${lead}, ${detail}${entity.construction ? ", construction" : ""}${selected ? ", selected" : ""}`;
 }

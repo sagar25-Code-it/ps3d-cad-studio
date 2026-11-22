@@ -14,7 +14,8 @@ const ENTITY_KIND_LABEL: Readonly<Record<SketchEntity["kind"], string>> = {
   ellipse: "Ellipse",
   arc: "Arc",
   point: "Point",
-  spline: "Spline"
+  spline: "Spline",
+  text: "Text"
 };
 
 type NamedEntity = Pick<SketchEntity, "id" | "kind">;

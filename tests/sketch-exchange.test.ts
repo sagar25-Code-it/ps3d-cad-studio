@@ -698,5 +698,6 @@ function shiftEntity(entity: SketchEntity, dx: number, dy: number): SketchEntity
     case "circle": case "ellipse": case "rectangle": return { ...entity, center: move(entity.center) };
     case "point": return { ...entity, point: move(entity.point) };
     case "spline": return { ...entity, fitPoints: entity.fitPoints.map(move) };
+    case "text": return { ...entity, position: move(entity.position) };
   }
 }

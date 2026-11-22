@@ -1,6 +1,7 @@
 import { circleThroughThreePoints } from "./arc-geometry.js";
 import { ENVELOPE_LIMITS, MAX_BODY_MESH_NUMBERS, MAX_BODY_VERTICES } from "./envelope-limits.js";
 import { SPLINE_MAX_FIT_POINTS, SPLINE_MIN_FIT_POINTS } from "./spline-limits.js";
+import { textEntityFieldProblem } from "./sketch-text-entity.js";
 import type { WorkbenchDiagnostic } from "./types.js";
 
 /**
@@ -43,8 +44,12 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   ellipse: ["id", "kind", "center", "majorRadiusMm", "minorRadiusMm", "rotationDeg", "construction"],
   arc: ["id", "kind", "start", "mid", "end", "construction"],
   point: ["id", "kind", "point", "construction"],
-  spline: ["id", "kind", "fitPoints", "construction"]
+  spline: ["id", "kind", "fitPoints", "construction"],
+  text: ["id", "kind", "text", "position", "heightMm", "rotationDeg", "font", "align", "construction"]
 };
+
+/** Fields a kind may carry besides the required ones. */
+const OPTIONAL_FIELDS: Readonly<Record<string, readonly string[]>> = { text: ["letterSpacing", "lineHeight", "boldMm"] };
 
 /**
  * Explains why a value is not a valid sketch entity, or returns undefined when it is one. The rules are the sketch-entity rules of
@@ -62,8 +67,8 @@ export function sketchEntityProblem(value: unknown): EnvelopeProblem | undefined
   if (Object.hasOwn(value, "visible") && typeof value.visible !== "boolean") return bad("has a visible flag that is not true or false.");
   const kind = value.kind;
   const fields = typeof kind === "string" ? FIELDS[kind] : undefined;
-  if (fields === undefined) return bad(`has the unknown kind ${JSON.stringify(typeof kind === "string" ? kind.slice(0, 30) : String(kind))}. Use line, rectangle, circle, ellipse, arc, point or spline.`);
-  const allowed = new Set([...fields, "visible"]);
+  if (fields === undefined) return bad(`has the unknown kind ${JSON.stringify(typeof kind === "string" ? kind.slice(0, 30) : String(kind))}. Use line, rectangle, circle, ellipse, arc, point, spline or text.`);
+  const allowed = new Set([...fields, ...(OPTIONAL_FIELDS[kind as string] ?? []), "visible"]);
   const extra = Object.keys(value).filter((key) => !allowed.has(key));
   if (extra.length > 0) return bad(`(${kind}) has the unsupported field${extra.length === 1 ? "" : "s"} ${extra.map((key) => `"${key}"`).join(", ")}.`);
   const absent = fields.filter((key) => !Object.hasOwn(value, key));
@@ -137,6 +142,12 @@ export function sketchEntityProblem(value: unknown): EnvelopeProblem | undefined
         }
       }
       return undefined;
+    }
+    case "text": {
+      const problem = point("position", value.position) ?? angle("rotation", value.rotationDeg);
+      if (problem !== undefined) return problem;
+      const fieldProblem = textEntityFieldProblem(value);
+      return fieldProblem === undefined ? undefined : bad(fieldProblem, "OUTSIDE_SUPPORTED_ENVELOPE");
     }
     default:
       return undefined;

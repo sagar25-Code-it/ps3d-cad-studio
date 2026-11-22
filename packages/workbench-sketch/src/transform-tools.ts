@@ -135,6 +135,8 @@ export function mirrorEntities(context: SketchEditContext, ids: readonly string[
   if (!virtual && axisEntity?.kind !== "line") return reject("Select the entities to mirror, then the mirror line last (or choose the X or Y axis of the sketch).");
   const sources = entitiesOf(context, ids.slice(0, -1));
   if (sources === undefined || sources.some((entity) => entity.id === axisEntity?.id)) return reject("Select the entities to mirror before the mirror line.");
+  const mirroredText = sources.find((entity) => entity.kind === "text");
+  if (mirroredText !== undefined) return reject("Text cannot be mirrored: its letters would read backwards. Select the text and use Explode to curves in the text panel first, then mirror the curves.", [mirroredText.id]);
   let reflect: (point: Vec2) => Vec2;
   let rotation: (degrees: number) => number;
   let description: string;
@@ -455,6 +457,8 @@ export function stretchEntities(context: SketchEditContext, ids: readonly string
       if (inside(entity.center)) updated.push({ ...entity, center: shift(entity.center) });
     } else if (entity.kind === "point") {
       if (inside(entity.point)) updated.push({ ...entity, point: shift(entity.point) });
+    } else if (entity.kind === "text") {
+      if (inside(entity.position)) updated.push({ ...entity, position: shift(entity.position) });
     } else {
       const corners = entityPoints(entity);
       const hit = corners.map(inside);
