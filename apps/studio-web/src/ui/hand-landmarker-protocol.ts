@@ -6,6 +6,14 @@ export interface HandLandmarkPoint {
   readonly z: number;
 }
 
+/** One detected hand. The first hand of a frame is also carried in the frame's own single-hand fields. */
+export interface HandLandmarkHand {
+  readonly handedness: "right" | "left" | "unknown";
+  readonly handednessScore: number;
+  readonly landmarks: readonly HandLandmarkPoint[];
+  readonly worldLandmarks: readonly HandLandmarkPoint[];
+}
+
 export interface HandLandmarkFrame {
   readonly frameId: number;
   readonly timestampMs: number;
@@ -16,6 +24,11 @@ export interface HandLandmarkFrame {
   readonly landmarks: readonly HandLandmarkPoint[];
   readonly worldLandmarks: readonly HandLandmarkPoint[];
   readonly inferenceMs: number;
+  /**
+   * Every detected hand (up to two), strongest first, present only while the worker is configured for two hands (work mode). The
+   * single-hand fields above always describe hands[0], so a consumer that ignores this field behaves exactly as before.
+   */
+  readonly hands?: readonly HandLandmarkHand[];
 }
 
 export type HandLandmarkerWorkerRequest =
@@ -33,6 +46,8 @@ export type HandLandmarkerWorkerRequest =
       readonly timestampMs: number;
       readonly bitmap: ImageBitmap;
     }
+  /** Additive: how many hands the runtime may report (1 keeps the single-hand behaviour, 2 is work mode). Safe before or after init. */
+  | { readonly type: "configure"; readonly numHands: 1 | 2 }
   | { readonly type: "dispose" };
 
 export type HandLandmarkerWorkerResponse =

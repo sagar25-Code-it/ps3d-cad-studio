@@ -2,6 +2,7 @@ import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from "@med
 import {
   PS3D_HAND_LANDMARKER_WORKER_ID,
   type HandLandmarkFrame,
+  type HandLandmarkHand,
   type HandLandmarkPoint,
   type HandLandmarkerWorkerRequest,
   type HandLandmarkerWorkerResponse
@@ -16,6 +17,8 @@ const host = globalThis as unknown as WorkerHost;
 let handLandmarker: HandLandmarker | undefined;
 let mirrorCanvas: OffscreenCanvas | undefined;
 let mirrorContext: OffscreenCanvasRenderingContext2D | null = null;
+/** 1 until work mode asks for two hands; applied at creation and, when the runtime is already up, through setOptions. */
+let wantedHands: 1 | 2 = 1;
 
 host.onmessage = (event): void => {
   const message = event.data;
@@ -28,6 +31,12 @@ host.onmessage = (event): void => {
     handLandmarker = undefined;
     mirrorCanvas = undefined;
     mirrorContext = null;
+    return;
+  }
+  if (message.type === "configure") {
+    if (message.numHands !== 1 && message.numHands !== 2) return;
+    wantedHands = message.numHands;
+    void handLandmarker?.setOptions({ numHands: wantedHands });
     return;
   }
   if (message.type === "frame") processFrame(message);
@@ -55,7 +64,7 @@ async function initialize(message: Extract<HandLandmarkerWorkerRequest, { type: 
         delegate: "CPU"
       },
       runningMode: "VIDEO",
-      numHands: 1,
+      numHands: wantedHands,
       minHandDetectionConfidence: message.minimumDetectionConfidence,
       minHandPresenceConfidence: message.minimumPresenceConfidence,
       minTrackingConfidence: message.minimumTrackingConfidence
@@ -114,21 +123,39 @@ function serializeResult(
   frameHeight: number,
   inferenceMs: number
 ): HandLandmarkFrame | null {
-  const landmarks = result.landmarks[0];
-  if (landmarks === undefined || landmarks.length !== 21) return null;
-  const category = result.handedness[0]?.[0] ?? result.handednesses[0]?.[0];
-  const categoryName = category?.categoryName.toLowerCase();
-  const handedness = categoryName === "right" ? "right" : categoryName === "left" ? "left" : "unknown";
+  const first = serializeHand(result, 0);
+  if (first === null) return null;
+  const hands: HandLandmarkHand[] = [];
+  if (wantedHands === 2) {
+    for (let index = 0; index < Math.min(2, result.landmarks.length); index += 1) {
+      const hand = serializeHand(result, index);
+      if (hand !== null) hands.push(hand);
+    }
+  }
   return {
     frameId,
     timestampMs,
     frameWidth,
     frameHeight,
-    handedness,
+    handedness: first.handedness,
+    handednessScore: first.handednessScore,
+    landmarks: first.landmarks,
+    worldLandmarks: first.worldLandmarks,
+    inferenceMs,
+    ...(wantedHands === 2 ? { hands } : {})
+  };
+}
+
+function serializeHand(result: HandLandmarkerResult, index: number): HandLandmarkHand | null {
+  const landmarks = result.landmarks[index];
+  if (landmarks === undefined || landmarks.length !== 21) return null;
+  const category = result.handedness[index]?.[0] ?? result.handednesses[index]?.[0];
+  const categoryName = category?.categoryName.toLowerCase();
+  return {
+    handedness: categoryName === "right" ? "right" : categoryName === "left" ? "left" : "unknown",
     handednessScore: category?.score ?? 0,
     landmarks: landmarks.map(copyPoint),
-    worldLandmarks: (result.worldLandmarks[0] ?? []).map(copyPoint),
-    inferenceMs
+    worldLandmarks: (result.worldLandmarks[index] ?? []).map(copyPoint)
   };
 }
 
