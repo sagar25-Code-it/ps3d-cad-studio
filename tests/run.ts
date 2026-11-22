@@ -196,7 +196,7 @@ import { oneShotGuardTests } from "./one-shot-guard.test.js";
 import { designReorderTests } from "./design-reorder.test.js";
 import { referenceStepTests } from "./reference-steps.test.js";
 import { curve3dTests } from "./curve3d.test.js";
-import { curve3dPipeTests, curve3dUiTests } from "./curve3d-ui.test.js";
+import { curve3dPipeTests, curve3dProjectionHistoryTests, curve3dUiTests } from "./curve3d-ui.test.js";
 import { curve3dMcpTests } from "./curve3d-mcp.test.js";
 import { typedSizeBindingTests } from "./typed-size-binding.test.js";
 import { modelParameterTests } from "./model-parameters.test.js";
@@ -483,6 +483,7 @@ const tests: readonly TestCase[] = [
   ...curve3dTests,
   ...curve3dUiTests,
   ...curve3dPipeTests,
+  ...curve3dProjectionHistoryTests,
   ...curve3dMcpTests,
   ...typedSizeBindingTests,
   ...modelParameterTests,

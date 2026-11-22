@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Curve3D, Curve3DProjection, DesignSolidFeature, WorkbenchOperation, WorkbenchProject } from "../packages/workbench-core/src/index.js";
-import { applyWorkbenchOperation, designOf, referenceStepOf } from "../packages/workbench-core/src/index.js";
+import { applyWorkbenchOperation, dependentsOf, describeFeature, designOf, referenceStepOf, validateWorkbenchProject } from "../packages/workbench-core/src/index.js";
 import { hitPointHandle, principalPlaneNormal, rayPlanePoint, snapToStep, type ViewportMeasurePoint } from "../packages/viewport-three/src/index.js";
 import {
   blankPathForm, editedPathStep, evaluateCell, evaluatePathForm, gridAnchor, newPathCurve, nextRow, pathFormOfStep, pathHandles, pathPreviewSegments, rowAfterDrag, rowFromPick, type PathForm, type PathRow
@@ -365,6 +365,39 @@ export const curve3dPipeTests: readonly TestCase[] = [
       assert(rebuilt.ok, "the pipe rebuilds on the edited path");
       if (!rebuilt.ok) return;
       near(meshStats(solidOf(rebuilt)).volume / (Math.PI * 7 * 90), 1, 0.01, "and follows the longer centre line");
+    }
+  }
+];
+
+export const curve3dProjectionHistoryTests: readonly TestCase[] = [
+  {
+    name: "A projected curve is deleted with the solid it lands on, listed as built on it, hidden when that solid's step is suppressed, and survives save and reload with its misses",
+    run: async () => {
+      const { project: blockOnly } = await blockProject(20);
+      const withSketch = committedSketch("datum:xy", [circ("wide", 0, 0, 18)], { project: blockOnly, featureId: "feature:wide" }).project;
+      const body = bodyOf(withSketch);
+      const top = body.brep!.faces.find((face) => /top/iu.test(face.role) || /top/iu.test(face.key))!;
+      const made = newProjectedCurve(withSketch, "curve3d:wide-top", "Wide on top", { source: { kind: "sketch", sketchFeatureId: "feature:wide" }, target: { kind: "face", bodyId: body.id, faceKey: top.key }, direction: { kind: "sketch-normal" }, toleranceMm: 0.01, maxSamples: 120 });
+      assert(made.ok, "the projection works");
+      if (!made.ok) return;
+      const project = run(withSketch, { kind: "add-curve3d", curve: made.curve });
+      const history = designOf(project);
+      const curveStep = referenceStepOf(history, "curve3d:wide-top")!;
+      const baseStep = history.features.find((feature) => feature.kind === "extrude")!;
+      const dependants = dependentsOf(history, baseStep.id);
+      assert(dependants.some((feature) => feature.id === curveStep.id), "the curve is listed as built on the solid's step");
+      const deleted = run(project, { kind: "delete-design-feature", featureId: baseStep.id });
+      assert(!(deleted.part.curves3d ?? []).some((curve) => curve.id === "curve3d:wide-top"), "deleting the solid deletes the curve projected onto it");
+      const hidden = run(project, { kind: "set-design-feature-suppressed", featureId: baseStep.id, suppressed: true });
+      assert((hidden.part.curves3d ?? []).every((curve) => !curve.visible), "suppressing the solid's step hides the curve that follows it");
+      const reloaded = validateWorkbenchProject(JSON.parse(JSON.stringify(project)) as unknown);
+      assert(reloaded.ok, `the project reloads: ${reloaded.ok ? "" : reloaded.diagnostics[0]?.message ?? ""}`);
+      if (!reloaded.ok) return;
+      const before = (project.part.curves3d ?? [])[0]!.definition;
+      const after = (reloaded.value.part.curves3d ?? [])[0]!.definition;
+      equal(JSON.stringify(after), JSON.stringify(before), "the projection comes back exactly, strands and misses included");
+      assert(after.kind === "projection" && after.missed.length === 1 && after.missed[0]!.curve === "Circle 1" && after.missed[0]!.missed > 0, "with its misses named by curve");
+      assert(describeFeature(designOf(reloaded.value), referenceStepOf(designOf(reloaded.value), "curve3d:wide-top")!).includes("samples missed"), "the timeline describes the misses");
     }
   }
 ];
