@@ -261,8 +261,8 @@ deployment, release, or legal clearance.
   self-referential record.
   Symbolic links are rejected.
 - Canonical source-set hash:
-`071901af6414c3073671f67db7f3520507f19d56f4d2eb15216be84a0e33dcd6`
-- Canonical source-set file count: 1203
+`dd4da4f902386b4108eb0e9fd820c3545d44f663d7b444f66645e7f3e336c3eb`
+- Canonical source-set file count: 1274
 - Automated verification: `node scripts/verify-generated-source-set.mjs`
 - Qualified worker evaluator closure: the 14 ordinally listed files in
   `provenance/BUILD_IDENTITY.json`, SHA-256
