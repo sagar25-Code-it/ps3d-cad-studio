@@ -699,5 +699,6 @@ function shiftEntity(entity: SketchEntity, dx: number, dy: number): SketchEntity
     case "point": return { ...entity, point: move(entity.point) };
     case "spline": return { ...entity, fitPoints: entity.fitPoints.map(move) };
     case "conic": return { ...entity, start: move(entity.start), end: move(entity.end), apex: move(entity.apex) };
+    case "text": return { ...entity, position: move(entity.position) };
   }
 }

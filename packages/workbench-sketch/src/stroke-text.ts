@@ -16,8 +16,8 @@ import { badShape, dist, turn, type ShapeIds, type SketchShape } from "./curve-m
  * (mx, my) to (x, y).
  */
 export const GLYPH_CAP_HEIGHT = 6;
-const GLYPH_GAP = 1.4;
-const SPACE_ADVANCE = 3;
+export const GLYPH_GAP = 1.4;
+export const SPACE_ADVANCE = 3;
 
 const ROUND_O = "M2,6 A4,3 2,0 A0,3 2,6";
 const BOWL_P = "M0,0 L0,6 L2.4,6 A3.8,4.6 2.4,3.2 L0,3.2";
@@ -25,7 +25,7 @@ const SMALL_O = "M2,4 A4,2 2,0 A0,2 2,4";
 const SMALL_BOWL_RIGHT = "M4,2 A2,4 0,2 A2,0 4,2";
 const SMALL_BOWL_LEFT = "M0,2 A2,4 4,2 A2,0 0,2";
 
-interface Glyph {
+export interface Glyph {
   readonly width: number;
   readonly strokes: string;
 }
@@ -185,7 +185,8 @@ const ALIASES: Readonly<Record<string, string>> = {
   "•": "."
 };
 
-function glyphOf(character: string): Glyph | undefined {
+/** The built-in stroke glyph of a character (aliases such as curly quotes included), or undefined. Shared with the text entity layout. */
+export function glyphOf(character: string): Glyph | undefined {
   return GLYPHS[ALIASES[character] ?? character];
 }
 
@@ -198,10 +199,10 @@ export const TEXT_MAX_ENTITIES = SKETCH_TEXT_MAX_ENTITIES;
 export const TEXT_MIN_HEIGHT_MM = 0.5;
 export const TEXT_MAX_HEIGHT_MM = 1_000;
 
-type Step = { readonly kind: "line"; readonly to: Vec2 } | { readonly kind: "arc"; readonly through: Vec2; readonly to: Vec2 };
+export type Step = { readonly kind: "line"; readonly to: Vec2 } | { readonly kind: "arc"; readonly through: Vec2; readonly to: Vec2 };
 
 /** Parses one glyph into strokes, each a start point and the steps that follow it. */
-function parseStrokes(spec: string): readonly { readonly from: Vec2; readonly steps: readonly Step[] }[] {
+export function parseStrokes(spec: string): readonly { readonly from: Vec2; readonly steps: readonly Step[] }[] {
   const strokes: { from: Vec2; steps: Step[] }[] = [];
   const pair = (token: string): Vec2 => {
     const [x, y] = token.split(",");

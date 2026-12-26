@@ -193,6 +193,12 @@ export function dragSketchHandle(sketch: WorkbenchSketch, entityId: string, hand
     }
   }
 
+  if (entity.kind === "text") {
+    if (isFixed(sketch, entityId)) return fail(fixedNote);
+    if (handle.kind === "body") return settle(sketch, { ...entity, position: [entity.position[0] + delta[0], entity.position[1] + delta[1]] });
+    if (handle.kind === "point") return settle(sketch, { ...entity, position: pointerMm });
+  }
+
   if (entity.kind === "spline") {
     if (isFixed(sketch, entityId)) return fail(fixedNote);
     if (handle.kind === "tangent") {
@@ -247,6 +253,7 @@ export function grabHandlesOf(entity: SketchEntity): readonly SketchGrabHandle[]
     ];
   }
   if (entity.kind === "point") return [make("self", { kind: "point", ref: "self" }, entity.point, "Sketch point")];
+  if (entity.kind === "text") return [make("anchor", { kind: "point", ref: "self" }, entity.position, "Text anchor")];
   if (entity.kind === "rectangle") return entityPoints(entity).map((corner, index) => make(`corner-${index}`, { kind: "corner", index }, corner, "Rectangle corner"));
   if (entity.kind === "ellipse") {
     const radians = (entity.rotationDeg * Math.PI) / 180;

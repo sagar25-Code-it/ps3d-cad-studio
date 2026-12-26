@@ -40,7 +40,7 @@ import { copySketchSelection, cutSketchSelection, nextPasteNumber, parseClipboar
 import { keyLabelForCommand, sketchHotkeyHelp, type SketchCommandId, type SketchHotkeyAction } from "../../../../packages/workbench-sketch/src/hotkeys.js";
 import { DRAW_CONSTRUCTION_OFF_MESSAGE, drawConstructionOnMessage, entityForDrawMode, planForDrawMode } from "../../../../packages/workbench-sketch/src/draw-construction.js";
 import { findTextObject, planSketchText, planSketchTextEdit, textSpecFromFields } from "../../../../packages/workbench-sketch/src/sketch-text.js";
-import type { DesignSketchFeature, SketchTextObject, WorkbenchResult } from "../../../../packages/workbench-core/src/index.js";
+import type { DesignSketchFeature, SketchTextEntity, SketchTextObject, WorkbenchResult } from "../../../../packages/workbench-core/src/index.js";
 import { breakProjectionLinks, isSketchDatumEntityId, linkedSketchEntityIds, mergedLabelOffsets, usesZUpPlane } from "../../../../packages/workbench-core/src/index.js";
 import { SketchExportPanel, SketchImportPanel, SketchUnderlayPanel, type UnderlayPickState } from "./sketch/SketchExchangePanel.js";
 import { SketchPatternPanel } from "./sketch/SketchPatternPanel.js";
@@ -137,12 +137,17 @@ import { ORIGIN_DIMENSION_POINT as ORIGIN_POINT, allDimensionPoints, dimensionHa
 import { applyOf, circleDiameterApply, type DimensionApply } from "./sketch/dimension-requests.js";
 import { dimensionAllowsZero, readDimensionText } from "../../../../packages/workbench-sketch/src/dimension-text.js";
 import { useGestureMagnet } from "../gesture/gesture-hooks.js";
+import { textBoxPoints, textBoxTopRight, textPathData } from "./sketch/text-draw.js";
+import { useSketchText } from "./sketch/useSketchText.js";
+import { planTextHeight } from "../../../../packages/workbench-sketch/src/text-plans.js";
 
 type DrivingDimension = "length" | "width" | "height" | "radius" | "angle" | "arc-length" | "perimeter";
 type PlaneKey = "xy" | "xz" | "yz";
 
 /** The inline dimension editor: which dimension it edits, where it opens, and the stored value it started from. */
 interface DimensionEditState {
+  /** The height of a text (a direct edit of the text, not a solver relation). */
+  readonly textHeight?: boolean;
   readonly entityId: string;
   readonly dimension: DrivingDimension;
   readonly anchor: Vec2;
@@ -830,6 +835,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   };
   /** Places new text at the click, or re-draws the text being edited (at the click, or where it was when `anchor` is absent). */
   const placeText = (anchor?: Vec2): void => {
+    if (textEditId === null) { sketchText.place(anchor ?? [0, 0]); return; }
     const spec = textSpecFromFields({ text: curveFields.text, height: curveFields.textHeight, widthFactor: curveFields.textWidth, spacing: curveFields.textSpacing, align: curveFields.textAlign, rotation: curveFields.textRotation, construction: drawAsConstruction });
     if (!spec.ok) { props.onMessage(spec.diagnostics[0]?.message ?? "Check the text settings."); return; }
     const editing = textEditId;
@@ -850,11 +856,23 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   /** Double-click on a placed text re-opens it for editing. */
   const handleTextDoubleClick = (event: React.MouseEvent<SVGSVGElement>): void => {
     const id = (event.target as Element).closest<SVGElement>("[data-selection-id]")?.dataset["selectionId"];
+    // An editable text entity opens the Text panel.
+    if (id !== undefined && props.tool === "select" && !props.dimensionMode && pickRelation === null && props.editTool === null && sketchText.editById(id)) { event.preventDefault(); return; }
     const text = id === undefined ? undefined : findTextObject(props.sketch, id);
     if (text === undefined) return;
     event.preventDefault();
     startTextEdit(text);
   };
+  /** The Text tool and its panel (place, edit, explode, preview); see sketch/useSketchText.tsx. */
+  const stageRef = useRef<HTMLElement | null>(null);
+  const sketchText = useSketchText({
+    sketch: props.sketch, unit, toolActive: props.tool === "text", legacyEditing: textEditId !== null, construction: drawAsConstruction,
+    selectionIds, pointerAt: pointerInside ? cursor : undefined, stageRef,
+    newId: (prefix) => `${prefix}:user-${crypto.randomUUID()}`,
+    applyEdit: props.onApplyEdit, message: props.onMessage,
+    select: (ids) => { setSelectionIds(ids); setSelectedProfileIds([]); props.onSelect(ids.at(-1) ?? null); },
+    leaveTool: () => props.onActivateTool("select")
+  });
   const copySelection = (cut: boolean): void => {
     if (cut) {
       const result = cutSketchSelection(editContext(), selectionIds, props.sketch.name);
@@ -1392,6 +1410,12 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     }, 0);
   };
 
+  /** The height of a text as a dimension: the editor opens at the text and Enter sets the height of its capital letters (one edit). */
+  const openTextHeightEditor = (entity: SketchTextEntity): void => {
+    const next: DimensionEditState = { textHeight: true, entityId: entity.id, dimension: "height", anchor: textBoxTopRight(entity), label: "Text height", storedValue: entity.heightMm, wasReference: false };
+    window.setTimeout(() => { setDimensionEdit(next); setDimensionReference(false); setDimensionText(dimensionEditText(entity.heightMm, dimensionDisplay)); }, 0);
+  };
+
   /** Opens the value editor for an existing angle, arc-length or perimeter dimension (or a reference length, width, height or radius), from a double-click on its text. */
   const openExtraDimensionEditor = (constraint: WorkbenchSketchConstraint, anchor: Vec2): void => {
     const reference = constraint.driven === true;
@@ -1502,6 +1526,17 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     if (edit === undefined) return;
     setDimensionFirst(undefined);
     const entity = props.sketch.entities.find((candidate) => candidate.id === edit.entityId);
+    // A text height is a direct edit of the text: no solver relation, no reference toggle.
+    if (edit.textHeight === true) {
+      const typed = readDimensionText(dimensionText, { unit: props.displayUnit ?? "mm", subject: "text height" });
+      if (typed.kind === "invalid") { props.onMessage(typed.message); return; }
+      if (typed.kind !== "value") { props.onMessage("A text height takes a number with an optional unit, such as 12 or 0.5 in. Formulas are not bound to text."); return; }
+      const planned = planTextHeight(props.sketch, edit.entityId, typed.value);
+      if (!planned.ok) { props.onMessage(planned.diagnostics[0]?.message ?? "The text height was not changed."); setDimensionEdit(undefined); return; }
+      if (props.onApplyEdit(planned.value) !== false) props.onMessage(`Text height set to ${dimensionEditText(typed.value, dimensionDisplay)} ${dimensionDisplay.unit}.`);
+      setDimensionEdit(undefined);
+      return;
+    }
     const second = edit.secondEntityId === undefined ? undefined : { secondEntityId: edit.secondEntityId };
     const pointsOf = edit.named?.points === undefined ? {} : { points: edit.named.points };
     const doubledOf = edit.named?.doubled === undefined ? {} : { doubled: edit.named.doubled };
@@ -1583,7 +1618,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
       if (pair !== undefined && takeDimensionPair(pair, cursor)) return;
     }
     if (props.viewportState.selectionFilter === "profile") {
-      const profile = profiles.find((candidate) => candidate.entityIds.includes(id));
+      const profile = profiles.find((candidate) => candidate.entityIds.includes(id) || candidate.entityIds.some((curveId) => curveId.startsWith(`${id}~`)));
       if (profile !== undefined) selectProfile(profile, additive);
       else props.onMessage("This curve does not bound a closed profile yet. Close the outline (Sketch Checking lists every open end), or pick another curve.");
       return;
@@ -1618,10 +1653,12 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
           const localX = dx * Math.cos(radians) + dy * Math.sin(radians);
           const localY = -dx * Math.sin(radians) + dy * Math.cos(radians);
           openDimensionEditor(entity, Math.abs(Math.abs(localY) - entity.heightMm / 2) <= Math.abs(Math.abs(localX) - entity.widthMm / 2) ? "width" : "height", cursor);
+        } else if (entity?.kind === "text") {
+          openTextHeightEditor(entity);
         } else if (entity !== undefined) {
           openDimensionEditor(entity, entity.kind === "circle" ? "radius" : "length", cursor);
         }
-        props.onMessage("Type the value and press Enter, or click a second curve or point for the distance or the angle between the two. Esc closes the editor.");
+        props.onMessage(entity?.kind === "text" ? "Type the text height and press Enter. Esc closes the editor." : "Type the value and press Enter, or click a second curve or point for the distance or the angle between the two. Esc closes the editor.");
       }
       return;
     }
@@ -2358,7 +2395,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   const curvatureCombs = showComb ? sketchCurvatureCombs(visibleEntities, 60 * px * combScale) : [];
 
   return <SketchUnitContext.Provider value={props.displayUnit ?? "mm"}>
-    <section className={`workspace-canvas sketch-stage${paletteLayout.dock === "docked" && !paletteLayout.collapsed ? " palette-docked" : ""}`} aria-label={`Interactive ${planeInfo.name} sketch`}>
+    <section ref={stageRef} className={`workspace-canvas sketch-stage${paletteLayout.dock === "docked" && !paletteLayout.collapsed ? " palette-docked" : ""}`} aria-label={`Interactive ${planeInfo.name} sketch`}>
       <button className="sketch-plane-chip canvas" onClick={props.onChangePlane} title="Change the plane this sketch is on" aria-label={`${planeDescription.chip}. Change plane`}><span className="sketch-plane-chip-text"><small>Sketch plane</small><strong>{[planeDescription.name, ...planeDescription.details].join(" · ")}</strong></span><em>Change</em></button>
       <svg
         ref={camera.svgRef}
@@ -2413,6 +2450,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
         {previewShape?.entities.map((entity) => <SketchEntityShape key={entity.id} entity={entity} px={px} selected={false} hovered={false} preview />)}
         {mirrorGhosts.map((entity) => <SketchEntityShape key={entity.id} entity={entity} px={px} selected={false} hovered={false} preview />)}
         {props.editTool !== null && editPreview.map((entity) => <SketchEntityShape key={`edit-preview-${entity.id}`} entity={entity} px={px} selected={false} hovered={false} preview />)}
+        {sketchText.ghost !== undefined && <SketchEntityShape key="text-ghost" entity={sketchText.ghost} px={px} selected={false} hovered={false} preview />}
         {showDimensions && dimensionViews.map((entry) => <DimensionMarks key={entry.id} constraintId={entry.id} entityId={entry.view.entity.id} layout={entry.layout} px={px} relaxed={entry.view.constraint.suppressed === true} selected={selectedConstraintIds.includes(entry.id)} interactive={interactive} repositionable={isRepositionable(entry.layout)} title={constraintTitles.get(entry.id) ?? "Dimension"} onPress={(event, additive) => pressDimension(entry, event, additive)} onEdit={() => openDimensionEditor(entry.view.entity, entry.view.dimension)} onSelect={() => selectConstraint(entry.id, false)} />)}
         {showDimensions && <ExtraDimensionMarks sketch={visibleSketch} px={px} selectedIds={selectedConstraintIds} offsets={dimensionDragOffset === undefined ? dimensionOffsets : { ...dimensionOffsets, [dimensionDragOffset.constraintId]: dimensionDragOffset.offsetPx }} format={(value) => formatLengthLabel(value, dimensionDisplay)} {...(interactive ? { onEdit: openExtraDimensionEditor, onSelect: selectConstraint, onLabelPress: pressExtraDimension } : {})} />}
         {pending.map((point, index) => <circle key={index} cx={point[0]} cy={-point[1]} r={4 * px} className="pending-point" />)}
@@ -2466,11 +2504,12 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
         />}
       </svg>
 
+      {sketchText.panel}
       {dimensionEdit !== undefined && <DimensionEditor
         label={editedDimension?.name === undefined ? dimensionEdit.label : `${dimensionEdit.label} \u00b7 ${editedDimension.name}`}
         insert={nameInsert}
         unitLabel={dimensionEdit.dimension === "angle" ? "°" : dimensionDisplay.unit}
-        reference={dimensionReference}
+        reference={dimensionEdit.textHeight === true ? undefined : dimensionReference}
         onReferenceChange={setDimensionReference}
         unitName={dimensionEdit.dimension === "angle" ? "degrees" : unitWord(unit)}
         text={dimensionText}
@@ -2560,6 +2599,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
         {props.tool === "polygon" && <label className="palette-number"><span>Polygon sides</span><input type="number" min={POLYGON_MIN_SIDES} max={POLYGON_MAX_SIDES} step={1} value={polygonSides} aria-label="Number of polygon sides" onChange={(event) => setPolygonSides(event.target.value)} /></label>}
         {props.tool === "polygon" && <label className="palette-number"><span>Polygon size by</span><select value={polygonMode} aria-label="How the polygon is sized" title="Inscribed: centre, then a corner. Circumscribed: centre, then the middle of a side. Edge: the two ends of one side." onChange={(event) => setPolygonMode(parsePolygonMode(event.target.value))}>{POLYGON_MODES.map((mode) => <option key={mode} value={mode}>{POLYGON_MODE_LABELS[mode]}</option>)}</select></label>}
         <SketchCurveOptionsPanel unit={unit} tool={props.tool} fields={curveFields} onChange={setCurveFields} blockNames={blockNames} selectedCount={selectedEntities.length} onSaveBlock={saveSelectionAsBlock} textEdit={textEditId === null ? undefined : { onApply: () => placeText(), onCancel: () => { setTextEditId(null); props.onMessage("Text editing cancelled."); } }} />
+        {props.tool === "select" && selectedEntity?.kind === "text" && <button className="palette-action" title="Open the Text panel for this text (or double-click it)" onClick={() => sketchText.edit(selectedEntity)}><CommandIcon name="edit" />Edit text</button>}
         {props.tool === "select" && selectedEntity !== undefined && findTextObject(props.sketch, selectedEntity.id) !== undefined && <button className="palette-action" title="Re-open this text (or double-click it)" onClick={() => startTextEdit(findTextObject(props.sketch, selectedEntity.id)!)}><CommandIcon name="edit" />Edit text</button>}
         <PaletteToggle label="Profiles" active={showProfiles} onToggle={setShowProfiles} />
         <PaletteToggle label="Dimensions" active={showDimensions} onToggle={setShowDimensions} />
@@ -3081,6 +3121,8 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     if (entity.kind === "point") return <circle className={`${cls} sketch-point`} cx={entity.point[0]} cy={-entity.point[1]} r={(hit ? 9 : 3.5) * px} />;
     if (entity.kind === "spline") return <path className={cls} d={sampleSplineToBound(entity.fitPoints).map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
     if (entity.kind === "conic") return <path className={cls} d={sampleConic(entity).points.map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
+    // The letters of a block (or bold) text are ink: the inside of a letter picks the text too. Single-line strokes are picked at the line.
+    if (entity.kind === "text") return <path className={hit && (entity.font === "block" || (entity.boldMm ?? 0) > 0) ? `${cls} sketch-text-hit` : cls} d={textPathData(entity)} />;
     return <path className={cls} d={arcPathData(entity.start, entity.mid, entity.end)} />;
   };
   if (reference) return <g data-reference-id={entity.id}>{geometry("sketch-entity reference", false)}</g>;
@@ -3096,6 +3138,7 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     {geometry("sketch-hit", true)}
     {geometry(className, false)}
     {entity.kind === "conic" && (selected || hovered) && <polyline className="conic-legs" points={`${entity.start[0]},${-entity.start[1]} ${entity.apex[0]},${-entity.apex[1]} ${entity.end[0]},${-entity.end[1]}`} />}
+    {entity.kind === "text" && (selected || hovered) && <polygon className="sketch-text-box" points={textBoxPoints(entity)} />}
     {(selected || hovered) && handles?.map((handle) => <g key={handle.id}>
       <circle className="grab-hit" cx={handle.point[0]} cy={-handle.point[1]} r={hitRadiusPx * px} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect(false); onHandlePick?.(handle); onGrab?.(event, handle.handle); }} />
       <circle
@@ -3183,6 +3226,7 @@ function entityAnchor(entity: SketchEntity): Vec2 {
   if (entity.kind === "line") return [(entity.start[0] + entity.end[0]) / 2, (entity.start[1] + entity.end[1]) / 2];
   if (entity.kind === "rectangle" || entity.kind === "circle" || entity.kind === "ellipse") return entity.center;
   if (entity.kind === "point") return entity.point;
+  if (entity.kind === "text") return entity.position;
   if (entity.kind === "spline") return entity.fitPoints[Math.floor(entity.fitPoints.length / 2)]!;
   if (entity.kind === "conic") return conicShoulderPoint(entity);
   return entity.mid;

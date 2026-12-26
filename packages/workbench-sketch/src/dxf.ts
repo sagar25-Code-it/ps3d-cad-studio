@@ -13,6 +13,7 @@ import {
 import { splineSpanHermite } from "../../workbench-core/src/spline-curvature.js";
 import { flattenSpline } from "./curve-sampling.js";
 import { conicAsRationalSpline } from "./conic-export.js";
+import { layoutText, textPolylines } from "./text-layout.js";
 
 /**
  * DXF for sketches.
@@ -130,6 +131,7 @@ function curveBounds(entity: SketchEntity): readonly Vec2[] {
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 4);
     case "conic": { const box = conicExtents(entity); return [box.min, box.max]; }
+    case "text": { const ink = layoutText(entity).extents; return ink === undefined ? [entity.position] : [ink.min, ink.max]; }
   }
 }
 
@@ -251,6 +253,16 @@ export function writeSketchDxf(sketch: WorkbenchSketch, options: DxfWriteOptions
         for (const knot of rational.knots) body.pair(40, knot);
         for (const weight of rational.weights) body.pair(41, weight);
         for (const control of rational.controls) { const p = mapPoint(control, factor); body.pair(10, p[0]); body.pair(20, p[1]); body.pair(30, 0); }
+        break;
+      }
+      case "text": {
+        // Editable text leaves as geometry: one LWPOLYLINE per letter outline (closed) or stroke (open), arcs sampled to 0.005 mm.
+        for (const line of textPolylines(entity, 0.005)) {
+          if (line.points.length < 2) continue;
+          common("LWPOLYLINE", "AcDbPolyline", entity);
+          body.intPair(90, line.points.length); body.intPair(70, line.closed ? 1 : 0);
+          for (const point of line.points) { const p = mapPoint(point, factor); body.pair(10, p[0]); body.pair(20, p[1]); }
+        }
         break;
       }
     }

@@ -30,6 +30,7 @@ export const SOLVABLE_POINT_REFS: Readonly<Record<SketchEntityKind, readonly Ske
   spline: [],
   // A conic joins at its two ends and its apex (the point where its end tangents meet).
   conic: ["start", "end", "apex"],
+  text: [],
   origin: ["self"],
   axis: []
 };

@@ -3,6 +3,7 @@ import { isDimensionConstraint, measureDimensionConstraint } from "../../workben
 import { entityExtents, entityPoints } from "./index.js";
 import { mapEntity, type SketchEditContext, type SketchEditResult } from "./edit-tools.js";
 import { arcTravel } from "./corner-tools.js";
+import { textHeightProblem } from "./text-plans.js";
 import { alignParallelDirections, constraintHolds, finishPlan, finiteVec, nameOf, pairRelation } from "./edit-relations.js";
 import { internalRelations } from "./sketch-clone.js";
 import { SYMMETRY_DETERMINED_KINDS, isSizeDimension } from "./edit-prune.js";
@@ -135,6 +136,8 @@ export function mirrorEntities(context: SketchEditContext, ids: readonly string[
   if (!virtual && axisEntity?.kind !== "line") return reject("Select the entities to mirror, then the mirror line last (or choose the X or Y axis of the sketch).");
   const sources = entitiesOf(context, ids.slice(0, -1));
   if (sources === undefined || sources.some((entity) => entity.id === axisEntity?.id)) return reject("Select the entities to mirror before the mirror line.");
+  const mirroredText = sources.find((entity) => entity.kind === "text");
+  if (mirroredText !== undefined) return reject("Text cannot be mirrored: its letters would read backwards. Select the text and use Explode to curves in the text panel first, then mirror the curves.", [mirroredText.id]);
   let reflect: (point: Vec2) => Vec2;
   let rotation: (degrees: number) => number;
   let description: string;
@@ -321,6 +324,14 @@ function scaleEntity(entity: SketchEntity, id: string, center: Vec2, sx: number,
     const minor = entity.minorRadiusMm * (odd ? sx : sy);
     return major >= minor ? { ...entity, id, center: point(entity.center), majorRadiusMm: major, minorRadiusMm: minor } : { ...entity, id, center: point(entity.center), majorRadiusMm: minor, minorRadiusMm: major, rotationDeg: wrapDegrees(entity.rotationDeg + 90) };
   }
+  if (entity.kind === "text") {
+    // A text scales through its height (and bold offset); stretching it along one axis would distort the letters.
+    if (!uniform) return "A non-uniform scale would stretch the letters of a text. Scale it uniformly, or use Explode to curves in the text panel first.";
+    const heightMm = entity.heightMm * sx;
+    const problem = textHeightProblem(heightMm);
+    if (problem !== undefined) return `This scale gives the text a height of ${Number(heightMm.toPrecision(4))} mm. ${problem}`;
+    return { ...entity, id, position: point(entity.position), heightMm, ...(entity.boldMm === undefined ? {} : { boldMm: entity.boldMm * sx }) };
+  }
   return mapEntity(entity, id, point, (degrees) => degrees);
 }
 
@@ -457,6 +468,8 @@ export function stretchEntities(context: SketchEditContext, ids: readonly string
       if (inside(entity.center)) updated.push({ ...entity, center: shift(entity.center) });
     } else if (entity.kind === "point") {
       if (inside(entity.point)) updated.push({ ...entity, point: shift(entity.point) });
+    } else if (entity.kind === "text") {
+      if (inside(entity.position)) updated.push({ ...entity, position: shift(entity.position) });
     } else if (entity.kind === "rectangle") {
       const corners = entityPoints(entity);
       const hit = corners.map(inside);

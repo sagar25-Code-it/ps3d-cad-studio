@@ -97,7 +97,7 @@ export const CURVE_TOOL_PROMPTS: Readonly<Record<CurveToolId, readonly string[]>
   "circle-tangent-2": ["near the first curve", "near the second curve (the radius is in the Sketch palette)"],
   blend: ["near the first curve end", "near the second curve end"],
   profile: ["start", "next point (click the start again to close)"],
-  text: ["where the text starts"],
+  text: ["where the text goes (its anchor)"],
   block: ["where the middle of the block goes"]
 };
 

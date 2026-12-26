@@ -1,6 +1,7 @@
 import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { buildArrangement, interiorPointOf, PROFILE_GAP_TOLERANCE_MM, type Arrangement, type ArrangementCycle, type CycleStep } from "./arrangement.js";
 import type { SketchProfile, SketchProfileBoundary, SketchProfileSegment } from "./index.js";
+import { expandTextEntities } from "./text-layout.js";
 
 /**
  * Turns the faces of the planar arrangement into selectable profiles ("regions").
@@ -250,7 +251,8 @@ export function profileGapToleranceOf(sketch: Pick<WorkbenchSketch, "snapToleran
 
 /** Curves that take part in profile detection: visible and not construction. */
 export function profileCurves(sketch: Pick<WorkbenchSketch, "entities">): readonly SketchEntity[] {
-  return sketch.entities.filter((entity) => entity.visible !== false && !entity.construction && entity.kind !== "point");
+  // Text takes part through the curves its letters are made of (see text-layout.ts), so a closed letter is a profile like any drawn loop.
+  return expandTextEntities(sketch.entities.filter((entity) => entity.visible !== false && !entity.construction && entity.kind !== "point"));
 }
 
 

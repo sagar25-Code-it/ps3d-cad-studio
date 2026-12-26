@@ -221,6 +221,8 @@ import { handControlDispatchTests } from "./hand-control-dispatch.test.js";
 import { handControlSessionTests } from "./hand-control-session.test.js";
 import { handControlTrackerTests } from "./hand-control-tracker.test.js";
 import { handControlUiTests } from "./hand-control-ui.test.js";
+import { sketchTextEntityTests } from "./sketch-text-entity.test.js";
+import { sketchTextPanelTests } from "./sketch-text-panel.test.js";
 import { sketchOffsetChainDefaultTests } from "./sketch-offset-chain-default.test.js";
 import { sketchProjectionCurrentTests } from "./sketch-projection-current.test.js";
 import { sketchDimensionPointFirstTests } from "./sketch-dimension-point-first.test.js";
@@ -516,6 +518,8 @@ const tests: readonly TestCase[] = [
   ...handControlSessionTests,
   ...handControlTrackerTests,
   ...handControlUiTests,
+  ...sketchTextEntityTests,
+  ...sketchTextPanelTests,
 ];
 let failures = 0;
 

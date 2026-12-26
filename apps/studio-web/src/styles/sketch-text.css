@@ -1,0 +1,46 @@
+/* Sketch text: the Text panel and the way a text is drawn and picked on the canvas.
+   The panel is fixed to the window (placed from the canvas rectangle, see workspaces/sketch/text-panel-placement.ts) and painted from the
+   app root, so no ancestor can clip it. z-index 50 is above the timeline strip (30) and the command panel (30) and below the docked Edit
+   panel, menus and dialogs (160 and up). Its height is bounded by the window (the inline max-height is the room above the timeline strip;
+   the rule here is the fallback) and the fields scroll inside it. Rows carry the .studio-app prefix so they are not given the toolbar's
+   fixed button sizing. Text is never under 12 px. */
+.studio-app .sketch-text-panel {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.45rem;
+  width: 19rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #aeb5bb;
+  border-radius: 8px;
+  color: #2d3338;
+  background: #fff;
+  box-shadow: 0 12px 32px #15191d55;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.studio-app .sketch-text-panel header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.studio-app .sketch-text-panel header strong { font-size: 13px; color: #252b30; }
+.studio-app .sketch-text-panel label { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); align-items: center; gap: 0.5rem; margin: 0; font-size: 12px; }
+.studio-app .sketch-text-panel label.sketch-text-wide { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+.studio-app .sketch-text-panel input,
+.studio-app .sketch-text-panel select,
+.studio-app .sketch-text-panel textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; padding: 0.2rem 0.4rem; border: 1px solid #aeb5bb; border-radius: 4px; color: #2d3338; background: #fff; font: inherit; font-size: 12px; }
+.studio-app .sketch-text-panel textarea { resize: vertical; min-height: 3.6rem; max-height: 10rem; line-height: 1.35; }
+.studio-app .sketch-text-panel button { box-sizing: border-box; width: auto; height: auto; min-width: 0; min-height: 28px; padding: 0.2rem 0.6rem; font-size: 12px; }
+.studio-app .sketch-text-panel .sketch-text-close { min-width: 28px; padding: 0 0.4rem; border: 1px solid #aeb5bb; border-radius: 4px; color: #2d3338; background: #fff; font-size: 16px; line-height: 1; }
+.studio-app .sketch-text-panel p { margin: 0; font-size: 12px; line-height: 1.4; }
+.studio-app .sketch-text-help,
+.studio-app .sketch-text-note { color: #5a6269; }
+.studio-app .sketch-text-problem { color: #9a1f1f; }
+.studio-app .sketch-text-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+/* On the canvas: a text is one object. Its hit area is the ink of the letters (their inside) and not only their outline, and a hovered or
+   selected text shows its box. */
+.sketch-hit.sketch-text-hit { fill: transparent; fill-rule: evenodd; pointer-events: all; }
+.sketch-text-box { fill: none; stroke: #7aa7c7; stroke-width: 1px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }

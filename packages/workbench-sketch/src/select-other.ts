@@ -1,6 +1,7 @@
 import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { entityPoints, sampleArc, sampleSpline } from "./index.js";
 import { sampleConic } from "../../workbench-core/src/conic-curve.js";
+import { distanceToText } from "./text-hit.js";
 
 /**
  * Select Other: when several curves lie under the pointer (two coincident lines, a line along the edge of a rectangle, a
@@ -53,11 +54,12 @@ export function distanceToEntity(entity: SketchEntity, point: Vec2): number {
       return distanceToPolyline(point, samples, true);
     }
     case "point": return Math.hypot(point[0] - entity.point[0], point[1] - entity.point[1]);
+    case "text": return distanceToText(entity, point);
   }
 }
 
 const KIND_NAMES: Readonly<Record<SketchEntity["kind"], string>> = {
-  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", spline: "Spline", ellipse: "Ellipse", point: "Point", conic: "Conic"
+  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", spline: "Spline", ellipse: "Ellipse", point: "Point", conic: "Conic", text: "Text"
 };
 
 function describe(entity: SketchEntity): string {
@@ -68,6 +70,7 @@ function describe(entity: SketchEntity): string {
     case "circle": return `${name} R${fix(entity.radiusMm)}${entity.construction ? " (construction)" : ""}`;
     case "rectangle": return `${name} ${fix(entity.widthMm)} × ${fix(entity.heightMm)}${entity.construction ? " (construction)" : ""}`;
     case "ellipse": return `${name} ${fix(entity.majorRadiusMm)} × ${fix(entity.minorRadiusMm)}${entity.construction ? " (construction)" : ""}`;
+    case "text": return `${name} "${entity.text.length > 16 ? `${entity.text.slice(0, 15)}...` : entity.text}"${entity.construction ? " (construction)" : ""}`;
     default: return `${name}${entity.construction ? " (construction)" : ""}`;
   }
 }

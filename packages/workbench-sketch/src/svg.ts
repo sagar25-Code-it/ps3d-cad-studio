@@ -1,6 +1,7 @@
 import { conicExtents, failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { splineAsBezierChain } from "./dxf.js";
 import { conicAsQuadraticChain } from "./conic-export.js";
+import { layoutText, textPolylines } from "./text-layout.js";
 import { arcExtremePoints, arcGeometry, catmullRomSamples, curvesFromDensePolyline, type DetectedUnits, type ParseResult, type ParsedDrawing, type RawCurve } from "./sketch-exchange.js";
 
 /**
@@ -52,6 +53,7 @@ function extentOf(entity: SketchEntity): readonly Vec2[] {
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 8);
     case "conic": { const box = conicExtents(entity); return [box.min, box.max]; }
+    case "text": { const ink = layoutText(entity).extents; return ink === undefined ? [entity.position] : [ink.min, ink.max]; }
   }
 }
 
@@ -110,6 +112,13 @@ export function writeSketchSvg(sketch: WorkbenchSketch, options: SvgWriteOptions
         let d = `M${x(entity.start[0])} ${y(entity.start[1])}`;
         for (const piece of chain.pieces) d += `Q${x(piece.control[0])} ${y(piece.control[1])} ${x(piece.end[0])} ${y(piece.end[1])}`;
         return `<path d="${d}"/>`;
+      }
+      case "text": {
+        // Editable text leaves as geometry: a polygon per closed letter outline, a polyline per open stroke (arcs sampled to 0.005 mm).
+        return textPolylines(entity, 0.005).filter((line) => line.points.length >= 2).map((line) => {
+          const list = line.points.map((point) => `${x(point[0])},${y(point[1])}`).join(" ");
+          return line.closed ? `<polygon points="${list}"/>` : `<polyline points="${list}"/>`;
+        }).join("");
       }
     }
   };

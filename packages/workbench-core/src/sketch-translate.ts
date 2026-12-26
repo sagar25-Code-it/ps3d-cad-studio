@@ -120,6 +120,7 @@ function toSolverGeometry(entity: SketchEntity, arcFrames: Map<string, ArcFrame>
     }
     case "conic": return { ...base, kind: "conic", start: entity.start, end: entity.end, apex: entity.apex, rho: entity.rho };
     case "spline":
+    case "text":
       return undefined;
   }
 }
@@ -183,7 +184,7 @@ function rebuildArc(entity: Extract<SketchEntity, { kind: "arc" }>, solved: ArcG
 // ---------------------------------------------------------------------------------------------------------------------
 
 const KIND_NAMES: Readonly<Record<SketchEntity["kind"], string>> = {
-  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline", conic: "Conic"
+  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline", conic: "Conic", text: "Text"
 };
 
 /** "Line 2", "Circle 1": the position among entities of the same kind in the sketch's own order. The origin and axes get their plain names. */

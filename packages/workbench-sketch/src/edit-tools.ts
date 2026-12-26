@@ -208,6 +208,7 @@ function mapEntity(entity: SketchEntity, id: string, point: (value: Vec2) => Vec
   if (entity.kind === "ellipse") return { ...entity, id, center: point(entity.center), rotationDeg: wrapDegrees(rotation(entity.rotationDeg)) };
   // A conic keeps its shape under any affine map of its two ends and its apex: rho does not change.
   if (entity.kind === "conic") return { ...entity, id, start: point(entity.start), end: point(entity.end), apex: point(entity.apex) };
+  if (entity.kind === "text") return { ...entity, id, position: point(entity.position), rotationDeg: wrapDegrees(rotation(entity.rotationDeg)) };
   return { ...entity, id, fitPoints: entity.fitPoints.map(point) };
 }
 

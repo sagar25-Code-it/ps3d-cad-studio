@@ -57,12 +57,12 @@ export const sketchExchangeUiTests: readonly TestCase[] = [
     }
   },
   {
-    name: "sketch Text palette: width, spacing, alignment and the editing buttons are there, and the text layout reaches the builder",
+    name: "sketch Text palette: placing points to the Text panel (the settings live there now), an older text record still edits with width, spacing, alignment and the editing buttons, and the text layout reaches the builder",
     run: () => {
       const plain = renderToStaticMarkup(createElement(SketchCurveOptionsPanel, { tool: "text", fields: DEFAULT_CURVE_OPTION_FIELDS, onChange: noop, blockNames: [], selectedCount: 0, onSaveBlock: noop }));
-      assert(plain.includes("Text width") && plain.includes("Letter spacing") && plain.includes("Align on the click") && !plain.includes("Apply to the text"), "layout fields and no editing buttons while placing");
+      assert(plain.includes("Text panel") && !plain.includes("Apply to the text"), "while placing, the palette points to the Text panel and has no editing buttons (a placed text is edited as text in that panel)");
       const editing = renderToStaticMarkup(createElement(SketchCurveOptionsPanel, { tool: "text", fields: DEFAULT_CURVE_OPTION_FIELDS, onChange: noop, blockNames: [], selectedCount: 0, onSaveBlock: noop, textEdit: { onApply: noop, onCancel: noop } }));
-      assert(editing.includes("Apply to the text") && editing.includes("Cancel editing"), "while editing: apply and cancel");
+      assert(editing.includes("Apply to the text") && editing.includes("Cancel editing") && editing.includes("Text width") && editing.includes("Letter spacing") && editing.includes("Align on the click"), "while editing an older text record: its layout fields, apply and cancel");
       const options = curveOptionsFromFields({ ...DEFAULT_CURVE_OPTION_FIELDS, text: "Ab", textWidth: "2", textSpacing: "3", textAlign: "right" }, { entities: [], centerlineReachMm: 1000, pickReachMm: 3, block: undefined });
       const built = buildCurveTool("text", [[0, 0]], options, { entity: () => `entity:ui-${Math.random().toString(36).slice(2)}`, constraint: () => "constraint:ui" });
       assert(built.ok, "the text builds with the palette layout");

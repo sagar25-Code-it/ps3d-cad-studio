@@ -285,6 +285,7 @@ export function entityDefiningPoints(entity: SketchEntity): readonly Vec2[] {
     case "point": return [entity.point];
     case "spline": return entity.fitPoints;
     case "conic": return [entity.start, entity.apex, entity.end];
+    case "text": return [entity.position];
   }
 }
 
@@ -305,6 +306,7 @@ export function transformSketchEntity(entity: SketchEntity, id: string, point: (
     case "spline": return { ...entity, id, fitPoints: entity.fitPoints.map(point) };
     // A conic's shape is fixed by its two ends, its apex and rho, and rho is unchanged by any move, turn, mirror or scale.
     case "conic": return { ...entity, id, start: point(entity.start), end: point(entity.end), apex: point(entity.apex) };
+    case "text": return { ...entity, id, position: point(entity.position), rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
   }
 }
 

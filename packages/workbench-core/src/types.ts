@@ -170,7 +170,36 @@ export type SketchEntity =
       readonly rho: number;
       readonly construction: boolean;
       readonly visible?: boolean;
-    };
+    }
+  | SketchTextEntity;
+
+/**
+ * Editable sketch text: the string and its settings are stored, the letterforms are laid out from the built-in fonts when
+ * needed (profiles, drawing, export), so the text stays editable. See `packages/workbench-sketch/src/text-layout.ts`.
+ */
+export interface SketchTextEntity {
+  readonly id: string;
+  readonly kind: "text";
+  /** The string, 1 to 200 characters; a newline starts a new line. */
+  readonly text: string;
+  /** Where the text is anchored: the left end, middle or right end (see `align`) of the first line's baseline. */
+  readonly position: Vec2;
+  /** Height of a capital letter in millimetres. */
+  readonly heightMm: number;
+  /** Counter-clockwise rotation about `position` in degrees. */
+  readonly rotationDeg: number;
+  /** `stroke`: single-line letterforms (open paths); `block`: closed outline letterforms that make profiles. */
+  readonly font: "stroke" | "block";
+  readonly align: "left" | "center" | "right";
+  /** Extra space between letters as a fraction of the text height; absent means 0. */
+  readonly letterSpacing?: number;
+  /** Distance between baselines as a multiple of the text height; absent means 1.5. */
+  readonly lineHeight?: number;
+  /** Stroke font only: half the stroke width in millimetres. When above 0 each stroke becomes a closed outline of that thickness. */
+  readonly boldMm?: number;
+  readonly construction: boolean;
+  readonly visible?: boolean;
+}
 
 export type SketchConstraintKind =
   | "horizontal"

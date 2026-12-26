@@ -408,6 +408,8 @@ function pointsOfInterest(entity: SketchEntity): readonly PointOfInterest[] {
     add("quadrant", axisEnd(-entity.majorRadiusMm, 0), "point");
     add("quadrant", axisEnd(0, entity.minorRadiusMm), "point");
     add("quadrant", axisEnd(0, -entity.minorRadiusMm), "point");
+  } else if (entity.kind === "text") {
+    add("endpoint", entity.position, "point");
   } else if (entity.kind === "point") {
     add("endpoint", entity.point, "point");
   }

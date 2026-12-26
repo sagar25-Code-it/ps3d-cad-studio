@@ -49,6 +49,7 @@ export function sketchEntityLimitProblem(entity: SketchEntity): string | undefin
       const reason = conicProblem(entity, MODEL_ENVELOPE.minGeometryMm);
       return reason === undefined ? undefined : `A conic ${reason}`;
     }
+    case "text": return sketchPointProblem(entity.position);
     case "circle": {
       const problem = sketchPointProblem(entity.center);
       if (problem !== undefined) return problem;

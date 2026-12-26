@@ -69,7 +69,7 @@ export function glyphLabel(kind: SketchConstraintKind): string {
 // Names a person can read
 // ---------------------------------------------------------------------------------------------
 
-const KIND_NAME: Readonly<Record<SketchEntity["kind"], string>> = { line: "Line", rectangle: "Rectangle", circle: "Circle", ellipse: "Ellipse", arc: "Arc", point: "Point", spline: "Spline", conic: "Conic" };
+const KIND_NAME: Readonly<Record<SketchEntity["kind"], string>> = { line: "Line", rectangle: "Rectangle", circle: "Circle", ellipse: "Ellipse", arc: "Arc", point: "Point", spline: "Spline", conic: "Conic", text: "Text" };
 
 /** "Line 3", "Circle 1": the ordinal counts curves of the same kind in sketch order, so no stable ID ever reaches the screen. */
 export function entityOrdinalLabels(entities: readonly SketchEntity[]): ReadonlyMap<string, string> {
@@ -220,6 +220,7 @@ export function glyphAnchor(constraint: WorkbenchSketchConstraint, entity: Sketc
   if (entity.kind === "point") return { point: entity.point, away: [DIAGONAL, -DIAGONAL] };
   if (entity.kind === "spline") return { point: entity.fitPoints[Math.floor(entity.fitPoints.length / 2)]!, away: [DIAGONAL, -DIAGONAL] };
   if (entity.kind === "conic") return { point: conicShoulderPoint(entity), away: [DIAGONAL, -DIAGONAL] };
+  if (entity.kind === "text") return { point: entity.position, away: [DIAGONAL, -DIAGONAL] };
   return { point: entity.mid, away: [DIAGONAL, -DIAGONAL] };
 }
 

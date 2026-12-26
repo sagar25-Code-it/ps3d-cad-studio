@@ -19,6 +19,7 @@ function make(kind: Kind, index: number): SketchEntity {
     case "spline": return { id, kind, fitPoints: [[100, dy], [105, dy + 4], [110, dy]], construction: false };
     case "ellipse": return { id, kind, center: [120, dy], majorRadiusMm: 8 + index, minorRadiusMm: 4 + index, rotationDeg: 0, construction: false };
     case "conic": return { id, kind, start: [140, dy], end: [160, dy], apex: [150, dy + 10], rho: 0.5, construction: false };
+    case "text": return { id, kind, text: "T", position: [140, dy], heightMm: 5, rotationDeg: 0, font: "stroke", align: "left", construction: false };
   }
 }
 
