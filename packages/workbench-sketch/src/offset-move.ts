@@ -1,4 +1,4 @@
-import { failure, type SketchEntity, type Vec2, type WorkbenchSketch } from "../../workbench-core/src/index.js";
+import { conicProblem, failure, type SketchEntity, type Vec2, type WorkbenchSketch } from "../../workbench-core/src/index.js";
 import {
   arcFrame,
   buildLineChains,
@@ -41,7 +41,7 @@ function fmt(value: number): string {
 
 /** The free ends of a curve, in `[start, end]` order. */
 function endsOf(entity: SketchEntity): readonly Vec2[] {
-  if (entity.kind === "line" || entity.kind === "arc") return [entity.start, entity.end];
+  if (entity.kind === "line" || entity.kind === "arc" || entity.kind === "conic") return [entity.start, entity.end];
   if (entity.kind === "spline") return [entity.fitPoints[0]!, entity.fitPoints[entity.fitPoints.length - 1]!];
   return [];
 }
@@ -82,6 +82,16 @@ function vectorMove(context: SketchEditContext, selected: readonly SketchEntity[
       if (start || end) {
         const next = { ...entity, ...(start ? { start: shift(entity.start) } : { end: shift(entity.end) }) };
         if (arcFrame(next) === undefined) return reject("Moving the region would flatten an attached arc.", [entity.id], "Include the arc in the selection or move by a smaller distance.");
+        updates.set(entity.id, next);
+        followed.push(entity.id);
+      }
+    } else if (entity.kind === "conic") {
+      const start = touching(entity.start);
+      const end = touching(entity.end);
+      if (start && end) return reject("A curve outside the selection is attached to the selection at both ends, so it cannot follow without being squashed.", [entity.id], "Include it in the selection.");
+      if (start || end) {
+        const next = { ...entity, ...(start ? { start: shift(entity.start) } : { end: shift(entity.end) }) };
+        if (conicProblem(next, 1e-6) !== undefined) return reject("Moving the region would flatten an attached conic.", [entity.id], "Include the conic in the selection or move by a smaller distance.");
         updates.set(entity.id, next);
         followed.push(entity.id);
       }

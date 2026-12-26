@@ -1,4 +1,4 @@
-import { SKETCH_AXIS_X_ID, SKETCH_AXIS_Y_ID, SKETCH_ORIGIN_ID, type SketchConstraintKind, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicShoulderPoint, SKETCH_AXIS_X_ID, SKETCH_AXIS_Y_ID, SKETCH_ORIGIN_ID, type SketchConstraintKind, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { arcShape } from "../../workbench-core/src/sketch-measure.js";
 import { describeLength } from "./sketch-units.js";
 
@@ -69,7 +69,7 @@ export function glyphLabel(kind: SketchConstraintKind): string {
 // Names a person can read
 // ---------------------------------------------------------------------------------------------
 
-const KIND_NAME: Readonly<Record<SketchEntity["kind"], string>> = { line: "Line", rectangle: "Rectangle", circle: "Circle", ellipse: "Ellipse", arc: "Arc", point: "Point", spline: "Spline" };
+const KIND_NAME: Readonly<Record<SketchEntity["kind"], string>> = { line: "Line", rectangle: "Rectangle", circle: "Circle", ellipse: "Ellipse", arc: "Arc", point: "Point", spline: "Spline", conic: "Conic" };
 
 /** "Line 3", "Circle 1": the ordinal counts curves of the same kind in sketch order, so no stable ID ever reaches the screen. */
 export function entityOrdinalLabels(entities: readonly SketchEntity[]): ReadonlyMap<string, string> {
@@ -173,6 +173,7 @@ function pointOf(entity: SketchEntity, ref: SketchPointRef | undefined): Vec2 | 
   if (entity.kind === "circle" || entity.kind === "ellipse") return ref === "center" ? entity.center : undefined;
   if (entity.kind === "arc") return ref === "center" ? arcShape(entity.start, entity.mid, entity.end)?.center : undefined;
   if (entity.kind === "point") return ref === "self" ? entity.point : undefined;
+  if (entity.kind === "conic") return ref === "start" ? entity.start : ref === "end" ? entity.end : ref === "apex" ? entity.apex : undefined;
   return undefined;
 }
 
@@ -218,6 +219,7 @@ export function glyphAnchor(constraint: WorkbenchSketchConstraint, entity: Sketc
   if (entity.kind === "rectangle") return { point: [entity.center[0] + entity.widthMm / 2, entity.center[1] + entity.heightMm / 2], away: [DIAGONAL, -DIAGONAL] };
   if (entity.kind === "point") return { point: entity.point, away: [DIAGONAL, -DIAGONAL] };
   if (entity.kind === "spline") return { point: entity.fitPoints[Math.floor(entity.fitPoints.length / 2)]!, away: [DIAGONAL, -DIAGONAL] };
+  if (entity.kind === "conic") return { point: conicShoulderPoint(entity), away: [DIAGONAL, -DIAGONAL] };
   return { point: entity.mid, away: [DIAGONAL, -DIAGONAL] };
 }
 

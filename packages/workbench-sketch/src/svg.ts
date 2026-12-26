@@ -1,5 +1,6 @@
-import { failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
+import { conicExtents, failure, type SketchEntity, type Vec2, type WorkbenchResult, type WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { splineAsBezierChain } from "./dxf.js";
+import { conicAsQuadraticChain } from "./conic-export.js";
 import { arcExtremePoints, arcGeometry, catmullRomSamples, curvesFromDensePolyline, type DetectedUnits, type ParseResult, type ParsedDrawing, type RawCurve } from "./sketch-exchange.js";
 
 /**
@@ -50,6 +51,7 @@ function extentOf(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": { const half = Math.hypot(entity.widthMm, entity.heightMm) / 2; return [[entity.center[0] - half, entity.center[1] - half], [entity.center[0] + half, entity.center[1] + half]]; }
     case "point": return [entity.point];
     case "spline": return catmullRomSamples(entity.fitPoints, 8);
+    case "conic": { const box = conicExtents(entity); return [box.min, box.max]; }
   }
 }
 
@@ -101,6 +103,13 @@ export function writeSketchSvg(sketch: WorkbenchSketch, options: SvgWriteOptions
         // The fit points ride along (in the same coordinates as the path) so PS3D reads the same spline back, not a refit of the curve.
         const fit = entity.fitPoints.map((point) => `${x(point[0])} ${y(point[1])}`).join(" ");
         return `<path d="${d}" data-ps3d-fit="${fit}"/>`;
+      }
+      case "conic": {
+        // SVG has no rational curve: a chain of quadratic Beziers within SVG_CONIC_TOLERANCE_MM of the conic (one segment, exact, for a parabola).
+        const chain = conicAsQuadraticChain(entity);
+        let d = `M${x(entity.start[0])} ${y(entity.start[1])}`;
+        for (const piece of chain.pieces) d += `Q${x(piece.control[0])} ${y(piece.control[1])} ${x(piece.end[0])} ${y(piece.end[1])}`;
+        return `<path d="${d}"/>`;
       }
     }
   };

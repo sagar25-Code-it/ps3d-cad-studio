@@ -1,4 +1,4 @@
-import type { Vec2 } from "../../workbench-core/src/index.js";
+import { CONIC_RHO_MAX, CONIC_RHO_MIN, conicRhoFromPoint, conicShoulderPoint, type Vec2 } from "../../workbench-core/src/index.js";
 import type { ArcSweepTrack } from "./arc-sweep.js";
 import type { InferenceGuide } from "./inference.js";
 import type { SketchTool } from "./index.js";
@@ -12,19 +12,19 @@ import type { SketchTool } from "./index.js";
  * The maths lives here, free of any UI, so it can be tested. Parsing what was typed (units, expressions, @ and # prefixes)
  * is in dynamic-entry.ts.
  */
-export type DynamicFieldId = "x" | "y" | "length" | "angle" | "width" | "height" | "radius" | "diameter" | "major" | "minor" | "sweep";
+export type DynamicFieldId = "x" | "y" | "length" | "angle" | "width" | "height" | "radius" | "diameter" | "major" | "minor" | "sweep" | "rho";
 
 export interface DynamicField {
   readonly id: DynamicFieldId;
   readonly label: string;
-  readonly unit: "mm" | "°";
-  /** What the number means: a size or distance, an angle in degrees, or a coordinate (which may be negative). */
-  readonly kind: "length" | "angle" | "coordinate";
+  readonly unit: "mm" | "°" | "";
+  /** What the number means: a size or distance, an angle in degrees, a coordinate (which may be negative), or a plain ratio with no unit (a conic's rho). */
+  readonly kind: "length" | "angle" | "coordinate" | "ratio";
 }
 
 export type DynamicValues = Partial<Record<DynamicFieldId, number>>;
 
-const field = (id: DynamicFieldId, label: string, kind: DynamicField["kind"]): DynamicField => ({ id, label, unit: kind === "angle" ? "°" : "mm", kind });
+const field = (id: DynamicFieldId, label: string, kind: DynamicField["kind"]): DynamicField => ({ id, label, unit: kind === "angle" ? "°" : kind === "ratio" ? "" : "mm", kind });
 
 const FIELD = {
   x: field("x", "X", "coordinate"),
@@ -38,6 +38,7 @@ const FIELD = {
   major: field("major", "Major radius", "length"),
   minor: field("minor", "Minor radius", "length"),
   sweep: field("sweep", "Sweep", "angle"),
+  rho: field("rho", "Rho", "ratio"),
   circumradius: field("radius", "Circumradius", "length"),
   apothem: field("radius", "Apothem", "length"),
   sideLength: field("radius", "Side length", "length"),
@@ -59,7 +60,9 @@ type Mode =
   /** The third point of a circle or arc through the first two, found from a radius. */
   | { readonly kind: "circumradius" }
   /** A point off the axis placed[0]-placed[1], out of placed[1], at `factor` times the typed distance. */
-  | { readonly kind: "offset"; readonly field: DynamicField; readonly factor: number };
+  | { readonly kind: "offset"; readonly field: DynamicField; readonly factor: number }
+  /** The fourth point of a conic: its shoulder, found from a typed rho along the line from the middle of the chord (placed[0], placed[1]) to the apex (placed[2]). */
+  | { readonly kind: "rho" };
 
 /** `length` of null means "no length field" (a direction only); the default is the plain Length field. */
 const polar = (baseIndex: number, length: DynamicField | null = FIELD.length, angle = true, factor = 1): Mode => ({ kind: "polar", baseIndex, length: length ?? undefined, angle, factor });
@@ -82,11 +85,11 @@ function modeFor(tool: SketchTool, placedPoints: number, polygonMode: PolygonFie
     case "profile":
     case "parabola":
     case "hyperbola":
-    case "conic":
     case "conic-five":
     case "slot-arc-three-point":
     case "slot-arc-center":
     case "parallelogram": return placedPoints <= 24 ? polar(last) : undefined;
+    case "conic": return placedPoints === 3 ? { kind: "rho" } : polar(last);
     case "line-midpoint": return placedPoints === 1 ? polar(0, FIELD.halfLength) : undefined;
     case "rectangle":
     case "rectangle-rounded": return placedPoints === 1 ? { kind: "box", centred: false } : undefined;
@@ -117,6 +120,7 @@ function fieldsOfMode(mode: Mode | undefined): readonly DynamicField[] {
     case "sweep": return [FIELD.sweep];
     case "circumradius": return [FIELD.circumradius];
     case "offset": return [mode.field];
+    case "rho": return [FIELD.rho];
   }
 }
 
@@ -223,6 +227,10 @@ export function measureFromCursor(tool: SketchTool, placed: readonly Vec2[], cur
       const second = placed[1]!;
       const normal: Vec2 = [-edge[1], edge[0]];
       return { [mode.field.id]: Math.abs((cursor[0] - second[0]) * normal[0] + (cursor[1] - second[1]) * normal[1]) / mode.factor };
+    }
+    case "rho": {
+      const rho = conicRhoFromPoint(placed[0]!, placed[1]!, placed[2]!, cursor);
+      return rho === undefined ? {} : { rho: Math.round(rho * 10000) / 10000 };
     }
   }
 }
@@ -343,6 +351,13 @@ export function solveDynamicInput(tool: SketchTool, placed: readonly Vec2[], cur
       const third: Vec2 = [cleanNumber(center[0] + direction[0] * radius), cleanNumber(center[1] + direction[1] * radius)];
       if (Math.hypot(third[0] - a[0], third[1] - a[1]) < MIN_SIZE_MM || Math.hypot(third[0] - b[0], third[1] - b[1]) < MIN_SIZE_MM) return fail("The third point would land on one of the first two: move the cursor to another side first.", ["radius"]);
       return done(third);
+    }
+    case "rho": {
+      const rho = typed.rho ?? live.rho;
+      if (rho === undefined) return fail("The apex is on the middle of the chord, so rho has no direction to be measured along. Move the apex first.", ["rho"]);
+      if (!(rho >= CONIC_RHO_MIN - 1e-12 && rho <= CONIC_RHO_MAX + 1e-12)) return fail(`Rho must be between ${CONIC_RHO_MIN} and ${CONIC_RHO_MAX} (below 0.5 an ellipse arc, 0.5 a parabola, above 0.5 a hyperbola arc).`, ["rho"]);
+      const shoulder = conicShoulderPoint({ start: placed[0]!, end: placed[1]!, apex: placed[2]!, rho });
+      return done([cleanNumber(shoulder[0]), cleanNumber(shoulder[1])]);
     }
     case "offset": {
       const second = placed[1]!;

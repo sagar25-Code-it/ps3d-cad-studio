@@ -28,12 +28,14 @@ export const SOLVABLE_POINT_REFS: Readonly<Record<SketchEntityKind, readonly Ske
   point: ["self"],
   rectangle: ["center", "corner-0", "corner-1", "corner-2", "corner-3"],
   spline: [],
+  // A conic joins at its two ends and its apex (the point where its end tangents meet).
+  conic: ["start", "end", "apex"],
   origin: ["self"],
   axis: []
 };
 
 /** The curves a point can be put on (the `curve` point reference). */
-const CURVE_KINDS: readonly SketchEntityKind[] = ["line", "circle", "arc", "ellipse", "axis"];
+const CURVE_KINDS: readonly SketchEntityKind[] = ["line", "circle", "arc", "ellipse", "conic", "axis"];
 
 function whyNotPoint(kind: SketchEntityKind, ref: SketchPointRef): string {
   if (kind === "spline") return "Splines cannot be joined at a point yet.";
@@ -61,7 +63,7 @@ function pointFit(kind: "coincident" | "midpoint", kinds: readonly (SketchEntity
       const curveKind = firstRef === "curve" ? firstKind : secondKind;
       const pointKind = firstRef === "curve" ? secondKind : firstKind;
       const pointRef = firstRef === "curve" ? secondRef : firstRef;
-      if (!CURVE_KINDS.includes(curveKind)) return no(`A point cannot be put on a ${curveKind} yet; choose a line, circle, arc, ellipse or an axis.`);
+      if (!CURVE_KINDS.includes(curveKind)) return no(`A point cannot be put on a ${curveKind} yet; choose a line, circle, arc, ellipse, conic or an axis.`);
       return pointOk(pointKind, pointRef);
     }
     for (let index = 0; index < 2; index += 1) {
@@ -123,7 +125,7 @@ export function constraintFit(kind: SketchConstraintKind, kinds: readonly (Sketc
       return no("An angle dimension applies to two lines, or to one ellipse (the turn of its major axis).");
     case "arc-length":
       if (kinds.length !== 1) return no("An arc length dimension applies to one curve.");
-      if (options.driven === true) return first === "arc" || first === "line" || first === "spline" ? FITS : no("A reference arc length measures an arc, a line or a spline.");
+      if (options.driven === true) return first === "arc" || first === "line" || first === "spline" || first === "conic" ? FITS : no("A reference arc length measures an arc, a line, a spline or a conic.");
       return first === "arc" ? FITS : no("A driving arc length applies to an arc; a line takes a length dimension.");
     case "perimeter":
       if (options.driven === true) return kinds.length >= 1 && kinds.every((entry) => entry !== "point" && entry !== "origin" && entry !== "axis") ? FITS : no("A reference perimeter measures curves, not points.");
@@ -168,15 +170,17 @@ export function constraintFit(kind: SketchConstraintKind, kinds: readonly (Sketc
         ? FITS
         : no("Equal needs two lines, two circles or arcs, two ellipses or two rectangles.");
     case "tangent":
+      // A conic is tangent to a line, circle or arc where it is joined to it at one of its ends (see the solver's conic tangent).
+      if (kinds.length === 2 && ((first === "conic" && (second === "line" || radial(second))) || (second === "conic" && (first === "line" || radial(first))))) return FITS;
       return kinds.length === 2 && ((lineLike(first) && radial(second)) || (lineLike(second) && radial(first)) || (radial(first) && radial(second)))
         ? FITS
-        : no("Tangent solves a line against a circle or arc, or two circles or arcs.");
+        : no("Tangent solves a line against a circle or arc, two circles or arcs, or a line, circle or arc against the end of a conic.");
     case "symmetry":
       if (kinds.length < 3) return no("Symmetric needs two entities and an axis line (select the axis last).");
       if (kinds.length > 3 || !lineLike(third)) return no("Symmetric needs an axis line as the last selection.");
-      return first === second && (first === "line" || first === "circle" || first === "point" || first === "arc" || first === "rectangle" || first === "ellipse" || first === "spline")
+      return first === second && (first === "line" || first === "circle" || first === "point" || first === "arc" || first === "rectangle" || first === "ellipse" || first === "spline" || first === "conic")
         ? FITS
-        : no("Symmetric solves two curves of the same kind (lines, circles, arcs, rectangles, ellipses, splines or points) about a line axis; mixed pairs are not supported.");
+        : no("Symmetric solves two curves of the same kind (lines, circles, arcs, rectangles, ellipses, splines, conics or points) about a line axis; mixed pairs are not supported.");
     default:
       return no("This relation is not supported.");
   }

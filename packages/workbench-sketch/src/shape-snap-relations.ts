@@ -13,7 +13,7 @@ import type { SketchShape } from "./shapes.js";
 
 /** Tools whose clicks are points of the shape they build (the others pick curves, or are control points of a spline, and earn nothing). */
 const SNAPPING_SHAPE_TOOLS: ReadonlySet<SketchTool> = new Set<SketchTool>([
-  "polygon", "slot", "slot-straight", "line-midpoint", "centerline", "parallelogram", "rectangle-rounded", "slot-arc-three-point", "slot-arc-center", "ellipse-arc",
+  "polygon", "slot", "slot-straight", "line-midpoint", "centerline", "parallelogram", "rectangle-rounded", "slot-arc-three-point", "slot-arc-center", "ellipse-arc", "conic",
   "rectangle", "rectangle-center", "rectangle-three-point"
 ]);
 

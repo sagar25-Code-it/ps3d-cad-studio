@@ -1,4 +1,5 @@
 import { ENVELOPE_LIMITS } from "./envelope-limits.js";
+import { sampleConic } from "./conic-curve.js";
 import type { SketchEntity, Vec2, WorkbenchSketch, WorkbenchSketchConstraint } from "./types.js";
 
 /**
@@ -283,6 +284,7 @@ export function entityDefiningPoints(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": return [entity.center];
     case "point": return [entity.point];
     case "spline": return entity.fitPoints;
+    case "conic": return [entity.start, entity.apex, entity.end];
   }
 }
 
@@ -301,6 +303,8 @@ export function transformSketchEntity(entity: SketchEntity, id: string, point: (
     case "rectangle": return { ...entity, id, center: point(entity.center), rotationDeg: wrapDegrees(entity.rotationDeg + turnDeg) };
     case "point": return { ...entity, id, point: point(entity.point) };
     case "spline": return { ...entity, id, fitPoints: entity.fitPoints.map(point) };
+    // A conic's shape is fixed by its two ends, its apex and rho, and rho is unchanged by any move, turn, mirror or scale.
+    case "conic": return { ...entity, id, start: point(entity.start), end: point(entity.end), apex: point(entity.apex) };
   }
 }
 
@@ -371,6 +375,7 @@ export function sketchPathPolyline(entity: SketchEntity): SketchPathPolyline | u
   let vertexAngles: number[] | undefined;
   if (entity.kind === "line") points = [entity.start, entity.end];
   else if (entity.kind === "spline") points = [...catmullRom(entity.fitPoints, 32)];
+  else if (entity.kind === "conic") points = [...sampleConic(entity).points];
   else if (entity.kind === "circle") {
     points = [];
     vertexAngles = [];
@@ -419,7 +424,7 @@ export function sketchPathPolyline(entity: SketchEntity): SketchPathPolyline | u
       vertexAngles = points.map((_, step) => a0 + (sweep * step) / steps + (counterClockwise ? Math.PI / 2 : -Math.PI / 2));
     }
   } else return undefined;
-  if (vertexAngles === undefined && (entity.kind === "spline" || entity.kind === "ellipse")) {
+  if (vertexAngles === undefined && (entity.kind === "spline" || entity.kind === "ellipse" || entity.kind === "conic")) {
     vertexAngles = points.map((point, index) => {
       const before = closed ? points[(index + points.length - 1) % points.length]! : points[Math.max(0, index - 1)]!;
       const after = closed ? points[(index + 1) % points.length]! : points[Math.min(points.length - 1, index + 1)]!;

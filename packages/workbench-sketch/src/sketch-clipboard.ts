@@ -1,4 +1,5 @@
 import {
+  isValidConicRho,
   SPLINE_MAX_FIT_POINTS,
   SPLINE_MIN_FIT_POINTS,
   failure,
@@ -135,6 +136,8 @@ function cleanEntity(value: unknown): SketchEntity | undefined {
     case "ellipse":
       return known(["center", "majorRadiusMm", "minorRadiusMm", "rotationDeg"]) && isPoint(value.center) && finite(value.majorRadiusMm, MODEL_ENVELOPE.maxSketchRadiusMm) && finite(value.minorRadiusMm, MODEL_ENVELOPE.maxSketchRadiusMm) && value.majorRadiusMm > 0 && value.minorRadiusMm > 0 && finite(value.rotationDeg, 360)
         ? { ...base, kind: "ellipse", center: value.center, majorRadiusMm: value.majorRadiusMm, minorRadiusMm: value.minorRadiusMm, rotationDeg: value.rotationDeg } : undefined;
+    case "conic":
+      return known(["start", "end", "apex", "rho"]) && isPoint(value.start) && isPoint(value.end) && isPoint(value.apex) && isValidConicRho(value.rho as number) ? { ...base, kind: "conic", start: value.start, end: value.end, apex: value.apex, rho: value.rho as number } : undefined;
     case "spline":
       return known(["fitPoints"]) && Array.isArray(value.fitPoints) && value.fitPoints.length >= SPLINE_MIN_FIT_POINTS && value.fitPoints.length <= SPLINE_MAX_FIT_POINTS && value.fitPoints.every(isPoint) ? { ...base, kind: "spline", fitPoints: value.fitPoints as Vec2[] } : undefined;
     default: return undefined;

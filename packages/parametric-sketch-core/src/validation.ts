@@ -119,6 +119,7 @@ export function supportsPointSelector(geometry: SketchGeometry, selector: Geomet
   if (geometry.kind === "rectangle") return selector === "center" || selector === "corner-0" || selector === "corner-1" || selector === "corner-2" || selector === "corner-3";
   if (geometry.kind === "circle" || geometry.kind === "ellipse" || geometry.kind === "polygon") return selector === "center";
   if (geometry.kind === "slot") return selector === "start" || selector === "end" || selector === "midpoint";
+  if (geometry.kind === "conic") return selector === "start" || selector === "end" || selector === "apex";
   return false;
 }
 
@@ -138,6 +139,7 @@ function validateGeometry(geometry: SketchGeometry, diagnostics: SketchDiagnosti
     geometry.kind === "arc" ? geometry.radiusMm <= 1e-9 || normalizedArcSweep(geometry.startAngleRad, geometry.endAngleRad) <= 1e-9 :
     geometry.kind === "ellipse" ? distance([0, 0], geometry.majorAxis) <= 1e-9 || geometry.minorToMajorRatio <= 0 || geometry.minorToMajorRatio > 1 :
     geometry.kind === "spline" ? !Number.isInteger(geometry.degree) || geometry.degree < 1 || geometry.controlPoints.length < geometry.degree + 1 || geometry.knots.length !== geometry.controlPoints.length + geometry.degree + 1 || !nondecreasing(geometry.knots) :
+    geometry.kind === "conic" ? !(geometry.rho >= 0.01 - 1e-12 && geometry.rho <= 0.99 + 1e-12) || distance(geometry.start, geometry.end) <= 1e-9 :
     geometry.kind === "polygon" ? geometry.sides < 3 || !Number.isInteger(geometry.sides) || distance(geometry.center, geometry.vertex) <= 1e-9 :
     geometry.kind === "slot" ? geometry.widthMm <= 1e-9 || distance(geometry.startCenter, geometry.endCenter) <= 1e-9 :
     geometry.kind === "rectangle" ? geometry.widthMm <= 1e-9 || geometry.heightMm <= 1e-9 : false;
@@ -176,7 +178,7 @@ function validateConstraintCompatibility(
   if (constraint.kind === "horizontal" || constraint.kind === "vertical") {
     requireKinds([constraint.line], ["line", "rectangle"], "requires a line or rectangle");
   } else if (constraint.kind === "on-curve") {
-    requireKinds([constraint.curve], ["line", "circle", "arc", "ellipse", "slot"], "requires a line, circle, arc or ellipse");
+    requireKinds([constraint.curve], ["line", "circle", "arc", "ellipse", "conic", "slot"], "requires a line, circle, arc, ellipse or conic");
     const pointGeometry = geometryById.get(constraint.point.entityId);
     if (pointGeometry !== undefined && !supportsPointSelector(pointGeometry, constraint.point.selector)) {
       diagnostics.push(error("INVALID_REFERENCE", `on-curve constraint '${constraint.id}' requires a point-like reference.`, [constraint.id], "Select a point, endpoint, or center."));
@@ -289,6 +291,7 @@ function geometryNumbers(geometry: SketchGeometry): readonly number[] {
   if (geometry.kind === "arc") return [...geometry.center, geometry.radiusMm, geometry.startAngleRad, geometry.endAngleRad];
   if (geometry.kind === "ellipse") return [...geometry.center, ...geometry.majorAxis, geometry.minorToMajorRatio];
   if (geometry.kind === "spline") return [...geometry.controlPoints.flatMap((point) => [...point]), ...geometry.knots, geometry.degree];
+  if (geometry.kind === "conic") return [...geometry.start, ...geometry.end, ...geometry.apex, geometry.rho];
   if (geometry.kind === "polygon") return [...geometry.center, ...geometry.vertex, geometry.sides];
   if (geometry.kind === "rectangle") return [...geometry.center, geometry.widthMm, geometry.heightMm, geometry.rotationRad];
   return [...geometry.startCenter, ...geometry.endCenter, geometry.widthMm];

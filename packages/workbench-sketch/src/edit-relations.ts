@@ -1,4 +1,5 @@
 import {
+  conicProblem,
   failure,
   MODEL_ENVELOPE,
   WORKBENCH_LIMITS,
@@ -99,6 +100,8 @@ export function pointOfEntity(entity: SketchEntity, ref: SketchPointRef): Vec2 |
       return ref === "self" ? entity.point : undefined;
     case "spline":
       return ref === "start" ? entity.fitPoints[0] : ref === "end" ? entity.fitPoints[entity.fitPoints.length - 1] : undefined;
+    case "conic":
+      return ref === "start" ? entity.start : ref === "end" ? entity.end : ref === "apex" ? entity.apex : undefined;
     default:
       return undefined;
   }
@@ -274,6 +277,12 @@ function entityProblemText(entity: SketchEntity, sketch?: Pick<WorkbenchSketch, 
         if (index > 0 && dist(entity.fitPoints[index - 1]!, point) < MIN_MM) return `${label} would have two fit points closer than ${MIN_MM} mm.`;
       }
       return undefined;
+    }
+    case "conic": {
+      const problem = pointProblem(entity.start, label) ?? pointProblem(entity.end, label) ?? pointProblem(entity.apex, label);
+      if (problem !== undefined) return problem;
+      const reason = conicProblem(entity, MIN_MM);
+      return reason === undefined ? undefined : `${label} would be a conic that ${reason}`;
     }
     default:
       return undefined;

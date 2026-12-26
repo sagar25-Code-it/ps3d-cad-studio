@@ -118,6 +118,7 @@ function toSolverGeometry(entity: SketchEntity, arcFrames: Map<string, ArcFrame>
       arcFrames.set(entity.id, { reversed, center: circle.center, radiusMm: circle.radiusMm, startAngleRad: solverStart, endAngleRad: solverEnd, midFraction: sweep < 1e-12 ? 0.5 : wrap(midAngle - solverStart) / sweep });
       return { ...base, kind: "arc", center: circle.center, radiusMm: circle.radiusMm, startAngleRad: solverStart, endAngleRad: solverStart + sweep };
     }
+    case "conic": return { ...base, kind: "conic", start: entity.start, end: entity.end, apex: entity.apex, rho: entity.rho };
     case "spline":
       return undefined;
   }
@@ -155,6 +156,9 @@ export function fromSolverGeometry(entity: SketchEntity, solved: SketchGeometry,
       ? undefined
       : { ...entity, center: solved.center, majorRadiusMm: major, minorRadiusMm: minor, rotationDeg: Math.abs(rotationDeg - entity.rotationDeg) <= 1e-8 ? entity.rotationDeg : rotationDeg };
   }
+  if (entity.kind === "conic" && solved.kind === "conic") {
+    return near2(entity.start, solved.start) && near2(entity.end, solved.end) && near2(entity.apex, solved.apex) ? undefined : { ...entity, start: solved.start, end: solved.end, apex: solved.apex };
+  }
   if (entity.kind === "arc" && solved.kind === "arc" && frame !== undefined) {
     const apart = (a: number, b: number): number => { const turn = wrap(a - b); return Math.min(turn, Math.PI * 2 - turn); };
     const sameSweep = apart(wrap(solved.endAngleRad - solved.startAngleRad), wrap(frame.endAngleRad - frame.startAngleRad)) * solved.radiusMm <= MOVE_TOLERANCE_MM
@@ -179,7 +183,7 @@ function rebuildArc(entity: Extract<SketchEntity, { kind: "arc" }>, solved: ArcG
 // ---------------------------------------------------------------------------------------------------------------------
 
 const KIND_NAMES: Readonly<Record<SketchEntity["kind"], string>> = {
-  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline"
+  line: "Line", circle: "Circle", arc: "Arc", rectangle: "Rectangle", ellipse: "Ellipse", point: "Point", spline: "Spline", conic: "Conic"
 };
 
 /** "Line 2", "Circle 1": the position among entities of the same kind in the sketch's own order. The origin and axes get their plain names. */
@@ -196,7 +200,7 @@ export function entityNames(sketch: Pick<WorkbenchSketch, "entities">): Readonly
 
 const POINT_NAMES: Readonly<Record<SketchPointRef, string>> = {
   start: "start", end: "end", mid: "midpoint", center: "centre", self: "", curve: "curve",
-  "corner-0": "corner 1", "corner-1": "corner 2", "corner-2": "corner 3", "corner-3": "corner 4"
+  "corner-0": "corner 1", "corner-1": "corner 2", "corner-2": "corner 3", "corner-3": "corner 4", apex: "apex"
 };
 
 function formatNumber(value: number): string {
@@ -438,6 +442,21 @@ function translateSymmetry(constraint: WorkbenchSketchConstraint, entities: Read
         mirror(`${constraint.id}#start`, point(first, "start"), point(second, startMate)),
         mirror(`${constraint.id}#end`, point(first, "end"), point(second, endMate)),
         mirror(`${constraint.id}#mid`, point(first, "midpoint"), point(second, "midpoint"))
+      ],
+      dimensions: []
+    };
+  }
+  if (a.kind === "conic" && b.kind === "conic") {
+    // Both ends and the apex pin the image; its rho follows the source's in the closed-form pass after the solve (sketch-solve-mirror.ts).
+    const straight = distanceSquared(reflectPoint(a.start, axis), b.start) + distanceSquared(reflectPoint(a.end, axis), b.end);
+    const crossed = distanceSquared(reflectPoint(a.start, axis), b.end) + distanceSquared(reflectPoint(a.end, axis), b.start);
+    const startMate: "start" | "end" = straight <= crossed ? "start" : "end";
+    const endMate: "start" | "end" = startMate === "start" ? "end" : "start";
+    return {
+      constraints: [
+        mirror(`${constraint.id}#start`, point(first, "start"), point(second, startMate)),
+        mirror(`${constraint.id}#end`, point(first, "end"), point(second, endMate)),
+        mirror(`${constraint.id}#apex`, point(first, "apex"), point(second, "apex"))
       ],
       dimensions: []
     };

@@ -56,6 +56,7 @@ export function refLocation(entity: SketchEntity, ref: SketchPointRef): Vec2 | u
     case "circle":
     case "ellipse": return ref === "center" ? entity.center : undefined;
     case "point": return ref === "self" ? entity.point : undefined;
+    case "conic": return ref === "start" ? entity.start : ref === "end" ? entity.end : ref === "apex" ? entity.apex : undefined;
     case "rectangle": {
       if (ref === "center") return entity.center;
       const index = ref === "corner-0" ? 0 : ref === "corner-1" ? 1 : ref === "corner-2" ? 2 : ref === "corner-3" ? 3 : undefined;
@@ -67,7 +68,7 @@ export function refLocation(entity: SketchEntity, ref: SketchPointRef): Vec2 | u
 
 /** The defining point of an entity at a position, in the order centre, ends, corners. A line's middle is not a placed point. */
 export function refAt(entity: SketchEntity, point: Vec2): SketchPointRef | undefined {
-  const order: readonly SketchPointRef[] = ["center", "start", "end", "self", "corner-0", "corner-1", "corner-2", "corner-3", "mid"];
+  const order: readonly SketchPointRef[] = ["center", "start", "end", "self", "corner-0", "corner-1", "corner-2", "corner-3", "mid", "apex"];
   for (const ref of order) {
     if (entity.kind === "line" && ref === "mid") continue;
     if (!SOLVABLE_POINT_REFS[entity.kind].includes(ref)) continue;
@@ -86,6 +87,7 @@ export function pointRefOf(entity: SketchEntity, candidate: Pick<InferenceCandid
   else if (entity.kind === "circle" || entity.kind === "ellipse") ref = selector === "center" ? "center" : undefined;
   else if (entity.kind === "rectangle") ref = selector === "center" ? "center" : selector === "corner" ? refAt(entity, candidate.point) : undefined;
   else if (entity.kind === "point") ref = "self";
+  else if (entity.kind === "conic") ref = selector === "start" ? "start" : selector === "end" ? "end" : undefined;
   return ref !== undefined && SOLVABLE_POINT_REFS[entity.kind].includes(ref) ? ref : undefined;
 }
 
@@ -97,7 +99,7 @@ export function pointRefOf(entity: SketchEntity, candidate: Pick<InferenceCandid
 const isArcMid = (entity: SketchEntity, ref: SketchPointRef | undefined): boolean => entity.kind === "arc" && ref === "mid";
 
 /** The curves a point can be put on (see constraintFit): a line, circle, arc or ellipse. */
-const onCurveCapable = (entity: SketchEntity | undefined): entity is SketchEntity => entity !== undefined && (entity.kind === "line" || entity.kind === "circle" || entity.kind === "arc" || entity.kind === "ellipse");
+const onCurveCapable = (entity: SketchEntity | undefined): entity is SketchEntity => entity !== undefined && (entity.kind === "line" || entity.kind === "circle" || entity.kind === "arc" || entity.kind === "ellipse" || entity.kind === "conic");
 
 /** The unit direction in which a line or arc leaves the given end, going away from the curve (the way a continuation would run). */
 function leavingDirection(entity: SketchEntity, which: "start" | "end"): Vec2 | undefined {

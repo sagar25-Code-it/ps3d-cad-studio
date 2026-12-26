@@ -1,4 +1,4 @@
-import { MODEL_ENVELOPE, type SketchEntity, type Vec2 } from "../../workbench-core/src/index.js";
+import { conicProblem, MODEL_ENVELOPE, type SketchEntity, type Vec2 } from "../../workbench-core/src/index.js";
 
 /**
  * The sketch size limits, checked where a shape is built so the refusal names the limit. Before this the builders
@@ -43,6 +43,12 @@ export function sketchEntityLimitProblem(entity: SketchEntity): string | undefin
     case "arc": return sketchPointsProblem([entity.start, entity.mid, entity.end]);
     case "point": return sketchPointProblem(entity.point);
     case "spline": return sketchPointsProblem(entity.fitPoints);
+    case "conic": {
+      const problem = sketchPointsProblem([entity.start, entity.end, entity.apex]);
+      if (problem !== undefined) return problem;
+      const reason = conicProblem(entity, MODEL_ENVELOPE.minGeometryMm);
+      return reason === undefined ? undefined : `A conic ${reason}`;
+    }
     case "circle": {
       const problem = sketchPointProblem(entity.center);
       if (problem !== undefined) return problem;

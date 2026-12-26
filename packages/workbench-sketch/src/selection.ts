@@ -1,5 +1,6 @@
 import { circleThroughThreePoints, type SketchEntity, type Vec2 } from "../../workbench-core/src/index.js";
 import { entityExtents, entityPoints, sampleArc, sampleSpline } from "./index.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 
 /** An axis-aligned selection rectangle in sketch millimetres. */
 export interface SketchSelectionRect {
@@ -38,6 +39,7 @@ function entityPolyline(entity: SketchEntity): { readonly points: readonly Vec2[
   }
   if (entity.kind === "arc") return { points: sampleArc(entity.start, entity.mid, entity.end, OUTLINE_TOLERANCE_MM), closed: false };
   if (entity.kind === "spline") return { points: sampleSpline(entity.fitPoints), closed: false };
+  if (entity.kind === "conic") return { points: sampleConic(entity).points, closed: false };
   if (entity.kind === "ellipse") {
     const radians = (entity.rotationDeg * Math.PI) / 180;
     const cos = Math.cos(radians);
@@ -51,7 +53,8 @@ function entityPolyline(entity: SketchEntity): { readonly points: readonly Vec2[
     });
     return { points, closed: true };
   }
-  return { points: [entity.point], closed: false };
+  if (entity.kind === "point") return { points: [entity.point], closed: false };
+  return { points: [], closed: false };
 }
 
 /** Liang-Barsky: does the segment from a to b touch the rectangle (inside or crossing an edge)? */

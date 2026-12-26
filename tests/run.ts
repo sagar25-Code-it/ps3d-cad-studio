@@ -168,6 +168,7 @@ import { regionWave3Tests } from "./region-wave3.test.js";
 import type { TestCase } from "./test-kit.js";
 import { sketchLineRectangleTests } from "./sketch-line-rectangle.test.js";
 import { sketchReferenceLayerTests } from "./sketch-reference-layer.test.js";
+import { conicCurveTests } from "./conic-curve.test.js";
 import { sketchLineArcDragTests } from "./sketch-line-arc-drag.test.js";
 import { sketchDiameterAcrossTests } from "./sketch-diameter-across.test.js";
 import { sketchDimensionPlacementTests } from "./sketch-dimension-placement.test.js";
@@ -437,6 +438,7 @@ const tests: readonly TestCase[] = [
   ...sketchKeysConstructionProjectTests,
   ...sketchLineRectangleTests,
   ...sketchReferenceLayerTests,
+  ...conicCurveTests,
   ...sketchLineArcDragTests,
   ...sketchDiameterAcrossTests,
   ...sketchDimensionPlacementTests,

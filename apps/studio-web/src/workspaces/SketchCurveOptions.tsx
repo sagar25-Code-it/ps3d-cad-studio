@@ -1,7 +1,6 @@
 import type { SketchEntity } from "../../../../packages/workbench-core/src/index.js";
 import type { ProfileSegmentMode } from "../../../../packages/workbench-sketch/src/blend-profile.js";
 import { BLEND_TENSION_MAX, BLEND_TENSION_MIN } from "../../../../packages/workbench-sketch/src/blend-profile.js";
-import { CONIC_RHO_MAX, CONIC_RHO_MIN } from "../../../../packages/workbench-sketch/src/conic-curves.js";
 import type { SketchBlock } from "../../../../packages/workbench-sketch/src/sketch-blocks.js";
 import { DEFAULT_CURVE_TOOL_OPTIONS, type CurveToolOptions } from "../../../../packages/workbench-sketch/src/curve-tools.js";
 import { TEXT_MAX_CHARACTERS } from "../../../../packages/workbench-sketch/src/stroke-text.js";
@@ -134,7 +133,6 @@ export function SketchCurveOptionsPanel({ tool, fields, onChange, blockNames, se
     );
     case "rectangle-rounded": return lengthField("Corner radius", "cornerRadius", 0.5, 0.01);
     case "circle-tangent-2": return lengthField("Circle radius", "cornerRadius", 0.5, 0.01);
-    case "conic": return numberField("Rho (0.5 = parabola)", "rho", 0.05, CONIC_RHO_MIN, CONIC_RHO_MAX);
     case "blend": return numberField("Blend tension", "tension", 0.1, BLEND_TENSION_MIN, BLEND_TENSION_MAX);
     case "spline-control": return <label className="palette-number"><span>Keep control polygon</span><input type="checkbox" checked={fields.keepPolygon} aria-label="Keep the control polygon as construction lines" onChange={(event) => set("keepPolygon", event.target.checked)} /></label>;
     case "spline": return (

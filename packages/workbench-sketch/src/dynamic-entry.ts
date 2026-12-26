@@ -71,7 +71,7 @@ function friendlyText(rawText: string): string {
   return text;
 }
 
-const KIND_WORDS: Readonly<Record<DynamicField["kind"], string>> = { length: "a length", angle: "an angle", coordinate: "a length" };
+const KIND_WORDS: Readonly<Record<DynamicField["kind"], string>> = { length: "a length", angle: "an angle", coordinate: "a length", ratio: "a number" };
 
 /**
  * Reads one field's text. A length or coordinate must come out as a length (a plain number is millimetres); an angle must
@@ -91,6 +91,12 @@ export function parseFieldEntry(text: string, field: DynamicField, evaluate: Eva
   if (!evaluated.ok) return { ok: false, message: evaluated.message };
   const quantity = evaluated.quantity;
   const isScalar = quantity.length === 0 && quantity.angle === 0;
+  if (field.kind === "ratio") {
+    // A plain number with no unit (a conic's rho): never a length or an angle, and never converted from inches.
+    if (!isScalar) return { ok: false, message: `${field.label} is a plain number, not ${describeDimension(quantity)}.` };
+    if (!Number.isFinite(quantity.value)) return { ok: false, message: `${field.label} is not a finite number.` };
+    return { ok: true, value: quantity.value, prefix };
+  }
   if (field.kind === "angle") {
     if (!(isScalar || (quantity.angle === 1 && quantity.length === 0))) return { ok: false, message: `${field.label} needs an angle, not ${describeDimension(quantity)}.` };
   } else if (!(isScalar || (quantity.length === 1 && quantity.angle === 0))) {
@@ -251,5 +257,5 @@ export function formatEntryNumber(valueMm: number, unit: EntryUnit): number {
 
 /** The unit a typed-input field is labelled with: lengths follow the document, angles stay in degrees. */
 export function entryUnitLabel(field: Pick<DynamicField, "kind" | "unit">, unit: EntryUnit): string {
-  return field.kind === "angle" ? field.unit : unit;
+  return field.kind === "angle" || field.kind === "ratio" ? field.unit : unit;
 }

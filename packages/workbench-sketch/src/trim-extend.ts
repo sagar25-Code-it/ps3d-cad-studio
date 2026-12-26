@@ -1,4 +1,4 @@
-import { failure, type SketchEntity, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicProblem, conicSubArc, failure, sampleConic, type SketchEntity, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { sampleSpline } from "./index.js";
 import {
   arcFrame,
@@ -31,6 +31,7 @@ type Arc = Extract<SketchEntity, { kind: "arc" }>;
 type Circle = Extract<SketchEntity, { kind: "circle" }>;
 type Ellipse = Extract<SketchEntity, { kind: "ellipse" }>;
 type Spline = Extract<SketchEntity, { kind: "spline" }>;
+type Conic = Extract<SketchEntity, { kind: "conic" }>;
 
 const TWO_PI = Math.PI * 2;
 const MIN_PIECE_MM = 0.01;
@@ -401,6 +402,64 @@ function trimSpline(context: SketchEditContext, target: Spline, pick: Vec2): Ske
   return rawPlan("Trim spline", { updateEntities: pieces.filter((piece) => piece.id === target.id), addEntities: pieces.filter((piece) => piece.id !== target.id) });
 }
 
+/**
+ * Trims a conic against the curves that cross it. The conic is flattened to within 0.005 mm to find where it meets the boundaries and
+ * which stretch the pick is on; what stays is cut from the exact curve (a sub-arc of a rational quadratic is another conic), so a
+ * piece is as exact as the original. The new ends are not tied to the cutting curve with a relation; the joints at the far ends stay.
+ */
+function trimConic(context: SketchEditContext, target: Conic, pick: Vec2): SketchEditResult {
+  const samples = sampleConic(target, 0.005);
+  const line = polylineOf(samples.points);
+  const total = line.cumulative[line.cumulative.length - 1]!;
+  const crossings: number[] = [];
+  const boundaries = boundariesOf(context.sketch, target.id);
+  for (let index = 0; index < samples.points.length - 1; index += 1) {
+    const a = samples.points[index]!;
+    const b = samples.points[index + 1]!;
+    for (const curve of boundaries) for (const t of lineHits(a, b, curve)) if (t >= -1e-9 && t <= 1 + 1e-9) crossings.push(line.cumulative[index]! + t * (line.cumulative[index + 1]! - line.cumulative[index]!));
+  }
+  crossings.sort((x, y) => x - y);
+  const distinct = crossings.filter((s, index) => (index === 0 || s - crossings[index - 1]! > 1e-6) && s > 1e-6 && s < total - 1e-6);
+  let pickS = 0;
+  let best = Infinity;
+  for (let index = 0; index < samples.points.length - 1; index += 1) {
+    const a = samples.points[index]!;
+    const b = samples.points[index + 1]!;
+    const d: Vec2 = [b[0] - a[0], b[1] - a[1]];
+    const lengthSquared = d[0] * d[0] + d[1] * d[1];
+    const t = lengthSquared < 1e-18 ? 0 : clamp(((pick[0] - a[0]) * d[0] + (pick[1] - a[1]) * d[1]) / lengthSquared, 0, 1);
+    const gap = dist(pick, [a[0] + d[0] * t, a[1] + d[1] * t]);
+    if (gap < best) { best = gap; pickS = line.cumulative[index]! + t * (line.cumulative[index + 1]! - line.cumulative[index]!); }
+  }
+  const lower = [...distinct].reverse().find((s) => s <= pickS) ?? 0;
+  const upper = distinct.find((s) => s >= pickS) ?? total;
+  if (lower === 0 && upper === total) return rawPlan("Trim (deleted the whole conic: nothing crosses it)", { removeEntityIds: [target.id] });
+  // The curve parameter at a length along the flattened curve.
+  const paramAt = (s: number): number => {
+    let index = 1;
+    while (index < line.cumulative.length - 1 && line.cumulative[index]! < s) index += 1;
+    const span = line.cumulative[index]! - line.cumulative[index - 1]!;
+    const share = span < 1e-12 ? 0 : (s - line.cumulative[index - 1]!) / span;
+    return samples.params[index - 1]! + (samples.params[index]! - samples.params[index - 1]!) * share;
+  };
+  const shared = { construction: target.construction, ...(target.visible === undefined ? {} : { visible: target.visible }) };
+  const piece = (id: string, from: number, to: number): Conic | Line | undefined => {
+    const sub = conicSubArc(target, from, to);
+    const start = from <= 0 ? target.start : sub.start;
+    const end = to >= 1 ? target.end : sub.end;
+    if (dist(start, end) < MIN_PIECE_MM) return undefined;
+    const candidate: Conic = { id, kind: "conic", start, end, apex: sub.apex, rho: sub.rho, ...shared };
+    return conicProblem(candidate, MIN_PIECE_MM) === undefined ? candidate : { id, kind: "line", start, end, ...shared };
+  };
+  const first = lower >= MIN_PIECE_MM ? piece(target.id, 0, paramAt(lower)) : undefined;
+  const second = total - upper >= MIN_PIECE_MM ? piece(first === undefined ? target.id : context.newId("entity"), paramAt(upper), 1) : undefined;
+  const pieces = [first, second].filter((item): item is Conic | Line => item !== undefined);
+  if (pieces.length === 0) return rawPlan("Trim (deleted the whole conic)", { removeEntityIds: [target.id] });
+  // When the far end moves to a new piece, the joints that were on it go with it.
+  const carried = first !== undefined && second !== undefined && second.id !== target.id ? carriedJoints(context, context.sketch, target.id, second.id, "end") : [];
+  return rawPlan("Trim conic", { updateEntities: pieces.filter((item) => item.id === target.id), addEntities: pieces.filter((item) => item.id !== target.id), addConstraints: carried });
+}
+
 function rawTrim(context: SketchEditContext, target: SketchEntity, pick: Vec2): SketchEditResult {
   switch (target.kind) {
     case "line": return trimLine(context, target, pick);
@@ -408,7 +467,8 @@ function rawTrim(context: SketchEditContext, target: SketchEntity, pick: Vec2): 
     case "arc": return trimArc(context, target, pick);
     case "ellipse": return trimEllipse(context, target, pick);
     case "spline": return trimSpline(context, target, pick);
-    default: return reject(`Trim applies to lines, arcs, circles, rectangles, ellipses and splines; a ${target.kind} cannot be trimmed.`, [target.id]);
+    case "conic": return trimConic(context, target, pick);
+    default: return reject(`Trim applies to lines, arcs, circles, rectangles, ellipses, splines and conics; a ${target.kind} cannot be trimmed.`, [target.id]);
   }
 }
 
@@ -570,6 +630,7 @@ export function extendAt(context: SketchEditContext, targetId: string, pick: Vec
   if (target?.kind === "line") raw = extendLine(context, target, pick);
   else if (target?.kind === "arc") raw = extendArc(context, target, pick);
   else if (target?.kind === "spline") raw = extendSpline(context, target, pick);
+  else if (target?.kind === "conic") return reject("Extend does not extend a conic yet (its curve can run off to infinity or turn back on itself). Trim it against another curve, or redraw it with its apex further out.", [target.id]);
   else return reject("Extend applies to lines, arcs and splines. Pick near the end of one.");
   return raw.ok ? finishPlan(context, raw.value) : raw;
 }

@@ -152,7 +152,7 @@ export const SKETCH_KEYMAP_COMMANDS: readonly SketchCommandInfo[] = [
   c("tool:slot-arc-center", "Centerpoint arc slot", "Draw"),
   c("tool:parabola", "Parabola", "Draw"),
   c("tool:hyperbola", "Hyperbola", "Draw"),
-  c("tool:conic", "Conic (rho)", "Draw"),
+  c("tool:conic", "Conic curve", "Draw", "W"),
   c("tool:conic-five", "Conic (5 points)", "Draw"),
   c("tool:blend", "Blend curve", "Draw"),
   c("tool:profile", "Profile", "Draw"),

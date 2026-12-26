@@ -55,6 +55,7 @@ export type { LiveRelationSet, LiveSolveOptions } from "./sketch-solve.js";
 export * from "./envelope.js";
 export * from "./envelope-limits.js";
 export * from "./tessellation.js";
+export * from "./conic-curve.js";
 export * from "./audit-archive.js";
 export * from "./project-text.js";
 export * from "./feature-refs.js";

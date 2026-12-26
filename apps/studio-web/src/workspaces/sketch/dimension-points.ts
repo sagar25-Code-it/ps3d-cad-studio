@@ -9,7 +9,7 @@ import { SKETCH_ORIGIN_ID, type SketchEntity, type SketchPointRef, type Vec2 } f
  * middle of a rectangle's edge and a circle's rim point are measure-only because the solver has no handle on them.
  */
 export type SketchDimensionHandle =
-  | "start" | "mid" | "end" | "left" | "right" | "top" | "bottom" | "center" | "radius"
+  | "start" | "mid" | "end" | "apex" | "left" | "right" | "top" | "bottom" | "center" | "radius"
   | "corner-0" | "corner-1" | "corner-2" | "corner-3" | "origin";
 
 export interface SketchDimensionPoint {
@@ -76,6 +76,7 @@ export function dimensionHandles(entity: SketchEntity): readonly SketchDimension
   }
   if (entity.kind === "point") return [point("center", entity.point, "Sketch point")];
   if (entity.kind === "spline") return [point("start", entity.fitPoints[0]!, "Spline start"), point("end", entity.fitPoints[entity.fitPoints.length - 1]!, "Spline end")];
+  if (entity.kind === "conic") return [point("start", entity.start, "Conic start"), point("end", entity.end, "Conic end"), point("apex", entity.apex, "Conic apex")];
   return [point("start", entity.start, "Arc start"), point("mid", entity.mid, "Arc middle"), point("end", entity.end, "Arc end")];
 }
 
@@ -101,6 +102,7 @@ export function solverPointRef(point: SketchDimensionPoint): SketchPointRef | un
     case "ellipse": return point.handle === "center" ? "center" : undefined;
     case "rectangle": return point.handle === "center" ? "center" : point.handle === "corner-0" || point.handle === "corner-1" || point.handle === "corner-2" || point.handle === "corner-3" ? point.handle : undefined;
     case "point": return "self";
+    case "conic": return point.handle === "start" || point.handle === "end" || point.handle === "apex" ? point.handle : undefined;
     default: return undefined;
   }
 }

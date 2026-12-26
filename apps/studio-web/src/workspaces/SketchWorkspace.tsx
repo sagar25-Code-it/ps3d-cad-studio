@@ -99,6 +99,8 @@ import { canvasHitSizes, describeEntityForAccessibility, focusAfter, resolveCanv
 import { selectionExtents, zoomWindowExtents } from "../../../../packages/workbench-sketch/src/camera-zoom.js";
 import { EMPTY_MEASURE, addMeasurePick, describeMeasurement, pickMeasureTarget, type MeasureState } from "../../../../packages/workbench-sketch/src/sketch-measure-tool.js";
 import { MAX_SPLINE_FIT_POINTS } from "../../../../packages/workbench-core/src/spline-limits.js";
+import { conicShoulderPoint, sampleConic } from "../../../../packages/workbench-core/src/conic-curve.js";
+import { conicGestureOutcome, shoulderForRho } from "../../../../packages/workbench-sketch/src/conic-tool.js";
 import { loadStoredSnapAssist, storeSnapAssist, useSketchKeymap } from "./sketch/useSketchKeymap.js";
 import { useModifierKeys } from "./sketch/useModifierKeys.js";
 import { SketchInputPalette } from "./sketch/SketchInputPalette.js";
@@ -127,6 +129,7 @@ import { CommandIcon } from "../ui/CommandIcon.js";
 import { ViewportChrome } from "../ui/ViewportChrome.js";
 import { PointDistanceField } from "./sketch/SolverRelations.js";
 import { DimensionField, EntityDimensions } from "./sketch/EntityDimensionFields.js";
+import { ConicInspector } from "./sketch/ConicInspector.js";
 import { CentreMarker, snapPickedCentre, useCentrePickState } from "./sketch/CentrePick.js";
 import { TrimHighlight } from "./sketch/TrimHighlight.js";
 import { sameTrimPreview, trimHoverPreview, type TrimPreview } from "../../../../packages/workbench-sketch/src/trim-preview.js";
@@ -353,6 +356,8 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   // The Line tool's tangent arc: a press on the chain's last point that is being dragged (line-arc-drag.ts), and where the drag is now.
   const lineArcGesture = useRef<{ readonly pointerId: number; readonly startClient: Vec2; readonly start: LineArcDragStart; moved: boolean } | undefined>(undefined);
   const [lineArcEnd, setLineArcEnd] = useState<{ readonly start: LineArcDragStart; readonly end: InferenceResult } | undefined>(undefined);
+  // The Conic Curve tool: a press on the apex that may become a drag setting rho (conic-tool.ts); released in place it keeps rho at 0.5.
+  const conicGesture = useRef<{ readonly pointerId: number; readonly startClient: readonly [number, number] } | undefined>(undefined);
   // A constraint tool: the relation is chosen first, then its points and curves are picked on the canvas. It stays on until Esc.
   const [pickRelation, setPickRelation] = useState<ConstraintToolKind | null>(null);
   // Rotate, Scale and a circular Pattern: the centre can be clicked on the canvas (the panels hold the fields, this holds the pick).
@@ -726,6 +731,11 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
       const built = buildControlPointSpline([...pending, cursor], false, true, { entity: () => `entity:tool-preview-${counter += 1}`, constraint: () => "constraint:tool-preview" });
       return built.ok ? built.value : undefined;
     }
+    // The Conic Curve shows the curve at rho 0.5 while the apex is being placed, then follows the pointer's shoulder for rho.
+    if (props.tool === "conic" && pending.length === 2) {
+      const apexStage = buildShape("conic", [...pending, cursor]);
+      return apexStage.ok ? apexStage.value : undefined;
+    }
     if (!isShapeTool(props.tool) || pending.length !== requiredSketchPoints(props.tool) - 1) return undefined;
     const built = buildShape(props.tool, [...pending, cursor]);
     return built.ok ? built.value : undefined;
@@ -889,6 +899,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     dragLatest.current = undefined;
     setDragLive(undefined);
     lineArcGesture.current = undefined;
+    conicGesture.current = undefined;
     setLineArcEnd(undefined);
   }, [props.sketch, props.tool, props.cancelVersion]);
   useEffect(() => setPending([]), [props.tool, props.cancelVersion]);
@@ -1980,7 +1991,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     const raw = camera.toSketch(event.clientX, event.clientY);
     // Points snap to other geometry while they are dragged; moving a whole curve follows the pointer exactly.
     // Holding Ctrl while dragging a point switches snapping off, and the palette's snap step replaces the grid step.
-    const snapping = snapEnabled && !(event.ctrlKey || event.metaKey) && gesture.handle.kind !== "body";
+    const snapping = snapEnabled && !(event.ctrlKey || event.metaKey) && gesture.handle.kind !== "body" && gesture.handle.kind !== "rho";
     const snap: InferenceResult | undefined = snapping
       ? inferSketchPoint(raw, sketchWithReference(gesture.base, props.reference, showReference), { toleranceMm: SNAP_PIXELS * px, gridMm: assist.snapStepMm ?? grid.minorMm, excludeEntityIds: [gesture.entityId, ...jointNeighbours(gesture.entityId)] })
       : undefined;
@@ -2092,6 +2103,11 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
         return;
       }
     }
+    if (props.tool === "conic" && pending.length === 2 && !props.dimensionMode && !isClickEditTool(props.editTool)) {
+      // A press on the apex places it; dragging on from there sets rho until the pointer is released.
+      event.currentTarget.setPointerCapture(event.pointerId);
+      conicGesture.current = { pointerId: event.pointerId, startClient: [event.clientX, event.clientY] };
+    }
     pointer(event, true);
   };
 
@@ -2175,6 +2191,16 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       if (grab.moved && event.type !== "pointercancel") commitDrag(grab);
       else { dragLatest.current = undefined; setDragLive(undefined); }
+      return;
+    }
+    const conicDrag = conicGesture.current;
+    if (conicDrag !== undefined && conicDrag.pointerId === event.pointerId) {
+      conicGesture.current = undefined;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      if (event.type === "pointercancel" || pending.length !== 3) return;
+      const outcome = conicGestureOutcome(conicDrag.startClient, [event.clientX, event.clientY], camera.toSketch(event.clientX, event.clientY));
+      if (outcome.kind === "shoulder") pointer(event, true);
+      else placePoint(shoulderForRho(pending[0]!, pending[1]!, pending[2]!, 0.5), "rho 0.5, a parabola");
       return;
     }
     const arcDrag = lineArcGesture.current;
@@ -2923,7 +2949,9 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
 
       {!props.dimensionMode && <ConstraintExtras sketch={props.sketch} selected={selectedEntities} bridge={props.constraintExtras} onSetDimension={setDimension} onAddConstraint={props.onAddConstraint} onApplyEdit={props.onApplyEdit} onMessage={props.onMessage} />}
       <SketchRelationList constraints={selectedConstraints} entities={props.sketch.entities} onSetSuppressed={(ids, suppressed) => { props.onSetSuppressed(ids, suppressed); }} />
-      {!props.dimensionMode && selectedEntity !== undefined && <section className="inspector-section dimension-controller"><header><strong>Driving dimensions</strong><span>{unit}</span></header><EntityDimensions entity={selectedEntity} sketch={props.sketch} onApply={(apply) => applyDimension(selectedEntity.id, apply)} onMessage={props.onMessage} /></section>}
+      {!props.dimensionMode && selectedEntity !== undefined && <section className="inspector-section dimension-controller"><header><strong>Driving dimensions</strong><span>{unit}</span></header>{selectedEntity.kind === "conic"
+        ? <ConicInspector entity={selectedEntity} onMessage={props.onMessage} onSetRho={(rho) => { props.onApplyEdit({ label: `Set conic rho to ${rho}`, removeEntityIds: [], updateEntities: [{ ...selectedEntity, rho }], addEntities: [], addConstraints: [] }); }} />
+        : <EntityDimensions entity={selectedEntity} sketch={props.sketch} onApply={(apply) => applyDimension(selectedEntity.id, apply)} onMessage={props.onMessage} />}</section>}
 
       <section className="inspector-section profile-controller"><header><strong>Closed profiles</strong><span>{profiles.length} found</span></header>
         <p className="profile-help">Profile selects a shaded region; Curve, Connected and Tangent intents use the shared top selection controller. Use Create solid in the palette to extrude or revolve the selected profiles into a new body.</p>
@@ -2943,7 +2971,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
 export function DynamicInputBox(props: {
   /** The document's unit: lengths and coordinates are shown and read in it (a bare 2 is two inches in an inch document). */
   readonly unit: SketchLengthUnit;
-  readonly fields: readonly { readonly id: DynamicFieldId; readonly label: string; readonly unit: string; readonly kind?: "length" | "angle" | "coordinate" }[];
+  readonly fields: readonly { readonly id: DynamicFieldId; readonly label: string; readonly unit: string; readonly kind?: "length" | "angle" | "coordinate" | "ratio" }[];
   readonly live: DynamicValues;
   readonly text: Partial<Record<DynamicFieldId, string>>;
   /** A message per field whose text cannot be used; the field is marked and the point is not placed. */
@@ -2963,9 +2991,11 @@ export function DynamicInputBox(props: {
     if (typed !== undefined) return typed;
     const live = props.live[id];
     if (live === undefined) return "";
+    // A ratio (a conic's rho) has no unit: shown as a plain number, never converted to the document's unit.
+    if (props.fields.find((field) => field.id === id)?.kind === "ratio") return String(Number(live.toFixed(3)));
     return isAngle(id) ? String(Number(live.toFixed(2))) : formatLength(live, props.unit, props.unit === "in" ? 4 : 2);
   };
-  const unitOf = (field: { readonly id: DynamicFieldId; readonly unit: string; readonly kind?: string }): string => (field.kind === "angle" ? field.unit : props.unit);
+  const unitOf = (field: { readonly id: DynamicFieldId; readonly unit: string; readonly kind?: string }): string => (field.kind === "angle" || field.kind === "ratio" ? field.unit : props.unit);
   return <div className="dynamic-input" style={{ left: props.position[0], top: props.position[1] }} role="group" aria-label="Typed input">
     {props.fields.map((field) => <label key={field.id} className={props.errors[field.id] !== undefined ? "invalid" : props.text[field.id] === undefined ? "" : "locked"}>
       <span>{field.label}</span>
@@ -2975,7 +3005,7 @@ export function DynamicInputBox(props: {
         autoComplete="off"
         spellCheck={false}
         aria-invalid={props.errors[field.id] !== undefined}
-        aria-label={`${field.label} in ${field.kind === "angle" ? field.unit : unitWord(props.unit)}`}
+        aria-label={field.kind === "ratio" ? `${field.label}, a number from 0.01 to 0.99` : `${field.label} in ${field.kind === "angle" ? field.unit : unitWord(props.unit)}`}
         value={show(field.id)}
         onFocus={() => props.onFocus(field.id)}
         onBlur={props.onBlur}
@@ -3050,6 +3080,7 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     if (entity.kind === "ellipse") return <ellipse className={cls} cx={entity.center[0]} cy={-entity.center[1]} rx={entity.majorRadiusMm} ry={entity.minorRadiusMm} transform={`rotate(${-entity.rotationDeg} ${entity.center[0]} ${-entity.center[1]})`} />;
     if (entity.kind === "point") return <circle className={`${cls} sketch-point`} cx={entity.point[0]} cy={-entity.point[1]} r={(hit ? 9 : 3.5) * px} />;
     if (entity.kind === "spline") return <path className={cls} d={sampleSplineToBound(entity.fitPoints).map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
+    if (entity.kind === "conic") return <path className={cls} d={sampleConic(entity).points.map((point, index) => `${index === 0 ? "M" : "L"} ${point[0]} ${-point[1]}`).join(" ")} />;
     return <path className={cls} d={arcPathData(entity.start, entity.mid, entity.end)} />;
   };
   if (reference) return <g data-reference-id={entity.id}>{geometry("sketch-entity reference", false)}</g>;
@@ -3064,6 +3095,7 @@ function SketchEntityShape({ entity, name, px, selected, hovered, related = fals
     {name !== undefined && <title>{name}</title>}
     {geometry("sketch-hit", true)}
     {geometry(className, false)}
+    {entity.kind === "conic" && (selected || hovered) && <polyline className="conic-legs" points={`${entity.start[0]},${-entity.start[1]} ${entity.apex[0]},${-entity.apex[1]} ${entity.end[0]},${-entity.end[1]}`} />}
     {(selected || hovered) && handles?.map((handle) => <g key={handle.id}>
       <circle className="grab-hit" cx={handle.point[0]} cy={-handle.point[1]} r={hitRadiusPx * px} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect(false); onHandlePick?.(handle); onGrab?.(event, handle.handle); }} />
       <circle
@@ -3152,6 +3184,7 @@ function entityAnchor(entity: SketchEntity): Vec2 {
   if (entity.kind === "rectangle" || entity.kind === "circle" || entity.kind === "ellipse") return entity.center;
   if (entity.kind === "point") return entity.point;
   if (entity.kind === "spline") return entity.fitPoints[Math.floor(entity.fitPoints.length / 2)]!;
+  if (entity.kind === "conic") return conicShoulderPoint(entity);
   return entity.mid;
 }
 

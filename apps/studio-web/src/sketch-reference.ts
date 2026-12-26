@@ -80,6 +80,8 @@ export function sketchCurvesOnPlane(source: WorkbenchSketch, target: SketchFrame
     else if (entity.kind === "arc") found.push({ id: newId(entity), kind: "arc", start: map(entity.start), mid: map(entity.mid), end: map(entity.end), construction: true });
     else if (entity.kind === "ellipse") found.push({ id: newId(entity), kind: "ellipse", center: map(entity.center), majorRadiusMm: entity.majorRadiusMm, minorRadiusMm: entity.minorRadiusMm, rotationDeg: turnOf(entity.rotationDeg, entity.center), construction: true });
     else if (entity.kind === "spline") found.push({ id: newId(entity), kind: "spline", fitPoints: entity.fitPoints.map(map), construction: true });
+    // A conic keeps its shape under the plane-to-plane map of its two ends and its apex (the map is a rotation, a mirror or a shift), so rho carries over.
+    else if (entity.kind === "conic") found.push({ id: newId(entity), kind: "conic", start: map(entity.start), end: map(entity.end), apex: map(entity.apex), rho: entity.rho, construction: true });
   }
   return found;
 }

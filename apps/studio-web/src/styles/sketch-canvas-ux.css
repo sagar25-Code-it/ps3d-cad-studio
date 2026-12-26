@@ -137,3 +137,8 @@
 .colour-key-swatch.construction { background: repeating-linear-gradient(90deg, #7a8ca0 0 5px, transparent 5px 8px) center / 22px 3px no-repeat, #121a21; }
 .colour-key-swatch.selected { background: linear-gradient(#e2bd7b, #e2bd7b) center / 22px 3px no-repeat, #121a21; }
 .colour-key-swatch.reference { background: linear-gradient(rgba(168, 152, 224, 0.6), rgba(168, 152, 224, 0.6)) center / 22px 2px no-repeat, #121a21; }
+
+/* ---- conic curve: the shoulder handle that sets rho, and the dashed legs from each end to the apex ---- */
+.grab-handle.rho { fill: #0b1c2b; stroke: #c9a6ff; }
+.grab-handle.rho:hover { fill: #c9a6ff; }
+.conic-legs { fill: none; stroke: #c9a6ff; stroke-width: 1.2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }

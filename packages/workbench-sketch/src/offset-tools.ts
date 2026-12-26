@@ -1,4 +1,4 @@
-import { failure, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { failure, sampleConic, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketch, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { sampleSpline } from "./index.js";
 import type { SketchEditContext, SketchEditResult } from "./edit-tools.js";
 import { arcTravel, circleCircle, lineCircle, lineLine } from "./corner-tools.js";
@@ -545,8 +545,13 @@ function ellipseOffset(context: SketchEditContext, entity: Extract<SketchEntity,
   return { id: context.newId("entity"), kind: "spline", fitPoints: [...points, points[0]!], ...flagsOf(entity) };
 }
 
-function splineOffset(context: SketchEditContext, entity: Extract<SketchEntity, { kind: "spline" }>, signedLeft: number): SketchEntity | string {
-  const samples = sampleSpline(entity.fitPoints, 24);
+/**
+ * Offsets a spline, or a conic: the curve is sampled, each sample is moved along its normal and the result is re-fitted with a fit-point spline
+ * (the offset of a conic is not a conic). The copy is a spline that follows the offset curve to within the sampling of the original.
+ */
+function splineOffset(context: SketchEditContext, entity: Extract<SketchEntity, { kind: "spline" | "conic" }>, signedLeft: number): SketchEntity | string {
+  const samples = entity.kind === "conic" ? sampleConic(entity, 0.01).points : sampleSpline(entity.fitPoints, 24);
+  const sourceFitCount = entity.kind === "conic" ? 12 : entity.fitPoints.length;
   const left: Vec2[] = [];
   for (let index = 0; index < samples.length; index += 1) {
     const previous = samples[Math.max(0, index - 1)]!;
@@ -556,7 +561,7 @@ function splineOffset(context: SketchEditContext, entity: Extract<SketchEntity, 
   }
   if (selfCrosses([left], false)) return "The offset distance is larger than the spline's tightest curve, so the offset would fold over itself.";
   const total = left.reduce((sum, point, index) => (index === 0 ? 0 : sum + dist(left[index - 1]!, point)), 0);
-  const count = Math.min(24, Math.max(entity.fitPoints.length + 4, Math.ceil(total / Math.max(1, Math.abs(signedLeft))) + 3));
+  const count = Math.min(24, Math.max(sourceFitCount + 4, Math.ceil(total / Math.max(1, Math.abs(signedLeft))) + 3));
   const cumulative = [0];
   for (let index = 1; index < left.length; index += 1) cumulative.push(cumulative[index - 1]! + dist(left[index - 1]!, left[index]!));
   const fit: Vec2[] = [];
@@ -624,14 +629,14 @@ export function offsetEntities(context: SketchEditContext, ids: readonly string[
         const made = ellipseOffset(context, entity, outward);
         if (typeof made === "string") return reject(made, [entity.id]);
         added.push(made);
-      } else if (entity.kind === "spline") {
-        const first = entity.fitPoints[0]!;
-        const last = entity.fitPoints[entity.fitPoints.length - 1]!;
+      } else if (entity.kind === "spline" || entity.kind === "conic") {
+        const first = entity.kind === "conic" ? entity.start : entity.fitPoints[0]!;
+        const last = entity.kind === "conic" ? entity.end : entity.fitPoints[entity.fitPoints.length - 1]!;
         const flipTravel = first[0] > last[0] + 1e-9 || (Math.abs(first[0] - last[0]) <= 1e-9 && first[1] > last[1]);
         // Canonical travel runs from the lower-left end and positive is its left; the spline's own points may run the other way.
         let leftOfEntity = flipTravel ? -outward : outward;
         if (options.sidePoint !== undefined && options.both !== true) {
-          const samples = sampleSpline(entity.fitPoints, 12);
+          const samples = entity.kind === "conic" ? sampleConic(entity, 0.05).points : sampleSpline(entity.fitPoints, 12);
           let best = Infinity;
           let sign = 1;
           for (let index = 0; index < samples.length - 1; index += 1) {
@@ -646,7 +651,7 @@ export function offsetEntities(context: SketchEditContext, ids: readonly string[
         if (typeof made === "string") return reject(made, [entity.id]);
         added.push(made);
       } else {
-        return reject(`Offset applies to lines, arcs, circles, rectangles, ellipses and splines; a ${entity.kind} cannot be offset.`, [entity.id]);
+        return reject(`Offset applies to lines, arcs, circles, rectangles, ellipses, splines and conics; a ${entity.kind} cannot be offset.`, [entity.id]);
       }
     }
   }

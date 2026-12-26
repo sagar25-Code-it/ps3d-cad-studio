@@ -1,5 +1,6 @@
 import type { SketchEntity, Vec2 } from "../../workbench-core/src/index.js";
 import { sampleArc, sampleSpline } from "./curve-sampling.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 import { entityPoints } from "./index.js";
 import { nearestEntityId, type SketchEditContext, type SketchEditPlan } from "./edit-tools.js";
 import { distanceToEntity } from "./select-other.js";
@@ -38,6 +39,7 @@ export function outlineSamples(entity: SketchEntity): readonly Vec2[] {
     case "rectangle": return lerpPolyline(entityPoints(entity), true, 32);
     case "arc": return lerpPolyline(sampleArc(entity.start, entity.mid, entity.end), false, 3);
     case "spline": return lerpPolyline(sampleSpline(entity.fitPoints, 24), false, 2);
+    case "conic": return lerpPolyline(sampleConic(entity).points, false, 2);
     case "circle": return Array.from({ length: 180 }, (_, index): Vec2 => [entity.center[0] + entity.radiusMm * Math.cos((index / 180) * Math.PI * 2), entity.center[1] + entity.radiusMm * Math.sin((index / 180) * Math.PI * 2)]);
     case "ellipse": {
       const radians = (entity.rotationDeg * Math.PI) / 180;

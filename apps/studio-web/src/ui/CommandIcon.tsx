@@ -96,6 +96,8 @@ function geometry(name: string): React.ReactNode {
     case "rectangle": return <rect x="4" y="6" width="16" height="12" rx="1.5" />;
     case "circle": return <circle cx="12" cy="12" r="7" />;
     case "arc": return <><path d="M5 17A10 10 0 0 1 19 7" /><circle cx="5" cy="17" r="1.2" /><circle cx="19" cy="7" r="1.2" /></>;
+    // The Conic Curve: the curve between its two ends, with the dashed legs that meet at the apex.
+    case "conic": return <><path d="M5 18Q12 5 19 18" /><path d="M5 18 12 5 19 18" opacity=".4" strokeDasharray="2 2.4" /><circle cx="5" cy="18" r="1.2" /><circle cx="19" cy="18" r="1.2" /><circle cx="12" cy="5" r="1" /></>;
     case "cancel": return <><path d="M6 6l12 12M18 6 6 18" /><circle cx="12" cy="12" r="9" /></>;
     case "plane": case "grid": return <><path d="M4 7h16M4 12h16M4 17h16M7 4v16M12 4v16M17 4v16" /></>;
     case "dimension": return <><path d="M5 6v12M19 6v12M5 12h14" /><path d="m8 9-3 3 3 3m8-6 3 3-3 3" /></>;

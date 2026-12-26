@@ -60,7 +60,7 @@ export function diagnoseArrangement(arrangement: Arrangement, sketch: Pick<Workb
   }
 
   // Free ends: a vertex only one curve reaches.
-  const curvesThatClose = new Set(entities.filter((entity) => entity.kind === "arc" || entity.kind === "spline").map((entity) => entity.id));
+  const curvesThatClose = new Set(entities.filter((entity) => entity.kind === "arc" || entity.kind === "spline" || entity.kind === "conic").map((entity) => entity.id));
   const freeEnds = arrangement.vertices.map((vertex, index) => ({ vertex, index })).filter((item) => item.vertex.degree === 1);
   const used = new Set<number>();
   for (const end of freeEnds) {

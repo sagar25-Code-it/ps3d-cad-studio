@@ -59,7 +59,7 @@ export function applySymmetryExtras(constraint: WorkbenchSketchConstraint, entit
   const first = entities.get(firstId ?? "");
   const second = entities.get(secondId ?? "");
   if (first === undefined || second === undefined) return undefined;
-  if (!((first.kind === "spline" && second.kind === "spline") || (first.kind === "ellipse" && second.kind === "ellipse"))) return undefined;
+  if (!((first.kind === "spline" && second.kind === "spline") || (first.kind === "ellipse" && second.kind === "ellipse") || (first.kind === "conic" && second.kind === "conic"))) return undefined;
   const axis = axisOf(axisId, entities);
   if (axis === undefined) return "Symmetric needs an axis line as the last selection.";
   // The edited image drives its source; otherwise the source drives the image.
@@ -74,6 +74,11 @@ export function applySymmetryExtras(constraint: WorkbenchSketchConstraint, entit
     const wanted = straight <= crossed ? mirrored : [...mirrored].reverse();
     if (sameFitPoints(wanted, to.fitPoints)) return undefined;
     return { entity: { ...to, fitPoints: wanted }, note: `Mirrored spline ${to.id.replace(/^entity:/u, "")} follows ${from.id.replace(/^entity:/u, "")}` };
+  }
+  if (from.kind === "conic" && to.kind === "conic") {
+    // The ends and apex are held by the solver; rho is a constant of the curve, so the image takes the source's.
+    if (Math.abs(from.rho - to.rho) <= 1e-9) return undefined;
+    return { entity: { ...to, rho: from.rho }, note: `Mirrored conic ${to.id.replace(/^entity:/u, "")} takes the rho of ${from.id.replace(/^entity:/u, "")}` };
   }
   if (from.kind === "ellipse" && to.kind === "ellipse") {
     const angle = (Math.atan2(axis.end[1] - axis.start[1], axis.end[0] - axis.start[0]) * 180) / Math.PI;

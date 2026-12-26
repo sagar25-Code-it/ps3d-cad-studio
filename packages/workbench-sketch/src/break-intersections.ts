@@ -1,4 +1,4 @@
-import { failure, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
+import { conicProblem, type ConicShape, conicSubArc, failure, nearestOnConic, type SketchEntity, type SketchPointRef, type Vec2, type WorkbenchSketchConstraint } from "../../workbench-core/src/index.js";
 import { buildArrangement, type ArrangementEdge } from "./arrangement.js";
 import { arcCircle } from "./curve-sampling.js";
 import { editPlan, type SketchEditContext, type SketchEditResult } from "./edit-tools.js";
@@ -51,7 +51,7 @@ function subsample(points: readonly Vec2[], limit: number): Vec2[] {
 
 /** The two ends of a line or arc, which is all a joint with a broken curve can still name. */
 function endsOf(entity: SketchEntity): { readonly start: Vec2; readonly end: Vec2 } | undefined {
-  return entity.kind === "line" || entity.kind === "arc" ? { start: entity.start, end: entity.end } : undefined;
+  return entity.kind === "line" || entity.kind === "arc" || entity.kind === "conic" ? { start: entity.start, end: entity.end } : undefined;
 }
 
 const JOINT_TOLERANCE_MM = 0.05;
@@ -210,6 +210,18 @@ export function breakAtIntersections(context: SketchEditContext, ids?: readonly 
         const end = points[points.length - 1]!;
         const mid = points.length >= 3 ? middleOf(points) : midpointOnCircle(center, start, end, counterClockwise);
         created.push({ id: context.newId("entity"), kind: "arc", start, mid, end, ...base });
+      }
+    } else if (entity.kind === "conic") {
+      // Each piece is cut from the exact curve (a sub-arc of a rational quadratic is another conic), between the parameters of the piece's two ends.
+      for (const piece of ordered) {
+        const points = oriented(piece.edge);
+        const start = points[0]!;
+        const end = points[points.length - 1]!;
+        const from = nearestOnConic(entity, start).t;
+        const to = nearestOnConic(entity, end).t;
+        const sub = conicSubArc(entity, Math.min(from, to), Math.max(from, to));
+        const made: SketchEntity = { id: context.newId("entity"), kind: "conic", start, end, apex: sub.apex, rho: sub.rho, ...base };
+        created.push(conicProblem(made as ConicShape, 1e-6) === undefined ? made : { id: context.newId("entity"), kind: "line", start, end, ...base });
       }
     } else if (entity.kind === "spline") {
       for (const piece of ordered) {

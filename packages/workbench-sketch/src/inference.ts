@@ -1,6 +1,7 @@
 import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { ellipsePerpendicularFeet, ellipsePolyline, ellipseSegmentIntersections, ellipseTangentPointsFrom, nearestOnEllipse, type EllipseShape } from "./ellipse-geometry.js";
 import { entityPoints, sampleSpline } from "./index.js";
+import { sampleConic } from "../../workbench-core/src/conic-curve.js";
 import { tidyPoint } from "./clean-numbers.js";
 import { circleImplicit, ellipseImplicit, refineCrossing } from "./crossing-refine.js";
 
@@ -205,6 +206,10 @@ function primitivesOf(entity: SketchEntity): readonly Primitive[] {
     return samples.slice(1).map((sample, index): Primitive => ({ kind: "segment", a: samples[index]!, b: sample }));
   }
   if (entity.kind === "ellipse") return [{ kind: "ellipse", shape: entity }];
+  if (entity.kind === "conic") {
+    const samples = sampleConic(entity).points;
+    return samples.slice(1).map((sample, index): Primitive => ({ kind: "segment", a: samples[index]!, b: sample }));
+  }
   return [];
 }
 
@@ -390,6 +395,9 @@ function pointsOfInterest(entity: SketchEntity): readonly PointOfInterest[] {
     add("center", entity.center, "center");
   } else if (entity.kind === "spline") {
     entity.fitPoints.forEach((fit, index) => add("endpoint", fit, index === 0 ? "start" : index === entity.fitPoints.length - 1 ? "end" : "point"));
+  } else if (entity.kind === "conic") {
+    add("endpoint", entity.start, "start");
+    add("endpoint", entity.end, "end");
   } else if (entity.kind === "ellipse") {
     add("center", entity.center, "center");
     const radians = (entity.rotationDeg * Math.PI) / 180;
@@ -400,7 +408,7 @@ function pointsOfInterest(entity: SketchEntity): readonly PointOfInterest[] {
     add("quadrant", axisEnd(-entity.majorRadiusMm, 0), "point");
     add("quadrant", axisEnd(0, entity.minorRadiusMm), "point");
     add("quadrant", axisEnd(0, -entity.minorRadiusMm), "point");
-  } else {
+  } else if (entity.kind === "point") {
     add("endpoint", entity.point, "point");
   }
   return found;

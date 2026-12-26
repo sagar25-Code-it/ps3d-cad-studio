@@ -1,5 +1,5 @@
 import type { GeneralSolidBody, PartPreviewBody, SketchEntity, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
-import { designOf, isFormBody, isNewPrimitiveShape, isSurfaceBody, solidMetrics } from "../../../packages/workbench-core/src/index.js";
+import { conicClassOf, conicLengthMm, designOf, isFormBody, isNewPrimitiveShape, isSurfaceBody, solidMetrics } from "../../../packages/workbench-core/src/index.js";
 import { primitiveVolumeMm3 } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { detectSketchProfiles } from "../../../packages/workbench-sketch/src/index.js";
 
@@ -48,6 +48,7 @@ function sketchEntityMetrics(entity: SketchEntity): SelectionMetricsReading | un
   if (entity.kind === "ellipse") return { title: "Ellipse", metrics: [`Major: ${sigFigs(entity.majorRadiusMm)} mm · minor: ${sigFigs(entity.minorRadiusMm)} mm`, `Area: ${sigFigs(Math.PI * entity.majorRadiusMm * entity.minorRadiusMm)} mm² · tilt ${sigFigs(entity.rotationDeg)}°`] };
   if (entity.kind === "arc") { const { radius, angleDeg } = arcSweepDeg(entity); return { title: "Arc", metrics: [`Radius: ${sigFigs(radius)} mm`, `Sweep: ${sigFigs(angleDeg)}°`] }; }
   if (entity.kind === "spline") return { title: `Spline (${entity.fitPoints.length} fit points)`, metrics: [`Piecewise length: ~${sigFigs(splineLength(entity))} mm`] };
+  if (entity.kind === "conic") return { title: `Conic (${conicClassOf(entity.rho) === "ellipse" ? "ellipse arc" : conicClassOf(entity.rho) === "hyperbola" ? "hyperbola arc" : "parabola"})`, metrics: [`Rho: ${sigFigs(entity.rho)}`, `Length: ${sigFigs(conicLengthMm(entity))} mm`] };
   if (entity.kind === "point") return { title: "Point", metrics: [`At: ${sigFigs(entity.point[0])}, ${sigFigs(entity.point[1])} mm`] };
   return undefined;
 }

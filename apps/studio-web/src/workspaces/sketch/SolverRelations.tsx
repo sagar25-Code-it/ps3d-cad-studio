@@ -38,7 +38,7 @@ export interface SolverRelationsProps {
 
 const POINT_LABELS: Readonly<Record<SketchPointRef, string>> = {
   start: "Start", end: "End", mid: "Midpoint", center: "Centre", self: "Point", curve: "Curve",
-  "corner-0": "Corner 1", "corner-1": "Corner 2", "corner-2": "Corner 3", "corner-3": "Corner 4"
+  "corner-0": "Corner 1", "corner-1": "Corner 2", "corner-2": "Corner 3", "corner-3": "Corner 4", apex: "Apex"
 };
 
 const format = (value: number): string => String(Number(value.toFixed(3)));

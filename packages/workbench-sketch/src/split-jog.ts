@@ -591,6 +591,8 @@ function neighboursAt(sketch: WorkbenchSketch, target: Healable, point: Vec2, to
       const first = entity.fitPoints[0]!;
       const last = entity.fitPoints[entity.fitPoints.length - 1]!;
       if (dist(first, point) <= tolerance || dist(last, point) <= tolerance) blocked += 1;
+    } else if (entity.kind === "conic") {
+      if (dist(entity.start, point) <= tolerance || dist(entity.end, point) <= tolerance) blocked += 1;
     }
   }
   return { healable, blocked };
