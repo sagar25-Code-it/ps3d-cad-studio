@@ -133,6 +133,7 @@ import { sameTrimPreview, trimHoverPreview, type TrimPreview } from "../../../..
 import { ORIGIN_DIMENSION_POINT as ORIGIN_POINT, allDimensionPoints, dimensionHandles, defaultDimensionPoints, resolveDirectSketchDimension, solverPointRef, type DirectSketchDimension, type SketchDimensionPoint } from "./sketch/dimension-points.js";
 import { applyOf, circleDiameterApply, type DimensionApply } from "./sketch/dimension-requests.js";
 import { dimensionAllowsZero, readDimensionText } from "../../../../packages/workbench-sketch/src/dimension-text.js";
+import { useGestureMagnet } from "../gesture/gesture-hooks.js";
 
 type DrivingDimension = "length" | "width" | "height" | "radius" | "angle" | "arc-length" | "perimeter";
 type PlaneKey = "xy" | "xz" | "yz";
@@ -179,8 +180,8 @@ function planeKeyOf(plane: SketchDatumPlane): PlaneKey {
 }
 
 /** Reach, in screen pixels, of snapping, picking and "click the last point again to finish". */
-const SNAP_PIXELS = 9;
-const PICK_PIXELS = 10;
+const SNAP_PIXELS_MOUSE = 9;
+const PICK_PIXELS_MOUSE = 10;
 
 interface SketchWorkspaceProps {
   /** The unit lengths are shown and typed in; the sketch itself is always in millimetres. Absent means millimetres. */
@@ -424,7 +425,11 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     setSelectionBox(undefined);
   }, [props.tool, props.editTool, props.dimensionMode, zoomWindowMode, measureMode]);
   const [coarsePointer] = useState(() => { try { return window.matchMedia("(pointer: coarse)").matches; } catch { return false; } });
-  const hitSizes = canvasHitSizes(coarsePointer);
+  // Hand control (work mode) widens the reach of snapping and picking: the mouse values above, or the larger "magnetism" setting.
+  const magnet = useGestureMagnet(SNAP_PIXELS_MOUSE, PICK_PIXELS_MOUSE);
+  const SNAP_PIXELS = magnet.snapPx;
+  const PICK_PIXELS = magnet.pickPx;
+  const hitSizes = canvasHitSizes(coarsePointer || magnet.active);
   /** Centerpoint arc: how far the pointer has travelled round the centre since the start click, which fixes the arc's direction (it may pass 180 degrees). */
   const arcTrack = useRef<ArcSweepTrack | undefined>(undefined);
   /** Dynamic-input fields typed so far in the shape being drawn, so the finished shape can keep them as dimensions and relations. */

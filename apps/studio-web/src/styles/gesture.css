@@ -1,0 +1,219 @@
+/*
+ * Hand control (work mode): the dock, the HUD, the guide, the camera panel's fixed placement and its settings.
+ * Everything here is position: fixed and bounded by the window, so no ancestor with overflow can clip it, and nothing covers the
+ * ribbon, the timeline strip (z-index 30) or the command panel's OK button. Stacking: camera panel, launcher and guide 29 (under the
+ * command panel, 30, as the camera panel always was: nothing here can cover its OK), timeline 30, dock 40, status bar 41, dialogs
+ * 160, cursor ring 300 (it never takes pointer events, so it only has to be seen). Text is 12 px or more.
+ * Space: while the dock shows, the command panel is shortened so its bottom stays above the status bar and dock (--gesture-reserve),
+ * and its footer (the OK button) stays pinned at the bottom of the panel while the rest scrolls.
+ */
+.studio-app { --gesture-base: 44px; --gesture-reserve: 156px; }
+.studio-app[data-timeline="on"] { --gesture-base: 90px; }
+
+/* The camera panel and its launcher: fixed, placed from the canvas rectangle (inline custom properties), above the timeline strip. */
+.studio-app .camera-gesture-launcher.gesture-fixed {
+  position: fixed;
+  z-index: 29;
+  top: auto;
+  right: auto;
+  left: var(--gesture-left, 12px);
+  bottom: var(--gesture-bottom, 96px);
+  min-height: 36px;
+  font-size: 13px;
+}
+.studio-app .camera-gesture-panel.gesture-fixed {
+  position: fixed;
+  z-index: 29;
+  top: auto;
+  right: auto;
+  left: var(--gesture-left, 12px);
+  bottom: var(--gesture-bottom, 96px);
+  width: min(340px, calc(100vw - 24px));
+  max-height: max(180px, calc(100dvh - 208px - var(--gesture-bottom, 96px)));
+  overflow: auto;
+}
+/* In work mode the dock and its status bar take the strip above the timeline, so the panel sits above them. */
+.studio-app .camera-gesture-panel.gesture-fixed.work {
+  bottom: calc(var(--gesture-bottom, 96px) + 126px);
+  max-height: max(180px, calc(100dvh - 208px - var(--gesture-bottom, 96px) - 126px));
+}
+.studio-app .camera-gesture-panel .camera-mode-tabs { grid-template-columns: 1fr; }
+.studio-app .camera-gesture-panel .camera-mode-tabs button { min-height: 34px; font-size: 12px; }
+.studio-app .camera-gesture-panel .camera-actions button { font-size: 12px; }
+.studio-app .camera-gesture-panel .camera-feedback { font-size: 12px; }
+
+.studio-app .gesture-work-block { display: grid; gap: 8px; margin: 8px 9px 0; }
+.studio-app .gesture-work-state { margin: 0; color: #cfe3ec; font-size: 12px; line-height: 1.4; }
+.studio-app .gesture-work-state strong { color: #6fe0d0; }
+.studio-app .gesture-work-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio-app .gesture-work-actions button { flex: 1 1 auto; min-height: 34px; padding: 4px 8px; border: 1px solid #3f6579; border-radius: 6px; color: #dcecf2; background: #0f2a38; font-size: 12px; }
+.studio-app .gesture-work-actions button:hover:not(:disabled) { background: #16394b; }
+
+.studio-app .gesture-settings { display: grid; gap: 8px; margin: 0; padding: 8px; border: 1px solid #2f4f60; border-radius: 6px; color: #cfe0e8; background: #061019; font-size: 12px; }
+.studio-app .gesture-settings legend { padding: 0 4px; color: #6fe0d0; font-size: 12px; font-weight: 700; }
+.studio-app .gesture-settings-row { display: grid; gap: 3px; }
+.studio-app .gesture-settings-row > span { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.studio-app .gesture-settings-row output { color: #f3ca7c; font-weight: 700; }
+.studio-app .gesture-settings-row small { color: #8da8b3; font-size: 12px; line-height: 1.35; }
+.studio-app .gesture-settings-row input[type="range"] { width: 100%; min-height: 24px; accent-color: #44cfc3; }
+.studio-app .gesture-settings-choice { display: flex; gap: 6px; }
+.studio-app .gesture-settings-choice button { flex: 1 1 0; min-height: 34px; padding: 4px 8px; border: 1px solid #3f6579; border-radius: 6px; color: #dcecf2; background: #0f2a38; font-size: 12px; }
+.studio-app .gesture-settings-choice button[aria-pressed="true"] { border-color: #49c9d8; color: #fff; background: #17556a; }
+.studio-app .gesture-settings-check { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; }
+.studio-app .gesture-settings-check input { width: 18px; height: 18px; flex: 0 0 auto; }
+.studio-app .gesture-settings-reset { min-height: 32px; padding: 4px 8px; border: 1px solid #3f6579; border-radius: 6px; color: #dcecf2; background: #0f2a38; font-size: 12px; }
+
+/* While the dock shows, the command panel ends above the status bar and the dock, and its footer (OK) stays in view. The dock is
+   rendered only in work mode, so this costs the mouse nothing. */
+.studio-app:has(.gesture-dock) .command-panel {
+  max-height: min(calc(100% - 24px - var(--gesture-reserve)), calc(100dvh - 300px - var(--gesture-reserve)));
+  min-height: 0;
+}
+.studio-app:has(.gesture-dock) .command-panel footer {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: -12px;
+  padding: 6px 0 12px;
+  background: var(--panel, #22272c);
+}
+
+/* The dock: large buttons along the bottom of the work area, above the timeline strip. */
+.studio-app .gesture-dock {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: var(--gesture-base, 44px);
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  width: min(760px, calc(100vw - 32px));
+  padding: 8px;
+  overflow-x: auto;
+  border: 1px solid #3b5568;
+  border-radius: 10px;
+  background: #121d27f5;
+  box-shadow: 0 10px 28px #0009;
+}
+.studio-app .gesture-dock-button {
+  flex: 1 1 0;
+  min-width: 84px;
+  height: 64px;
+  padding: 4px 8px;
+  border: 1px solid #4a6a80;
+  border-radius: 8px;
+  color: #eef6fa;
+  background: linear-gradient(180deg, #27455a, #1b3446);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.studio-app .gesture-dock-button:hover:not(:disabled) { border-color: #63c7dc; background: linear-gradient(180deg, #2f5a73, #213f54); }
+.studio-app .gesture-dock-button:focus-visible { outline: 3px solid #f0b34a; outline-offset: 2px; }
+.studio-app .gesture-dock-finish { border-color: #4f9a77; background: linear-gradient(180deg, #276248, #1b4a36); }
+.studio-app .gesture-dock-undo { border-color: #8f7a4a; background: linear-gradient(180deg, #5b4d29, #43381d); }
+
+/* The status bar: the mode in large letters, the pose and a one-line hint. It sits directly above the dock. */
+.studio-app .gesture-status {
+  position: fixed;
+  z-index: 41;
+  left: 50%;
+  bottom: calc(var(--gesture-base, 44px) + 82px);
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "mode pose guide" "hint hint hint";
+  align-items: center;
+  gap: 2px 10px;
+  width: min(760px, calc(100vw - 32px));
+  max-height: 64px;
+  padding: 6px 10px;
+  border: 1px solid #3b5568;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  color: #dfeaf0;
+  background: #121d27f5;
+  font-size: 12px;
+}
+.studio-app .gesture-status.engaged { border-color: #3fae93; }
+.studio-app .gesture-status.refused { border-color: #e5484d; }
+.studio-app .gesture-mode { grid-area: mode; color: #f3ca7c; font-size: 18px; font-weight: 800; letter-spacing: 0.04em; }
+.studio-app .gesture-pose { grid-area: pose; overflow: hidden; color: #9fd6e4; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.studio-app .gesture-hint { grid-area: hint; overflow: hidden; font-size: 13px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.studio-app .gesture-status.refused .gesture-hint { color: #ffb4b0; }
+.studio-app .gesture-status-guide { grid-area: guide; min-height: 28px; padding: 2px 10px; border: 1px solid #4a6a80; border-radius: 6px; color: #eef6fa; background: #1f3a4c; font-size: 12px; }
+
+/* The cursor ring: never takes pointer events. */
+.studio-app .gesture-ring {
+  position: fixed;
+  z-index: 300;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 48px;
+  transform: translate(calc(var(--gesture-x, 0px) - 24px), calc(var(--gesture-y, 0px) - 24px));
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px #000c);
+}
+.studio-app .gesture-ring[hidden] { display: none; }
+.studio-app .gesture-ring svg { display: block; overflow: visible; }
+.studio-app .gesture-ring-base { fill: #ffffff14; stroke: #aeb9c2; stroke-width: 3; }
+.studio-app .gesture-ring-dwell { fill: none; stroke: #f5a623; stroke-width: 5; stroke-linecap: round; }
+.studio-app .gesture-ring[data-state="pressed"] .gesture-ring-base { fill: #2d8cff55; stroke: #3a96ff; }
+.studio-app .gesture-ring[data-state="dwell"] .gesture-ring-base { stroke: #f5a623; }
+.studio-app .gesture-ring.refused .gesture-ring-base { fill: #e5484d44; stroke: #ff4d52; }
+.studio-app .gesture-ring-label {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  color: #fff;
+  background: #101820e8;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* The guide: fixed, bounded by the window, scrolling inside. */
+.studio-app .gesture-guide {
+  position: fixed;
+  z-index: 29;
+  top: 208px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 32px));
+  /* Ends above the status bar and the dock (they take 160 px above the timeline strip). */
+  max-height: max(160px, calc(100dvh - 208px - var(--gesture-base, 44px) - 160px));
+  overflow: hidden;
+  border: 1px solid #aeb5ba;
+  border-radius: 8px;
+  color: #2c3237;
+  background: #f7f8f9;
+  box-shadow: 0 16px 48px #0008;
+  font-size: 13px;
+}
+.studio-app .gesture-guide > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #d3d8dc; }
+.studio-app .gesture-guide h2 { margin: 0; font-size: 15px; }
+.studio-app .gesture-guide h3 { margin: 12px 0 2px; font-size: 14px; }
+.studio-app .gesture-guide p { margin: 0 0 6px; color: #4b555d; font-size: 13px; line-height: 1.4; }
+.studio-app .gesture-guide-close { min-height: 32px; padding: 2px 12px; border: 1px solid #aeb5ba; border-radius: 6px; color: #2c3237; background: #fff; font-size: 13px; }
+.studio-app .gesture-guide-body { min-height: 0; padding: 4px 12px 12px; overflow: auto; overscroll-behavior: contain; }
+.studio-app .gesture-guide-start { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.studio-app .gesture-guide table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+.studio-app .gesture-guide th,
+.studio-app .gesture-guide td { padding: 4px 6px; border-bottom: 1px solid #e0e4e7; text-align: left; vertical-align: top; }
+.studio-app .gesture-guide thead th { color: #4b555d; font-weight: 700; }
+.studio-app .gesture-guide tbody th { width: 34%; font-weight: 600; }
+.studio-app .gesture-guide td:nth-child(2) { width: 16%; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .studio-app .gesture-guide { left: 16px; right: 16px; width: auto; }
+  .studio-app .gesture-dock-button { min-width: 72px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-app .gesture-ring.refused .gesture-ring-base { animation: gesture-refused 360ms ease-out 2; }
+  @keyframes gesture-refused { 50% { stroke-width: 6; } }
+}
