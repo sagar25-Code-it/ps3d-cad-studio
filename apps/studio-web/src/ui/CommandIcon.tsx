@@ -256,6 +256,7 @@ function geometry(name: string): React.ReactNode {
     case "suspension": return <><path d="M7 3v4m0 10v4M17 3v4m0 10v4M4 7h6l-6 3 6 3-6 4h6M14 7h6l-6 3 6 3-6 4h6" /></>;
     case "steering": return <><circle cx="12" cy="8" r="5" /><path d="M7 8h10M12 8v11M9 19h6M12 13l-4-3m4 3 4-3" /></>;
     case "brake": return <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="M12 4v5m0 6v5M4 12h5m6 0h5" /><path d="M16 6h4v6h-4" /></>;
+    case "path3d": return <><path d="M4 18c3-9 6 3 9-5s4-5 7-9" /><circle cx="4" cy="18" r="1.4" /><circle cx="13" cy="13" r="1.4" /><circle cx="20" cy="4" r="1.4" /><path d="M4 21h8M4 21v-3" /></>;
     case "hardpoint": return <><path d="M4 12h16M12 4v16" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="1" fill="currentColor" /></>;
     case "cg": return <><circle cx="12" cy="12" r="8" /><path d="M12 4v16M4 12h16" /><path d="M12 12 7 7a7 7 0 0 1 5-3zM12 12l5 5a7 7 0 0 1-5 3z" fill="currentColor" stroke="none" /></>;
     case "arrow-up": return <><path d="M12 20V4m-6 6 6-6 6 6" /></>;

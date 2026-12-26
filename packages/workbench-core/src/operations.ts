@@ -72,6 +72,7 @@ import {
 import { setDesignParameters, settleDesignExpressions } from "./design-parameters.js";
 import { materializeReference, validReferenceFeatureShape, type ReferenceFeature } from "./reference-feature.js";
 import { adoptLegacyReferences, followDesignPlanes, reconcileReferences, updateDesignReference } from "./reference-history.js";
+import { addCurve3D, curve3dItemProblem, followCurveProjections, toggleCurve3DVisibility } from "./curve3d-steps.js";
 import { failure, MAX_AUDIT_CHANGED_IDS, validateWorkbenchProject, validSketchPlaneFrame, validSketchPlaneTilt, WORKBENCH_LIMITS } from "./validation.js";
 import { sketchConstraintPayloadProblem } from "./constraint-payload.js";
 import { outlineBroken, outlineBrokenMessage } from "./sketch-outline-guard.js";
@@ -403,8 +404,8 @@ function validateWorkbenchOperationShape(rawInput: unknown): WorkbenchResult<Wor
       const feature = input.feature as unknown as ReferenceFeature;
       const probe = materializeReference(feature, true);
       const valid = feature.reference.kind === "plane" ? validConstructionPlanePayload(probe) : feature.reference.kind === "axis" ? validConstructionAxisPayload(probe)
-        : feature.reference.kind === "point" ? validConstructionPointPayload(probe) : validPartPreviewBodyPayload(probe);
-      if (!valid) return invalidOperation(`The definition of ${feature.name} is outside what a ${feature.reference.kind === "primitive" ? "primitive" : "construction " + feature.reference.kind} supports (a finite value within the model's reach, and a shape that exists).`);
+        : feature.reference.kind === "point" ? validConstructionPointPayload(probe) : feature.reference.kind === "curve" ? curve3dItemProblem(probe) === undefined : validPartPreviewBodyPayload(probe);
+      if (!valid) return invalidOperation(feature.reference.kind === "curve" ? `The definition of ${feature.name} is refused: ${curve3dItemProblem(probe) ?? "it is not a 3D path or projection."}` : `The definition of ${feature.name} is outside what a ${feature.reference.kind === "primitive" ? "primitive" : "construction " + feature.reference.kind} supports (a finite value within the model's reach, and a shape that exists).`);
       break;
     }
     case "follow-design-planes":
@@ -537,6 +538,18 @@ function validateWorkbenchOperationShape(rawInput: unknown): WorkbenchResult<Wor
       break;
     case "rename-construction-point":
       if (!keys(input, [...common, "pointId", "name"]) || !stableId(input.pointId) || !shortText(input.name, 1, 120)) return invalidOperation("The construction-point rename is invalid.");
+      break;
+    case "add-curve3d": {
+      if (!keys(input, [...common, "curve"])) return invalidOperation("The 3D curve insertion needs exactly one curve.");
+      const problem = curve3dItemProblem(input.curve);
+      if (problem !== undefined) return invalidOperation(problem);
+      break;
+    }
+    case "toggle-curve3d-visibility":
+      if (!keys(input, [...common, "curveId"]) || !stableId(input.curveId)) return invalidOperation("The 3D curve ID is invalid.");
+      break;
+    case "follow-curves3d":
+      if (!keys(input, [...common, "results"]) || !boundedList(input.results, 64, isRecord) || input.results.some((entry) => !keys(entry, ["featureId", "strands", "missed"]) || !stableId(entry.featureId) || !Array.isArray(entry.strands) || !Array.isArray(entry.missed))) return invalidOperation("The projected-curve result lists steps with the strands and misses of each.");
       break;
     case "add-construction-ucs":
       if (!keys(input, [...common, "ucs"]) || !validConstructionUcsPayload(input.ucs)) return invalidOperation("The construction-UCS insertion is invalid.");
@@ -876,6 +889,9 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
     case "update-design-reference": return updateDesignReference(project, operation.feature);
     case "follow-design-planes": return followDesignPlanes(project, operation.frames);
     case "adopt-legacy-references": return adoptLegacyReferences(project);
+    case "add-curve3d": return addCurve3D(project, operation.curve);
+    case "toggle-curve3d-visibility": return toggleCurve3DVisibility(project, operation.curveId);
+    case "follow-curves3d": return followCurveProjections(project, operation.results);
     case "add-design-solid": return addDesignSolid(project, operation.feature, operation.body);
     case "update-design-solid": return updateDesignSolid(project, operation.feature, operation.body);
     case "regenerate-design": return regenerateDesign(project, operation.results, operation.sketchCurves);

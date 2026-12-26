@@ -38,8 +38,12 @@ export function validFeatureRefs(value: Record<string, unknown>): boolean {
   }
   if (Object.hasOwn(value, "sweepPath")) {
     const path = value.sweepPath;
-    if (value.kind !== "sweep" || !isRecord(path) || !exactly(path, ["sketchFeatureId", "entityIds"]) || !stable(path.sketchFeatureId)) return false;
-    if (!Array.isArray(path.entityIds) || path.entityIds.length < 1 || path.entityIds.length > 64 || path.entityIds.some((id) => typeof id !== "string" || id.length === 0 || id.length > 160)) return false;
+    if (value.kind !== "sweep" || !isRecord(path)) return false;
+    // A path that follows a 3D curve step: the curve's step id, and no sketch curves (or the name of the one strand of several to follow).
+    const onCurve = Object.hasOwn(path, "curve3d");
+    if (onCurve ? !exactly(path, ["sketchFeatureId", "entityIds", "curve3d"]) || path.curve3d !== true : !exactly(path, ["sketchFeatureId", "entityIds"])) return false;
+    if (!stable(path.sketchFeatureId)) return false;
+    if (!Array.isArray(path.entityIds) || path.entityIds.length < (onCurve ? 0 : 1) || path.entityIds.length > (onCurve ? 1 : 64) || path.entityIds.some((id) => typeof id !== "string" || id.length === 0 || id.length > 160)) return false;
     if (new Set(path.entityIds as readonly string[]).size !== path.entityIds.length) return false;
     // A path is either a chain or a straight direction, not both.
     if (Object.hasOwn(value, "sweepDirectionMm") || Object.hasOwn(value, "sweepPathEntityId")) return false;

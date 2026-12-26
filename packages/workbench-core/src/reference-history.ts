@@ -32,16 +32,16 @@ function fail(message: string, relatedIds: readonly string[], recovery: string, 
 
 const insertAt = <T>(items: readonly T[], index: number, item: T): readonly T[] => [...items.slice(0, index), item, ...items.slice(index)];
 
-const SPEC_KINDS: readonly ReferenceSpec["kind"][] = ["axis", "plane", "point", "primitive"];
+const SPEC_KINDS: readonly ReferenceSpec["kind"][] = ["axis", "plane", "point", "primitive", "curve"];
 
-type PartLists = Pick<PartIntent, "construction" | "constructionAxes" | "constructionPoints" | "previewBodies">;
-const KEY_OF: Readonly<Record<ReferenceSpec["kind"], keyof PartLists>> = { plane: "construction", axis: "constructionAxes", point: "constructionPoints", primitive: "previewBodies" };
+type PartLists = Pick<PartIntent, "construction" | "constructionAxes" | "constructionPoints" | "previewBodies" | "curves3d">;
+const KEY_OF: Readonly<Record<ReferenceSpec["kind"], keyof PartLists>> = { plane: "construction", axis: "constructionAxes", point: "constructionPoints", primitive: "previewBodies", curve: "curves3d" };
 
 const referenceSteps = (history: DesignHistory | undefined): readonly ReferenceFeature[] => (history?.features ?? []).filter(isReferenceFeature);
 
 function sameLists(a: WorkbenchProject, b: WorkbenchProject): boolean {
   return a.part.construction === b.part.construction && a.part.constructionAxes === b.part.constructionAxes
-    && a.part.constructionPoints === b.part.constructionPoints && a.part.previewBodies === b.part.previewBodies;
+    && a.part.constructionPoints === b.part.constructionPoints && a.part.previewBodies === b.part.previewBodies && a.part.curves3d === b.part.curves3d;
 }
 
 function withLists(project: WorkbenchProject, lists: Partial<Record<keyof PartLists, readonly ReferenceItem[]>>): WorkbenchProject {
@@ -63,7 +63,7 @@ export function syncReferenceItems(project: WorkbenchProject, previous: DesignHi
   const earlier = referenceSteps(previous);
   if (steps.length === 0 && earlier.length === 0) return project;
   const lists: Record<ReferenceSpec["kind"], readonly ReferenceItem[]> = {
-    plane: listFor(project, "plane"), axis: listFor(project, "axis"), point: listFor(project, "point"), primitive: listFor(project, "primitive")
+    plane: listFor(project, "plane"), axis: listFor(project, "axis"), point: listFor(project, "point"), primitive: listFor(project, "primitive"), curve: listFor(project, "curve")
   };
   const touched = new Set<ReferenceSpec["kind"]>();
   const stepIds = new Set(steps.map((step) => step.id));
@@ -188,7 +188,7 @@ export function adoptLegacyReferences(project: WorkbenchProject): DesignChange {
   if (legacy.length === 0) return fail("Every construction plane, axis, point and primitive is already a step of the timeline.", [], "Nothing to add.");
   const history = designOf(project);
   if (history.features.length + legacy.length > MAX_DESIGN_FEATURES) return fail(`The timeline has room for ${MAX_DESIGN_FEATURES - history.features.length} more steps, and ${legacy.length} items are waiting.`, [], "Delete steps you no longer need first.", "RESOURCE_LIMIT");
-  const emptied = withLists(project, { construction: [], constructionAxes: [], constructionPoints: [], previewBodies: [] });
+  const emptied = withLists(project, { construction: [], constructionAxes: [], constructionPoints: [], previewBodies: [], curves3d: [] });
   const adopted = adoptListChanges(emptied, project);
   const next = syncReferenceItems(adopted, project.design);
   return { ok: true, value: { project: next, changedIds: legacy.map((item) => item.id), summary: `Added ${legacy.length} construction ${legacy.length === 1 ? "item" : "items"} to the timeline.` } };
@@ -203,7 +203,7 @@ export function updateDesignReference(project: WorkbenchProject, feature: Design
   const history = designOf(project);
   const index = history.features.findIndex((candidate) => candidate.id === feature.id);
   const existing = history.features[index];
-  if (existing === undefined || !isReferenceFeature(existing)) return fail("The step to edit is not a construction plane, axis, point or primitive of the timeline.", [feature.id], "Pick one of those steps.", "BROKEN_REFERENCE");
+  if (existing === undefined || !isReferenceFeature(existing)) return fail("The step to edit is not a construction plane, axis, point, primitive or 3D curve of the timeline.", [feature.id], "Pick one of those steps.", "BROKEN_REFERENCE");
   if (!isReferenceFeature(feature) || feature.kind !== existing.kind || feature.reference.kind !== existing.reference.kind || feature.bodyId !== existing.bodyId) {
     return fail("A construction step keeps its kind and its identity when it is edited.", [feature.id], "Edit the numbers of the step, not what kind of step it is.");
   }

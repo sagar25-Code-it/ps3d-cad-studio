@@ -17,6 +17,7 @@ import { followSketchFace } from "./sketch-face-follow.js";
 import { followSketchProjections, projectionBodyIds } from "./sketch-projection-follow.js";
 import { buildLoftFeature, buildSweepFeature, needsSweepLoftBuilder, type SketchLookup } from "./sweep-loft-feature.js";
 import { sweepDirectionInDatumFrame } from "./sweep-direction.js";
+import { curveStepPath } from "./curve3d-follow.js";
 
 /**
  * Rebuilds the solids of the parametric timeline. The kernel is asynchronous, so the work happens here and its results
@@ -218,7 +219,9 @@ function clipMessage(text: string): string {
 
 /** Finds a sketch feature of the timeline by ID, for the sweeps and lofts that take curves or profiles from a sketch other than their own. */
 export function sketchLookupOf(history: ReturnType<typeof designOf>): SketchLookup {
-  return (featureId) => history.features.find((candidate): candidate is DesignSketchFeature => candidate.id === featureId && candidate.kind === "sketch");
+  const lookup = (featureId: string): DesignSketchFeature | undefined => history.features.find((candidate): candidate is DesignSketchFeature => candidate.id === featureId && candidate.kind === "sketch");
+  // A sweep along a 3D curve step reads the curve's points from the same history.
+  return Object.assign(lookup, { curvePath: (stepId: string, strandName?: string) => curveStepPath({ design: history }, stepId, strandName) });
 }
 
 /** The direction a sketch's solids rise in: its datum plane's normal, moved onto the sketch's tilt or three-point plane. */
@@ -629,6 +632,8 @@ export async function rebuildDependentsOfAll(project: WorkbenchProject, featureI
 export function hasModifiers(project: WorkbenchProject): boolean {
   return designOf(project).features.some((feature: DesignFeature) => modifiesBody(feature) || feature.kind === "pattern"
     || (feature.kind !== "sketch" && isToExtent(feature.extent))
+    // A projected 3D curve follows the sketches and solids it reads, and a sweep along a 3D curve follows the curve: both are replayed with the change.
+    || (feature.kind !== "sketch" && (feature.sweepPath?.curve3d === true || (feature.reference?.kind === "curve" && feature.reference.definition.kind === "projection")))
     || (feature.kind === "sketch" && (feature.sketch.planeFace !== undefined || projectionBodyIds(feature.sketch).length > 0)));
 }
 

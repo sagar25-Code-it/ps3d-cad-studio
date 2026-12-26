@@ -297,7 +297,12 @@ function checkSolidFeature(history: DesignHistory, feature: DesignSolidFeature, 
   const sketch = history.features.find((candidate) => candidate.id === feature.sketchFeatureId);
   // A hole, blend, pattern or body edit only carries the sketch ID of its body: if that sketch was deleted (the step was kept), the step can still be edited.
   if ((sketch === undefined || sketch.kind !== "sketch") && (usesSketchGeometry(feature) || sketch !== undefined)) return missing(feature.sketchFeatureId, "The feature must be built on a sketch feature in the timeline.");
-  for (const referenced of [feature.sweepPath?.sketchFeatureId, feature.loftSecondarySketchFeatureId]) {
+  // A sweep path is a sketch's curves, or (curve3d) a 3D curve step of the timeline.
+  if (feature.sweepPath?.curve3d === true) {
+    const pathStep = history.features.find((candidate) => candidate.id === feature.sweepPath!.sketchFeatureId);
+    if (pathStep === undefined || !isReferenceFeature(pathStep) || pathStep.reference.kind !== "curve") return missing(feature.sweepPath.sketchFeatureId, "The 3D curve this sweep follows is not in the timeline.");
+  }
+  for (const referenced of [feature.sweepPath?.curve3d === true ? undefined : feature.sweepPath?.sketchFeatureId, feature.loftSecondarySketchFeatureId]) {
     if (referenced !== undefined && !history.features.some((candidate) => candidate.id === referenced && candidate.kind === "sketch")) return missing(referenced, "The sketch this sweep or loft takes its path or second profile from is not in the timeline.");
   }
   const insertIndex = replacing ? history.features.findIndex((candidate) => candidate.id === feature.id) : history.rollbackIndex;

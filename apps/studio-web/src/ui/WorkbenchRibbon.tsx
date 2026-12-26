@@ -82,6 +82,8 @@ interface WorkbenchRibbonProps {
   readonly onAddConstructionBinder: (kind: "body" | "face" | "edge") => void;
   readonly onAddConstructionAxis: (mode: "two-points" | "point-and-direction" | "plane-intersection" | "perpendicular-to-plane" | "cylinder-axis") => void;
   readonly onAddConstructionPoint: (mode: "xyz" | "midpoint" | "axis-plane-intersection") => void;
+  /** The 3D path panel (points typed or picked in the view), or Project to surface (the curves of a sketch cast onto a surface). */
+  readonly onCurve3d: (command: "path" | "project") => void;
   readonly onEdgeFlange: () => void;
   /** Start the Part-environment Extrude or Revolve on a finished sketch (the E command). */
   readonly onPartCreate: (kind: "extrude" | "revolve") => void;
@@ -382,6 +384,8 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
         <RibbonButton icon="projection" label="Offset Plane" hint="base + distance" onClick={() => props.onAddConstructionPlane("offset")} />
         <RibbonButton icon="projection" label="Three-Point Plane" hint="3 points" onClick={() => props.onAddConstructionPlane("three-points")} />
         <RibbonButton icon="projection" label="Midplane" hint="between two offsets" onClick={() => props.onAddConstructionPlane("midplane")} />
+        <RibbonButton icon="path3d" label="3D Path" hint="click or type points" onClick={() => props.onCurve3d("path")} />
+        <RibbonButton icon="projection" label="Project to Surface" hint="sketch → plane · face · solid" onClick={() => props.onCurve3d("project")} />
       </RibbonPanel>
       <RibbonPanel label="Inspect" more={<>
         {props.zebra !== null && <RibbonButton icon="axes" label={`Zebra axis ${props.zebra.axis.toUpperCase()}`} hint="cycle X · Y · Z" onClick={() => props.onZebra({ ...props.zebra!, axis: props.zebra!.axis === "x" ? "y" : props.zebra!.axis === "y" ? "z" : "x" })} />}

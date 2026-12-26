@@ -44,6 +44,8 @@ import { validSketchObjectFields } from "./sketch-objects.js";
 import { createElectricalTemplate } from "./templates.js";
 import { validateDesignHistory } from "./design.js";
 import { referenceConsistencyProblem } from "./reference-feature.js";
+import { curve3dItemProblem } from "./curve3d-steps.js";
+import { CURVE3D_MAX_CURVES } from "./curve3d.js";
 import { MAX_EXPRESSION_LENGTH, parseExpression } from "./expressions.js";
 import {
   ELECTROMECHANICAL_CATALOG,
@@ -383,7 +385,7 @@ function validateConstraint(value: unknown, entityIds: ReadonlySet<string>): val
 
 function validatePart(value: unknown): WorkbenchResult<PartIntent> {
   const required = ["id", "name", "widthMm", "heightMm", "thicknessMm", "holeDiameterMm", "edgeTreatmentMm", "patternCount", "revolveAngleDeg"];
-  const optional = ["previewBodies", "modelUpdateSerial", "generalBodies", "construction", "constructionAxes", "constructionPoints", "constructionUcses", "constructionBinders", "templateVisible"];
+  const optional = ["previewBodies", "modelUpdateSerial", "generalBodies", "construction", "constructionAxes", "constructionPoints", "curves3d", "constructionUcses", "constructionBinders", "templateVisible"];
   if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key))
     || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
     || value.id !== "part:mounting-plate" || !shortText(value.name, 1, 120)
@@ -439,6 +441,15 @@ function validatePart(value: unknown): WorkbenchResult<PartIntent> {
     for (const point of value.constructionPoints) {
       if (!validateConstructionPoint(point) || pointIds.has(point.id)) return invalid("A construction point is invalid or duplicated.");
       pointIds.add(point.id);
+    }
+  }
+  if (Object.hasOwn(value, "curves3d") && (!Array.isArray(value.curves3d) || value.curves3d.length > CURVE3D_MAX_CURVES)) return invalid("The 3D curve collection is invalid.");
+  if (Array.isArray(value.curves3d)) {
+    const curveIds = new Set<string>();
+    for (const curve of value.curves3d) {
+      const problem = curve3dItemProblem(curve);
+      if (problem !== undefined || curveIds.has((curve as { readonly id: string }).id)) return invalid(problem === undefined ? "A 3D curve is duplicated." : `A 3D curve is invalid: ${problem}`);
+      curveIds.add((curve as { readonly id: string }).id);
     }
   }
   if (Object.hasOwn(value, "constructionUcses") && (!Array.isArray(value.constructionUcses) || value.constructionUcses.length > 64)) return invalid("The construction-UCS collection is invalid.");

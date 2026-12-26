@@ -1,5 +1,6 @@
 import type { BindableDimension, BindableField } from "./feature-bindings.js";
 import type { ReferenceSpec } from "./reference-feature.js";
+import { CURVE3D_FIELDS } from "./curve3d-fields.js";
 import type { DesignSolidFeature, Vec3 } from "./types.js";
 
 /**
@@ -182,5 +183,6 @@ export const REFERENCE_FIELDS: Readonly<Partial<Record<DesignSolidFeature["kind"
   "construction-plane": PLANE_FIELDS,
   "construction-axis": AXIS_FIELDS,
   "construction-point": POINT_FIELDS,
-  primitive: PRIMITIVE_FIELDS
+  primitive: PRIMITIVE_FIELDS,
+  curve3d: CURVE3D_FIELDS
 };

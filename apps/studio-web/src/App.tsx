@@ -10,7 +10,7 @@ import {
 import { parameterCommandId } from "../../../packages/commands/src/command-ids.js";
 import { parseNativeRevisionText, serializeNativeRevision } from "../../../packages/import-export/src/index.js";
 import { rememberDisplayUnit, unitToShow } from "./display-unit-memory.js";
-import { sweepPathParams } from "./sweep-path-ui.js";
+import { sweepCurveChoices, sweepPathParams } from "./sweep-path-ui.js";
 import {
   applyWorkbenchOperation,
   buildMasterCartItem,
@@ -252,6 +252,9 @@ import { PS3D_BRAND } from "./brand.js";
 import { inactiveReferenceIds, isReferenceKind, referenceStepOf } from "../../../packages/workbench-core/src/index.js";
 import { applyReferenceEdit } from "./reference-edit.js";
 import { planeFollowFrames, planeIdOfFrame, planeSketchFrame } from "./reference-follow.js";
+import { followCurves3d } from "./curve3d-follow.js";
+import { useCurve3dTools } from "./curve3d-tools.js";
+import { settleCurves3d } from "./curve3d-settle.js";
 
 type WithoutEnvelope<T> = T extends unknown ? Omit<T, "operationId" | "expectedRevision"> : never;
 type OperationIntent = WithoutEnvelope<WorkbenchOperation>;
@@ -540,6 +543,8 @@ export function App(): React.JSX.Element {
   const designHealth = useMemo(() => buildDesignHealthReport(project), [project]);
   // The finished sketches, offered as the source of a sweep path.
   const finishedSketches = useMemo(() => designOf(project).features.filter((feature): feature is DesignSketchFeature => feature.kind === "sketch"), [project.design]);
+  /** The 3D curve steps a sweep path may follow (typed 3D paths and projected curves). */
+  const sweepCurves = useMemo(() => sweepCurveChoices(project), [project.design]);
   // The model behind the working sketch (sketch-reference.ts). It depends on the sketch's plane, not on its curves, so drawing does not recompute it.
   const sketchReference = useMemo(
     () => project.activeWorkspace !== "sketch" ? EMPTY_REFERENCE_LAYER : sketchReferenceLayer({ sketch: project.sketch, bodies: project.part.generalBodies ?? [], sketches: finishedSketches, editingSketchId: designOf(project).editingSketchId }),
@@ -626,7 +631,9 @@ export function App(): React.JSX.Element {
     syncTimelineState();
   }, [syncTimelineState]);
 
-  const pushProject = useCallback((next: WorkbenchProject, persist = true): void => {
+  const pushProject = useCallback((pushed: WorkbenchProject, persist = true): void => {
+    // Projected 3D curves are worked out again from the sketches and solids of every new state (curve3d-follow.ts).
+    const next = followCurves3d(pushed);
     const history = projectHistoryRef.current.slice(0, projectHistoryIndexRef.current + 1);
     history.push(next);
     projectHistoryRef.current = history;
@@ -2989,7 +2996,7 @@ export function App(): React.JSX.Element {
       readonly sweepDirectionMm?: readonly [number, number, number];
       readonly sweepPathEntityId?: string;
       /** A chained path from this sketch or a finished one (see sweep-path-ui.ts). */
-      readonly sweepPathSource?: { readonly sketchId: string; readonly entityIds: readonly string[] };
+      readonly sweepPathSource?: { readonly sketchId: string; readonly entityIds: readonly string[]; readonly curve3d?: boolean };
       readonly sweepTwistDeg?: number;
       readonly sweepFrameTransport?: boolean;
       readonly loftTopScale?: number;
@@ -3026,7 +3033,7 @@ export function App(): React.JSX.Element {
     if (!Number.isFinite(valueMm) || valueMm <= 0) { setStatus("error"); setStatusText(operation === "revolve" ? "Enter a revolve angle between 1 and 360 degrees." : operation === "sweep" ? "Enter a positive sweep distance." : operation === "loft" ? "Enter a positive loft height." : "Enter a positive extrusion distance."); return; }
     if (operation === "sweep") {
       const direction = advancedParams?.sweepDirectionMm;
-      const pathId = advancedParams?.sweepPathEntityId ?? advancedParams?.sweepPathSource?.entityIds[0];
+      const pathId = advancedParams?.sweepPathEntityId ?? advancedParams?.sweepPathSource?.entityIds[0] ?? (advancedParams?.sweepPathSource?.curve3d === true ? advancedParams.sweepPathSource.sketchId : undefined);
       if ((pathId === undefined || pathId.length === 0) && (direction === undefined || Math.hypot(direction[0], direction[1], direction[2]) < 1e-6)) {
         setStatus("error"); setStatusText("Sweep: pick a path entity or enter a non-zero direction."); return;
       }
@@ -3118,7 +3125,7 @@ export function App(): React.JSX.Element {
       ...(target?.extent === "through-all" && operation === "extrude" && target.mode === "cut" ? { extent: "through-all" as const } : {}),
       ...(operation === "sweep" && advancedParams?.sweepDirectionMm !== undefined && (advancedParams.sweepPathEntityId === undefined || advancedParams.sweepPathEntityId === "") && advancedParams.sweepPathSource === undefined ? { sweepDirectionMm: advancedParams.sweepDirectionMm } : {}),
       ...(operation === "sweep" && advancedParams?.sweepPathEntityId !== undefined && advancedParams.sweepPathEntityId !== "" ? { sweepPathEntityId: advancedParams.sweepPathEntityId } : {}),
-      ...(operation === "sweep" && advancedParams?.sweepPathSource !== undefined ? sweepPathParams(advancedParams.sweepPathSource.sketchId, advancedParams.sweepPathSource.entityIds, sketchId) : {}),
+      ...(operation === "sweep" && advancedParams?.sweepPathSource !== undefined ? sweepPathParams(advancedParams.sweepPathSource.sketchId, advancedParams.sweepPathSource.entityIds, sketchId, advancedParams.sweepPathSource.curve3d === true) : {}),
       ...(operation === "sweep" && advancedParams?.sweepTwistDeg !== undefined ? { sweepTwistDeg: advancedParams.sweepTwistDeg } : {}),
       ...(operation === "sweep" && advancedParams?.sweepFrameTransport === true ? { sweepFrameTransport: true } : {}),
       ...(operation === "loft" && advancedParams?.loftRailEntityId !== undefined && advancedParams.loftRailEntityId !== "" ? { loftRailEntityId: advancedParams.loftRailEntityId } : {}),
@@ -3299,6 +3306,8 @@ export function App(): React.JSX.Element {
     if (hasModifiers(next) || hasModifiers(before) || forceReplay) {
       setStatus("working");
       setStatusText("Rebuilding the timeline…");
+      // Projected 3D curves read the sketches as they are now; a sweep along one is rebuilt from the curve's new result.
+      next = followCurves3d(next);
       const results = await replayAllBodies(next);
       if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
       const blocked = mustApply === undefined ? undefined : results.find((result) => result.featureId === mustApply && isRebuildFailure(result));
@@ -3314,6 +3323,9 @@ export function App(): React.JSX.Element {
             const third = applyWorkbenchOperation(next, { kind: "regenerate-design", results: [], sketchCurves: loose, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
             if (third.ok) next = third.value.project;
           }
+          // Projected 3D curves follow the solids that were just rebuilt (a sweep along one is rebuilt again).
+          next = await settleCurves3d(next);
+          if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
           const failed = results.filter(isRebuildFailure);
           if (failed.length > 0) summary = `${summary} ${failed.length} step${failed.length === 1 ? "" : "s"} could not be applied: ${failed[0]!.message}`;
           const noted = results.find((result) => isRebuildNote(result.message));
@@ -3331,6 +3343,12 @@ export function App(): React.JSX.Element {
     setStatusText(summary);
     return true;
   };
+
+  /** 3D path and Project to surface: the two docked panels, the picks and marker drags that feed them, and their commits (curve3d-tools.tsx). */
+  const curveTools = useCurve3dTools({
+    project, projectRef, viewportRef, pickRef, azimuthDeg: viewportState.azimuthDeg, elevationDeg: viewportState.elevationDeg,
+    commit: commitWithReplay, say: (message, failed = false) => { setStatus(failed ? "error" : "ready"); setStatusText(message); }, busy: status === "working", escapeFlags
+  });
 
   /** Face-driven edits (general shell, draft, offset region, replace face): pick faces in the viewport, then record a replayable step. */
   const bodyEditHandlers = createBodyEditHandlers({
@@ -3369,7 +3387,7 @@ export function App(): React.JSX.Element {
     // Sketches placed on construction planes first move onto the planes as they are now.
     const planeFrames = planeFollowFrames(before);
     const followedPlanes = planeFrames.length === 0 ? undefined : applyWorkbenchOperation(before, { kind: "follow-design-planes", frames: planeFrames, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: before.revision } as WorkbenchOperation);
-    const start = followedPlanes?.ok === true ? followedPlanes.value.project : before;
+    const start = followCurves3d(followedPlanes?.ok === true ? followedPlanes.value.project : before);
     const results = await replayAllBodies(start);
     if (projectRef.current !== before) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so Compute All was not applied. Run it again."); return; }
     let next = start;
@@ -3382,6 +3400,7 @@ export function App(): React.JSX.Element {
         const refreshed = applyWorkbenchOperation(next, { kind: "regenerate-design", results: [], sketchCurves: loose, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
         if (refreshed.ok) next = refreshed.value.project;
       }
+      next = await settleCurves3d(next);
     }
     if (next !== before) pushProject(next);
     const failed = results.filter(isRebuildFailure);
@@ -3475,6 +3494,8 @@ export function App(): React.JSX.Element {
       return;
     }
     if (feature.kind === "pattern") { openPatternEdit(feature); return; }
+    // A 3D path or a projected curve reopens its own panel with its points or its projection.
+    if (curveTools.edit(feature)) return;
     // Fillet / Chamfer, the general Shell and Hole reopen the same command panel they were created with (PT-06).
     const editedBody = (projectRef.current.part.generalBodies ?? []).find((candidate) => candidate.id === feature.bodyId);
     const bodyName = editedBody?.name;
@@ -4855,6 +4876,7 @@ export function App(): React.JSX.Element {
       onAddConstructionBinder={(kind) => void handleAddConstructionBinder(kind)}
       onAddConstructionAxis={handleAddConstructionAxis}
       onAddConstructionPoint={handleAddConstructionPoint}
+      onCurve3d={(command) => { if (command === "path") curveTools.startPath(); else curveTools.startProjection(selectedTimelineFeature?.kind === "sketch" ? selectedTimelineFeature.id : undefined); }}
       zebra={zebra}
       onZebra={(next) => {
         zebraRef.current = next;
@@ -4925,8 +4947,8 @@ export function App(): React.JSX.Element {
     />}
     {!renderStudioOpen && <section className="workbench-grid">
       {masterCartOpen && <MasterCartWorkspace assemblyComponentCount={project.assembly.components.length} onAdd={insertMasterCartItem} onMessage={setStatusText} />}
-      {!masterCartOpen && <ProjectTree project={project} selectedId={selectedId} selectedStepId={selectedTimelineFeature?.id ?? null} onSelectStep={toggleStep} revealSelectionRequest={treeRevealRequest} designHealth={designHealth} onSelect={routeSelection} onContextMenu={openTreeContextMenu} onOpenItem={openTreeItem} renameRequest={treeRenameRequest} onRenameStep={(feature, name) => { applyProjectOperation({ kind: "rename-design-feature", featureId: feature.id, name }); }} onRenameBody={(bodyId, name) => { applyProjectOperation({ kind: "rename-general-body", bodyId, name }); }} onToggleSketch={(feature, shown) => { applyProjectOperation({ kind: "set-design-sketch-visibility", featureId: feature.id, visible: shown }); }} onAdoptLegacy={() => { applyProjectOperation({ kind: "adopt-legacy-references" }); }} displayUnit={unitToShow(project, document.displayUnit)} onUnit={(unit) => { void guard(changeUnit(unit), "Changing the unit"); }} {...(isThreeDimensional ? { onView: (view: NamedViewId) => { const named = namedViewById(view); if (named !== undefined) setViewportOrientation(named.orientation); } } : {})} onToggleBody={(bodyId, kind) => { applyProjectOperation(kind === "general" ? { kind: "toggle-general-body-visibility", bodyId } : { kind: "toggle-part-preview-body-visibility", bodyId }); }} />}
-      {!masterCartOpen && project.activeWorkspace === "sketch" && <SketchWorkspace displayUnit={unitToShow(project, document.displayUnit)} finishedSketches={finishedSketches} reference={sketchReference} workingTimelineId={designOf(project).editingSketchId} projectId={project.id} sketch={project.sketch} tool={sketchTool} dimensionMode={sketchDimensionMode} cancelVersion={sketchCancelVersion} selectedId={selectedId} onSelect={setSelectedId} onAddEntity={(entity: SketchEntity) => applyProjectOperation({ kind: "add-sketch-entity", entity })} onDeleteEntity={(entityId) => { if (applyProjectOperation({ kind: "delete-sketch-entity", entityId })) setSelectedId(null); }} onAddConstraint={(constraint: WorkbenchSketchConstraint) => applyProjectOperation({ kind: "add-sketch-constraint", constraint })} onDeleteConstraint={(constraintId) => applyProjectOperation({ kind: "delete-sketch-constraint", constraintId })} onSetDimension={(entityId, dimension, valueMm, extra) => setSketchDimension(entityId, dimension, valueMm, extra)} constraintExtras={{ revision: project.revision, pierceHits: () => listPierceHits(project), pierceRefresh: () => { const edit = pierceRefreshEdit(project); if (edit === undefined) return undefined; const { kind: _kind, ...plan } = edit; return plan; }, pierceUnresolved: () => refreshPierceConstraints(project).unresolved }} onToggleConstruction={(entityId) => applyProjectOperation({ kind: "toggle-sketch-construction", entityId })} onToggleVisibility={(entityId) => applyProjectOperation({ kind: "toggle-sketch-entity-visibility", entityId })} viewportState={viewportState} onNavigationMode={setViewportNavigation} onSelectionFilter={setViewportSelectionFilter} onOrientation={setViewportOrientation} onViewAngles={setViewportAngles} onProjection={setViewportProjection} onGrid={setViewportGrid} onAxes={setViewportAxes} fitSerial={sketchFitSerial} onContextMenu={openRadialContextMenu} onMessage={(text) => setStatusText(friendlySketchText(text, [projectRef.current.sketch]))} optionsRevealRequest={sketchOptionsRevealRequest} solidBodies={(project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name }))} targetBodies={project.part.generalBodies ?? []} onCreateSolid={(profileId, plane, operation, valueMm, edge, direction, target, advancedParams) => guard(createGeneralSolid(profileId, plane, operation, valueMm, edge, direction, target, advancedParams), "Creating the solid")} previewSolidValue={previewSolidValue} onChangePlane={() => openSketchPlaneDialog("set")} onDisplayUnit={(unit) => guard(changeUnit(unit), "Changing the unit")} editTool={sketchEditTool} showMovable={sketchShowMovable} checkOpen={sketchCheckOpen} request={sketchRequest} onConstraintToolChange={setSketchConstraintTool} onProjectBody={() => runSketchCommand("project-body", "with the Project key")} onApplyEdit={(plan: SketchEditPlan) => applyProjectOperation({ kind: "apply-sketch-edit", ...plan })} onSetSuppressed={(constraintIds, suppressed) => applyProjectOperation({ kind: "set-sketch-constraints-suppressed", constraintIds, suppressed })} onPlaceDimensionLabel={(constraintId, offsetPx) => applyProjectOperation({ kind: "set-sketch-dimension-label", constraintId, offsetPx })} onCloseEditTool={() => { setSketchEditTool(null); setStatusText("Sketch edit tool closed."); }} onCloseCheck={() => setSketchCheckOpen(false)} onActivateTool={(tool) => activateSketchTool(tool, "from the keyboard")} onActivateDimension={() => activateSketchDimension("from the keyboard")} onExitDimension={() => { setSketchDimensionMode(false); setStatusText("Sketch Dimension finished."); }} onActivateEditTool={(tool) => activateSketchEdit(tool, "from the keyboard")} onFinishSketch={() => guard(finishSketch(), "Finishing the sketch")} onCancelSketch={cancelSketch} onSelectionCount={setSketchSelectionCount} evaluateText={(text) => evaluateTextInDesign(designOf(project), text, project.sketch)} />}
+      {!masterCartOpen && <ProjectTree project={project} selectedId={selectedId} selectedStepId={selectedTimelineFeature?.id ?? null} onSelectStep={toggleStep} revealSelectionRequest={treeRevealRequest} designHealth={designHealth} onSelect={routeSelection} onContextMenu={openTreeContextMenu} onOpenItem={openTreeItem} renameRequest={treeRenameRequest} onRenameStep={(feature, name) => { applyProjectOperation({ kind: "rename-design-feature", featureId: feature.id, name }); }} onRenameBody={(bodyId, name) => { applyProjectOperation({ kind: "rename-general-body", bodyId, name }); }} onToggleSketch={(feature, shown) => { applyProjectOperation({ kind: "set-design-sketch-visibility", featureId: feature.id, visible: shown }); }} onToggleCurve3d={(curveId) => { applyProjectOperation({ kind: "toggle-curve3d-visibility", curveId }); }} onAdoptLegacy={() => { applyProjectOperation({ kind: "adopt-legacy-references" }); }} displayUnit={unitToShow(project, document.displayUnit)} onUnit={(unit) => { void guard(changeUnit(unit), "Changing the unit"); }} {...(isThreeDimensional ? { onView: (view: NamedViewId) => { const named = namedViewById(view); if (named !== undefined) setViewportOrientation(named.orientation); } } : {})} onToggleBody={(bodyId, kind) => { applyProjectOperation(kind === "general" ? { kind: "toggle-general-body-visibility", bodyId } : { kind: "toggle-part-preview-body-visibility", bodyId }); }} />}
+      {!masterCartOpen && project.activeWorkspace === "sketch" && <SketchWorkspace displayUnit={unitToShow(project, document.displayUnit)} finishedSketches={finishedSketches} pathCurves3d={sweepCurves} reference={sketchReference} workingTimelineId={designOf(project).editingSketchId} projectId={project.id} sketch={project.sketch} tool={sketchTool} dimensionMode={sketchDimensionMode} cancelVersion={sketchCancelVersion} selectedId={selectedId} onSelect={setSelectedId} onAddEntity={(entity: SketchEntity) => applyProjectOperation({ kind: "add-sketch-entity", entity })} onDeleteEntity={(entityId) => { if (applyProjectOperation({ kind: "delete-sketch-entity", entityId })) setSelectedId(null); }} onAddConstraint={(constraint: WorkbenchSketchConstraint) => applyProjectOperation({ kind: "add-sketch-constraint", constraint })} onDeleteConstraint={(constraintId) => applyProjectOperation({ kind: "delete-sketch-constraint", constraintId })} onSetDimension={(entityId, dimension, valueMm, extra) => setSketchDimension(entityId, dimension, valueMm, extra)} constraintExtras={{ revision: project.revision, pierceHits: () => listPierceHits(project), pierceRefresh: () => { const edit = pierceRefreshEdit(project); if (edit === undefined) return undefined; const { kind: _kind, ...plan } = edit; return plan; }, pierceUnresolved: () => refreshPierceConstraints(project).unresolved }} onToggleConstruction={(entityId) => applyProjectOperation({ kind: "toggle-sketch-construction", entityId })} onToggleVisibility={(entityId) => applyProjectOperation({ kind: "toggle-sketch-entity-visibility", entityId })} viewportState={viewportState} onNavigationMode={setViewportNavigation} onSelectionFilter={setViewportSelectionFilter} onOrientation={setViewportOrientation} onViewAngles={setViewportAngles} onProjection={setViewportProjection} onGrid={setViewportGrid} onAxes={setViewportAxes} fitSerial={sketchFitSerial} onContextMenu={openRadialContextMenu} onMessage={(text) => setStatusText(friendlySketchText(text, [projectRef.current.sketch]))} optionsRevealRequest={sketchOptionsRevealRequest} solidBodies={(project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name }))} targetBodies={project.part.generalBodies ?? []} onCreateSolid={(profileId, plane, operation, valueMm, edge, direction, target, advancedParams) => guard(createGeneralSolid(profileId, plane, operation, valueMm, edge, direction, target, advancedParams), "Creating the solid")} previewSolidValue={previewSolidValue} onChangePlane={() => openSketchPlaneDialog("set")} onDisplayUnit={(unit) => guard(changeUnit(unit), "Changing the unit")} editTool={sketchEditTool} showMovable={sketchShowMovable} checkOpen={sketchCheckOpen} request={sketchRequest} onConstraintToolChange={setSketchConstraintTool} onProjectBody={() => runSketchCommand("project-body", "with the Project key")} onApplyEdit={(plan: SketchEditPlan) => applyProjectOperation({ kind: "apply-sketch-edit", ...plan })} onSetSuppressed={(constraintIds, suppressed) => applyProjectOperation({ kind: "set-sketch-constraints-suppressed", constraintIds, suppressed })} onPlaceDimensionLabel={(constraintId, offsetPx) => applyProjectOperation({ kind: "set-sketch-dimension-label", constraintId, offsetPx })} onCloseEditTool={() => { setSketchEditTool(null); setStatusText("Sketch edit tool closed."); }} onCloseCheck={() => setSketchCheckOpen(false)} onActivateTool={(tool) => activateSketchTool(tool, "from the keyboard")} onActivateDimension={() => activateSketchDimension("from the keyboard")} onExitDimension={() => { setSketchDimensionMode(false); setStatusText("Sketch Dimension finished."); }} onActivateEditTool={(tool) => activateSketchEdit(tool, "from the keyboard")} onFinishSketch={() => guard(finishSketch(), "Finishing the sketch")} onCancelSketch={cancelSketch} onSelectionCount={setSketchSelectionCount} evaluateText={(text) => evaluateTextInDesign(designOf(project), text, project.sketch)} />}
       {!masterCartOpen && isThreeDimensional && <section className="workspace-canvas model-stage" aria-label={`${project.activeWorkspace} three-dimensional viewport`}>
         <canvas ref={canvasRef} className="model-canvas" role="img" aria-label={`Interactive ${project.activeWorkspace} preview`} />
         <div ref={cameraCursorRef} className="camera-cad-cursor" hidden aria-hidden="true"><i /><span>INDEX</span></div>
@@ -5087,6 +5109,7 @@ export function App(): React.JSX.Element {
     <SketchPlaneDialog unit={unitToShow(project, document.displayUnit)} open={sketchPlaneDialogOpen} initialPlane={project.sketch.plane === "datum:xz" ? "xz" : project.sketch.plane === "datum:yz" ? "yz" : "xy"} initialOffsetMm={sketchPlaneDialogMode === "new" ? 0 : project.sketch.planeOffsetMm ?? 0} initialTilt={sketchPlaneDialogMode === "new" ? undefined : project.sketch.planeTilt} anglePlanes={anglePlaneOptions} framePlanes={framePlaneOptions} faces={sketchFaceOptions} existingPlanes={existingSketchPlanes(designOf(project).features, project.sketch)} mode={sketchPlaneDialogMode} {...(sketchPlaneDialogMode === "new" && (project.part.generalBodies ?? []).some((body) => body.visible) ? { onPickFace: () => guard(pickFaceForSketch(), "Picking a face for the sketch") } : {})} currentPlaneChip={describeSketchPlane(project.sketch).chip} {...(sketchPlaneOffered ? { onContinue: () => { setSketchPlaneDialogOpen(false); switchWorkspace("sketch"); } } : {})} onConfirm={confirmSketchPlane} onClose={() => setSketchPlaneDialogOpen(false)} />
     <AboutDialog open={aboutOpen} update={buildUpdate} onClose={() => setAboutOpen(false)} />
     <ChangeParametersDialog open={parametersOpen} project={project} busy={status === "working"} onApply={changeParameters} onClose={() => setParametersOpen(false)} />
+    {curveTools.panels}
     <FeatureEditDialog feature={featureEdit} project={project} busy={status === "working"} escapeFlags={escapeFlags} onApply={(next) => void updateTimelineSolid(next)} onClose={() => setFeatureEdit(undefined)} onPreview={setDockPreview} valueBridge={dockBridge} previewNote={partPreview.note} />
     <BendTableDialog
       open={bendTableBodyId !== undefined}

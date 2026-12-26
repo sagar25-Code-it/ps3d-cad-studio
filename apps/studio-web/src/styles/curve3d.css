@@ -1,0 +1,19 @@
+/* 3D path and Project to surface panels (docked at the window's right edge like Edit feature: bounded by the window, scrolling inside). */
+.studio-app .curve3d-panel .save-project-content { overflow-y: auto; overflow-x: hidden; }
+.studio-app .curve3d-rows { display: grid; gap: 0.25rem; min-width: 0; }
+.studio-app .curve3d-row { display: grid; grid-template-columns: 1.4rem repeat(3, minmax(0, 1fr)) 1.9rem; align-items: center; gap: 0.25rem; min-width: 0; }
+.studio-app .curve3d-row > input { min-width: 0; width: 100%; padding: 0.3rem 0.35rem; border: 1px solid #aeb5bb; border-radius: 5px; background: #fff; font: inherit; font-size: 12.5px; }
+.studio-app .curve3d-row > button { display: grid; width: 1.9rem; min-height: 1.9rem; padding: 0; place-items: center; border: 1px solid #c5ccd2; border-radius: 5px; color: #b02a1c; background: #fff; }
+.studio-app .curve3d-row > button .command-icon { width: 15px; height: 15px; }
+.studio-app .curve3d-head { color: #5d6a73; font-size: 12px; letter-spacing: 0.02em; }
+.studio-app .curve3d-index { color: #5d6a73; font-size: 12px; text-align: right; }
+.studio-app .curve3d-check { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; font-size: 12.5px; }
+.studio-app .curve3d-check > input[type="checkbox"] { width: auto; margin: 0; }
+.studio-app .curve3d-check > .curve3d-step { width: 4.5rem; min-width: 0; padding: 0.25rem 0.35rem; border: 1px solid #aeb5bb; border-radius: 5px; background: #fff; font: inherit; font-size: 12.5px; }
+.studio-app .curve3d-pick { display: grid; gap: 0.4rem; margin: 0; padding: 0.4rem 0.5rem; border: 1px solid #d3d9de; border-radius: 6px; min-width: 0; }
+.studio-app .curve3d-pick > legend { padding: 0 0.25rem; }
+.studio-app .curve3d-triple { display: grid; gap: 0.2rem; min-width: 0; }
+.studio-app .curve3d-triple > span { font-size: 12.5px; }
+.studio-app .curve3d-triple > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem; }
+.studio-app .curve3d-triple input { min-width: 0; width: 100%; padding: 0.3rem 0.35rem; border: 1px solid #aeb5bb; border-radius: 5px; background: #fff; font: inherit; font-size: 12.5px; }
+.studio-app .curve3d-missed { display: grid; gap: 0.15rem; margin: 0; padding: 0 0 0 1.1rem; color: #8f2a1f; font-size: 12px; }
