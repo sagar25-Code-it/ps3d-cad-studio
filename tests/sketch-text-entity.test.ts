@@ -323,7 +323,7 @@ export const sketchTextEntityTests: readonly TestCase[] = [
       assert(run(project, { kind: "add-sketch-entity", entity: { ...base, letterSpacing: 0.2, lineHeight: 2 } }).ok, "letter spacing and line height are optional fields");
       assert(run(project, { kind: "add-sketch-entity", entity: { ...textOf("Hi", { font: "stroke" }), boldMm: 0.5 } }).ok, "a bold stroke offset is accepted");
       assert(run(project, { kind: "add-sketch-entity", entity: { id: "entity:c", kind: "circle", center: [0, 0], radiusMm: 5, construction: false } }).ok, "a circle is still accepted");
-      const unknownKind = run(project, { kind: "add-sketch-entity", entity: { id: "entity:u", kind: "conic", construction: false } as unknown as SketchEntity });
+      const unknownKind = run(project, { kind: "add-sketch-entity", entity: { id: "entity:u", kind: "hexagon", construction: false } as unknown as SketchEntity });
       assert(!unknownKind.ok && /text/u.test(unknownKind.diagnostics[0]!.message), "the unknown-kind message lists text among the kinds");
     }
   },
