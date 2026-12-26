@@ -560,3 +560,45 @@ Avoided, because they would make the environment worse:
 - The starter's profile detection (a bounding-box rule the research itself calls an MVP shortcut): PS3D's region engine is already the planar-arrangement method the research recommends instead.
 
 Open from the blueprint, not started: 3D sketch and projection onto surfaces (v3 in the blueprint, out of scope here), a conic curve tool, sketch text as editable fonts.
+
+## Hand control, conic curves, sketch text and 3D paths (2026-12)
+
+Five packages built in parallel, then merged, gated and checked in the built app. The three sketch items in the line above ("Open from the blueprint, not started") are now built; the hand-gesture work is a new design (`docs/HAND_GESTURES.md`).
+
+### Hand control (work mode)
+
+- Design first: `docs/HAND_GESTURES.md` sets the rules (hands become the same pointer and key events as a mouse, the dominant hand points, the support hand moves the view), the pose vocabulary and the tuning defaults. The engine contract is `apps/studio-web/src/gesture/contract.ts`.
+- A pure engine (`gesture/pose.ts`, `roles.ts`, `one-euro.ts`, `mapping.ts`, `engine.ts`): frames of hand landmarks in, intents out (cursor, press, release, click, dwell, confirm, cancel, undo, redo, orbit, pan, zoom, roll, mode). No DOM, no clock of its own, so the same frames always give the same intents. 53 tests.
+- The app side: the camera worker now reports two hands (`configure`, `numHands`), `gesture/hand-tracker.ts` keeps a hand's id while it stays in view, `gesture/dispatch.ts` turns intents into pointer, wheel, context-menu and key events (pointer 1 for the hand, pointer 2 for the camera drag), and the third mode "Work" joins Orbit and Explode. A dock of 64 px buttons, a HUD with the pose and a dwell ring, a cheat sheet, settings (pointer hand, active zone, sensitivity, magnetism, swipe undo) and a 28 px magnetism for sketch picking.
+- Pinch = click, pinch and move = drag, pinch-middle = right click, thumbs-up = Enter, thumbs-down = Escape, palm swipe = undo/redo, support hand pinch = orbit (pan in a sketch), fist = pan, peace up/down = zoom, two hands = zoom, pan and roll. Open palm held half a second engages; the guide lists the rest.
+- `main.tsx` registers the engine with the registry, so work mode is live in the app (a server render has no engine, and the tests register their own stub).
+- A scripted feed (`window.dispatchEvent(new CustomEvent("ps3d:gesture-frames", { detail: { frames } }))`) drives the whole path without a camera, which is how this was checked in the built app.
+
+Checked in the built app (scripted frames, build 1cd920b, 1024x640): the open palm engaged, the pointer followed the hand, a pinch on the dock's Circle button activated the tool ("Center-diameter circle: click the centre"), a pinch on the canvas accepted the centre and a second pinch finished the circle ("Added center-diameter circle"). Two bugs were found this way and fixed:
+- A dwell (holding the hand still) clicked wherever the pointer was, so aiming at a curve placed a point, and a dwell on a button followed by a pinch fired twice. A dwell now presses controls only (`isDwellTarget`), and a pinch within 14 px of the spot a dwell just clicked is swallowed.
+- The camera panel floated over the sketch: it swallowed every pinch meant for the canvas and covered 43% of it at 1024x640. In work mode the panel is narrow (228 px), sits at the window edge, and lets the pointer through to the canvas; its own controls still take their clicks. 5% covered, and the layout probe reports no problems at 1024x640, 1280x650, 1366x768, 1536x730, 1920x1080 and 2560x1300.
+
+Not verified: no real camera was used. The pose thresholds are tuned on synthetic fixtures, not on a webcam, so the engage, pinch and swipe thresholds may need adjusting once they are tried by hand. Value scrub (turning a dimension with a pinch and twist) and hand-skeleton pictures in the cheat sheet are not built.
+
+### Conic curve tool
+
+- New sketch entity `conic`: start, end, apex (where the end tangents meet) and rho from 0.01 to 0.99 (below 0.5 an ellipse arc, 0.5 a parabola, above a hyperbola arc). Drawn as an exact rational quadratic Bezier, so the curve is the conic and not a spline fit of it.
+- Four-click tool (W) with a live rho drag and a shoulder handle; profiles and regions see it with exact areas, so an extrude or revolve through a conic profile is exact; coincident, fixed, point-on-curve, symmetric and tangent (at a jointed end) relations hold it; trim, break and offset work (an offset is a spline, which is the honest answer: the offset of a conic is not a conic); DXF writes a rational SPLINE, SVG a quadratic chain within tolerance.
+- Limits: Extend refuses a conic (there is no natural extension of a bounded conic arc), it cannot yet be a sweep path, and rho is a property of the curve, not a solver dimension. 22 tests.
+
+### Sketch text as editable fonts
+
+- New sketch entity `text`: the string (up to 200 characters), height 0.5 to 1000 mm, rotation, alignment, letter and line spacing, and a font that is either `stroke` (single-line letterforms, with an optional bold offset that turns each stroke into an outline) or `block` (closed outlines that make profiles, so text extrudes). The string stays editable: the letterforms are laid out when they are needed.
+- Two built-in fonts drawn for this (no network font, no font file): block lower case is small caps at 72%. Text panel with every setting, Apply, Explode to curves and Done; the dimension tool sets the height; DXF and SVG export the letterforms as geometry.
+- Limits: no hotkey (T is Trim), Mirror refuses text (a mirrored letter is not a letter), and the two fonts are the only ones. 30 tests.
+
+### 3D paths and Project to surface
+
+- New timeline reference feature `curve3d`: a path in space from typed or picked points, polyline or spline, open or closed. It is a timeline step, so it is edited, suppressed, reordered and rebuilt like any other.
+- Project to surface casts a sketch or a 3D curve onto a plane, a cylinder or a body's mesh along the surface normal, an axis or from a point, and follows the edits of what it was made from. A 3D curve can be a sweep rail ("Rail (3D curve, ...)"), which is what a busbar or a coolant hose centreline needs.
+- MCP: `ps3d_prepare_design_solid` takes solid.kind `curve3d`.
+- Limits: no intersection curve between two bodies, no 3D constraints (a 3D path is placed, not solved), and the new commands are not yet in the command catalogue, palette or hotkey list.
+
+### Sketch performance (found while gating)
+
+Snapping and select-other flattened every curve in the sketch on every pointer move, so a 500-curve sketch cost about 35 ms a move (over two frames). Each curve is now tested first against a box that is certain to hold it, found without sampling it (the control hull of each span: a Bezier, a Catmull-Rom span and a rational quadratic never leave it). The same pointer move costs about 7 ms, and a test checks each kind's box really holds its curve, so a snap can never be dropped by the shortcut.
