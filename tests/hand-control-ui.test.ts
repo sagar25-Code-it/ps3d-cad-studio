@@ -300,6 +300,21 @@ export const handControlUiTests: readonly TestCase[] = [
     }
   },
   {
+    name: "Engine install: the browser entry registers the real engine, so work mode is live in the app",
+    run: async () => {
+      const entry = readFileSync("apps/studio-web/src/main.tsx", "utf8");
+      assert(/registerGestureEngineFactory\(\(settings\) => createGestureEngine\(settings\)\)/u.test(entry), "main.tsx installs the engine factory");
+      assert(entry.includes('from "./gesture/engine.js"') && entry.includes('from "./gesture/engine-registry.js"'), "from the engine and the registry");
+      // The factory it installs really is an engine: the same call the entry makes, against the real engine.
+      const { createGestureEngine } = await import("../apps/studio-web/src/gesture/engine.js");
+      const engine = createGestureEngine({ workAreaWidthPx: 900, workAreaHeightPx: 600 });
+      assert(["step", "reset", "setSettings", "setMode"].every((name) => typeof (engine as unknown as Record<string, unknown>)[name] === "function"), "the real engine meets the contract the app calls");
+      // The tracker hands the engine the camera image as it came, so the engine's own mirroring (its default) is what the app wants.
+      const tracker = readFileSync("apps/studio-web/src/gesture/hand-tracker.ts", "utf8");
+      assert(/x is flipped back here/u.test(tracker), "and the tracker un-mirrors the worker's landmarks, so mirrorX stays at its default");
+    }
+  },
+  {
     name: "Styles: the hand-control sheet is loaded before the responsive sheet, is fixed-position and bounded, and stacks above the timeline (30) and below dialogs (160)",
     run: () => {
       const sheet = readFileSync("apps/studio-web/src/styles.css", "utf8");

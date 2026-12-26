@@ -2,6 +2,7 @@ import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/s
 import { ellipsePerpendicularFeet, ellipsePolyline, ellipseSegmentIntersections, ellipseTangentPointsFrom, nearestOnEllipse, type EllipseShape } from "./ellipse-geometry.js";
 import { entityPoints, sampleSpline } from "./index.js";
 import { sampleConic } from "../../workbench-core/src/conic-curve.js";
+import { splineSpanCount, splineSpanHermite } from "../../workbench-core/src/spline-curvature.js";
 import { tidyPoint } from "./clean-numbers.js";
 import { circleImplicit, ellipseImplicit, refineCrossing } from "./crossing-refine.js";
 
@@ -189,6 +190,63 @@ function arcPrimitive(start: Vec2, mid: Vec2, end: Vec2): Round | undefined {
   const sweep = wrap(Math.atan2(to[1] - circle.center[1], to[0] - circle.center[0]) - startAngle);
   return { kind: "round", center: circle.center, radius: circle.radius, startAngle, sweep, full: false };
 }
+
+/**
+ * A box that is certain to hold the whole curve, found without sampling it: the control hull of every span, which a Bezier (and so a
+ * Catmull-Rom span or a rational quadratic) never leaves. Snapping asks this of each curve first, so a pointer move on a sketch of
+ * hundreds of curves only flattens the handful of curves near the pointer instead of every spline in the sketch.
+ *
+ * Undefined means "no cheap box": the caller must then look at the curve itself, so a new kind is slow before it is wrong.
+ */
+export function coarseCurveBox(entity: SketchEntity): { readonly min: Vec2; readonly max: Vec2 } | undefined {
+  const of = (points: readonly Vec2[]): { readonly min: Vec2; readonly max: Vec2 } => {
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const [x, y] of points) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    return { min: [minX, minY], max: [maxX, maxY] };
+  };
+  if (entity.kind === "line") return of([entity.start, entity.end]);
+  if (entity.kind === "point") return of([entity.point]);
+  if (entity.kind === "rectangle") return of(entityPoints(entity));
+  if (entity.kind === "circle") return { min: [entity.center[0] - entity.radiusMm, entity.center[1] - entity.radiusMm], max: [entity.center[0] + entity.radiusMm, entity.center[1] + entity.radiusMm] };
+  if (entity.kind === "ellipse") {
+    const reach = Math.max(entity.majorRadiusMm, entity.minorRadiusMm);
+    return { min: [entity.center[0] - reach, entity.center[1] - reach], max: [entity.center[0] + reach, entity.center[1] + reach] };
+  }
+  if (entity.kind === "arc") {
+    // The arc lies on its circle, so the circle's box holds it (the three points alone would not, for a bulging arc).
+    const arc = arcPrimitive(entity.start, entity.mid, entity.end);
+    if (arc === undefined) return of([entity.start, entity.mid, entity.end]);
+    return { min: [arc.center[0] - arc.radius, arc.center[1] - arc.radius], max: [arc.center[0] + arc.radius, arc.center[1] + arc.radius] };
+  }
+  // A rational quadratic Bezier stays inside the triangle of its three control points, whatever rho is.
+  if (entity.kind === "conic") return of([entity.start, entity.apex, entity.end]);
+  if (entity.kind === "spline") {
+    if (entity.fitPoints.length < 3) return of(entity.fitPoints);
+    // Hermite to Bezier: the span from p1 to p2 stays inside the hull of p1, p1 + m1/3, p2 - m2/3 and p2.
+    const hull: Vec2[] = [];
+    const spans = splineSpanCount(entity.fitPoints);
+    for (let span = 0; span < spans; span += 1) {
+      const { p1, p2, m1, m2 } = splineSpanHermite(entity.fitPoints, span);
+      hull.push(p1, p2, [p1[0] + m1[0] / 3, p1[1] + m1[1] / 3], [p2[0] - m2[0] / 3, p2[1] - m2[1] / 3]);
+    }
+    return of(hull);
+  }
+  return undefined;
+}
+
+/** How far the point lies outside the box (0 when it is inside it). A curve inside the box is never nearer than this. */
+export function distanceOutsideBox(point: Vec2, box: { readonly min: Vec2; readonly max: Vec2 }): number {
+  const dx = Math.max(box.min[0] - point[0], 0, point[0] - box.max[0]);
+  const dy = Math.max(box.min[1] - point[1], 0, point[1] - box.max[1]);
+  return Math.hypot(dx, dy);
+}
+
+const NO_PRIMITIVES: readonly Primitive[] = [];
 
 function primitivesOf(entity: SketchEntity): readonly Primitive[] {
   if (entity.kind === "line") return [{ kind: "segment", a: entity.start, b: entity.end }];
@@ -526,7 +584,9 @@ export function inferSketchPoint(pointer: Vec2, sketch: WorkbenchSketch, options
       // Midpoints and quadrants line things up too (a level slot through the middle of a line, a hole level with a circle's side).
       alignmentSources.push(interest.point);
     }
-    const primitives = primitivesOf(entity);
+    // Curves far from the pointer are skipped before they are flattened: every primitive of such a curve would fail the box test below.
+    const coarse = coarseCurveBox(entity);
+    const primitives = coarse !== undefined && distanceOutsideBox(pointer, coarse) > tolerance * 1.5 ? NO_PRIMITIVES : primitivesOf(entity);
     for (const [index, primitive] of primitives.entries()) {
       if (boxDistance(pointer, primitive) > tolerance * 1.5) continue;
       nearby.push({ entity, primitive, index, count: primitives.length });

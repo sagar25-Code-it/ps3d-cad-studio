@@ -9,9 +9,11 @@ import {
   type SketchHotkeyContext, type SketchHotkeyInput
 } from "../packages/workbench-sketch/src/hotkeys.js";
 import { KEYMAP_STORAGE_KEY, loadKeymap, loadSnapAssist, saveKeymap, saveSnapAssist, type SettingsStorage } from "../packages/workbench-sketch/src/input-settings.js";
-import { inferSketchPoint } from "../packages/workbench-sketch/src/inference.js";
+import { coarseCurveBox, distanceOutsideBox, inferSketchPoint } from "../packages/workbench-sketch/src/inference.js";
 import { buildSketchEntity, requiredSketchPoints, type SketchTool } from "../packages/workbench-sketch/src/index.js";
 import { entitiesUnderPoint, nextInCycle } from "../packages/workbench-sketch/src/select-other.js";
+import { sampleArc, sampleSpline } from "../packages/workbench-sketch/src/index.js";
+import { sampleConic } from "../packages/workbench-core/src/conic-curve.js";
 import { buildPolygon, buildSlot, buildSlotOverall } from "../packages/workbench-sketch/src/shapes.js";
 import { DEFAULT_SNAP_ASSIST, anchorFor, anchorUseFor, assistedInference, snapAssistFromJson, type SnapAssistSettings } from "../packages/workbench-sketch/src/snap-assist.js";
 import { nextClickPrompt } from "../packages/workbench-sketch/src/tool-prompts.js";
@@ -711,6 +713,36 @@ export const sketchInputExtrasTests: readonly TestCase[] = [
       const typed = performance.now();
       for (let call = 0; call < 2000; call += 1) entry("line", [[0, 0]], [10, 10], { length: "2*5 mm", angle: "30" });
       assert((performance.now() - typed) / 2000 < 2, "typed entry through the expression engine is cheap");
+    }
+  },
+  {
+    name: "Snapping prefilter: the coarse box of every curve kind really holds the curve, so a far curve is skipped and a near one is never missed",
+    run: () => {
+      // A box that is too small would silently drop a snap, so each kind is checked against the curve it stands for.
+      const onCurve: { readonly entity: SketchEntity; readonly points: readonly Vec2[] }[] = [];
+      const spline: SketchEntity = { id: "entity:s", kind: "spline", fitPoints: [[0, 0], [10, 30], [20, -30], [30, 0]], construction: false };
+      onCurve.push({ entity: spline, points: sampleSpline(spline.fitPoints) });
+      const arc: SketchEntity = { id: "entity:a", kind: "arc", start: [0, 0], mid: [10, 9], end: [20, 0], construction: false };
+      onCurve.push({ entity: arc, points: sampleArc(arc.start, arc.mid, arc.end) });
+      const conic: SketchEntity = { id: "entity:k", kind: "conic", start: [0, 0], end: [20, 0], apex: [10, 14], rho: 0.8, construction: false };
+      onCurve.push({ entity: conic, points: sampleConic(conic).points });
+      const circle: SketchEntity = { id: "entity:c", kind: "circle", center: [5, 5], radiusMm: 7, construction: false };
+      onCurve.push({ entity: circle, points: Array.from({ length: 64 }, (_unused, index) => [5 + 7 * Math.cos((index / 64) * Math.PI * 2), 5 + 7 * Math.sin((index / 64) * Math.PI * 2)] as Vec2) });
+      for (const { entity, points } of onCurve) {
+        const box = coarseCurveBox(entity);
+        assert(box !== undefined, `${entity.kind} has a cheap box`);
+        for (const point of points) assert(distanceOutsideBox(point, box!) <= 1e-9, `every point of the ${entity.kind} is inside its box`);
+      }
+      // And the gate pays off where it matters: a pointer on one curve still finds it when hundreds of others sit far away.
+      const many: SketchEntity[] = [spline];
+      for (let index = 0; index < 400; index += 1) many.push({ ...spline, id: `entity:far${index}`, fitPoints: spline.fitPoints.map(([x, y]) => [x + 500 + index * 40, y] as Vec2) });
+      const sketch: WorkbenchSketch = { ...emptySketch(), entities: many };
+      const onFirst = sampleSpline(spline.fitPoints)[8]!;
+      const snapped = inferSketchPoint(onFirst, sketch, { toleranceMm: 1 });
+      assert(snapped.snapped && snapped.primary?.entityId === "entity:s", "the curve under the pointer is still snapped to");
+      const started = performance.now();
+      for (let call = 0; call < 50; call += 1) inferSketchPoint([onFirst[0], onFirst[1] + call * 0.001], sketch, { toleranceMm: 1 });
+      assert((performance.now() - started) / 50 < 8, "and 400 far splines are not flattened on every pointer move");
     }
   },
   {

@@ -1,6 +1,7 @@
 import type { SketchEntity, Vec2, WorkbenchSketch } from "../../workbench-core/src/index.js";
 import { entityPoints, sampleArc, sampleSpline } from "./index.js";
 import { sampleConic } from "../../workbench-core/src/conic-curve.js";
+import { coarseCurveBox, distanceOutsideBox } from "./inference.js";
 import { distanceToText } from "./text-hit.js";
 
 /**
@@ -83,6 +84,9 @@ export function entitiesUnderPoint(sketch: Pick<WorkbenchSketch, "entities">, po
   const found: (SelectOtherCandidate & { readonly order: number })[] = [];
   sketch.entities.forEach((entity, order) => {
     if (entity.visible === false) return;
+    // Cheap first: a curve whose control hull is already farther than the tolerance cannot be under the pointer, so it is never flattened.
+    const coarse = coarseCurveBox(entity);
+    if (coarse !== undefined && distanceOutsideBox(point, coarse) > toleranceMm) return;
     const distanceMm = distanceToEntity(entity, point);
     if (distanceMm <= toleranceMm) found.push({ id: entity.id, kind: entity.kind, distanceMm, label: describe(entity), order });
   });
