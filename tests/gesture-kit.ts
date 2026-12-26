@@ -7,6 +7,8 @@ export interface Region {
   readonly id: string;
   readonly rect: Rect;
   readonly parent?: string;
+  /** A control a dwell may press (a button); the canvas and the page are not. Ids that start with "btn-" are controls by default. */
+  readonly control?: boolean;
 }
 
 export interface RecordedEvent {
@@ -64,6 +66,14 @@ export class RecordingDom implements SessionDom<string> {
 
   isConnected(element: string): boolean {
     return !this.disconnected.has(element);
+  }
+
+  isDwellTarget(element: string): boolean {
+    for (let current: string | undefined = element; current !== undefined; current = this.#parentOf(current)) {
+      const region = this.regions.find((candidate) => candidate.id === current);
+      if (region?.control ?? current.startsWith("btn-")) return true;
+    }
+    return false;
   }
 
   capturedElement(pointerId: number): string | undefined {

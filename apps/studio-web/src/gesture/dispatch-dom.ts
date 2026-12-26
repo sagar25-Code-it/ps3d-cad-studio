@@ -18,6 +18,9 @@ const SYNTHETIC_POINTERS: ReadonlySet<number> = new Set([POINTER_ID, CAMERA_POIN
 
 type CaptureMethods = Pick<Element, "setPointerCapture" | "releasePointerCapture" | "hasPointerCapture">;
 
+/** What a dwell may press: the controls of the app, not the canvas or the page behind them. */
+const DWELL_TARGETS = "button, [role=\"button\"], a[href], summary, input, select, textarea, label, [role=\"tab\"], [role=\"menuitem\"], [role=\"option\"], [role=\"checkbox\"], [role=\"radio\"], [data-gesture-dwell]";
+
 export function createBrowserGestureDom(win: Window & typeof globalThis = window): BrowserGestureDom {
   const doc = win.document;
   const captured = new Map<number, Element>();
@@ -73,6 +76,8 @@ export function createBrowserGestureDom(win: Window & typeof globalThis = window
       return null;
     },
     isConnected: (element) => element.isConnected,
+    // A dwell presses controls, not the drawing: the element under the cursor (or an ancestor of it) must be something that is clicked.
+    isDwellTarget: (element) => element.closest(DWELL_TARGETS) !== null,
     capturedElement: (pointerId) => captured.get(pointerId),
     clearCapture: (pointerId) => { captured.delete(pointerId); },
     focusForPress: (target) => {

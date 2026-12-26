@@ -262,6 +262,34 @@ export const handControlDispatchTests: readonly TestCase[] = [
     }
   },
   {
+    name: "Dispatcher: a dwell presses controls only, and aiming, dwelling and then pinching on that spot is one click, not two",
+    run: () => {
+      // Found in the app: holding the hand still to aim at a curve placed a point, and a dwell on a button followed by a pinch fired twice.
+      const page = standardPage();
+      const dispatcher = new GestureDispatcher(page, { onOrbit: () => undefined }, () => ({ ...SKETCH_ENV, area: page.area }));
+      dispatcher.apply({ kind: "dwell-select", x: 0.45, y: 0.5 });
+      equal(page.summary().length, 0, "a dwell over the drawing canvas does nothing: aiming never draws");
+
+      const onButton = standardPage();
+      const second = new GestureDispatcher(onButton, { onOrbit: () => undefined }, () => ({ ...SKETCH_ENV, area: onButton.area }));
+      second.apply({ kind: "cursor", x: 0.25, y: 0.9, pose: "point", state: "dwell", dwell: 0.9 });
+      second.apply({ kind: "dwell-select", x: 0.25, y: 0.9 });
+      second.apply({ kind: "press", button: "primary", x: 0.25, y: 0.9 });
+      second.apply({ kind: "release", button: "primary", x: 0.25, y: 0.9 });
+      second.apply({ kind: "click", x: 0.25, y: 0.9, count: 1 });
+      equal(onButton.summary((event) => event.op.kind === "mouse" && event.op.type === "click").join(","), "click@btn-undo", "the dwell clicked Undo once and the pinch on that spot did not click it again");
+      assert(!second.holding, "and nothing is left held");
+
+      const moved = standardPage();
+      const third = new GestureDispatcher(moved, { onOrbit: () => undefined }, () => ({ ...SKETCH_ENV, area: moved.area }));
+      third.apply({ kind: "dwell-select", x: 0.25, y: 0.9 });
+      third.apply({ kind: "cursor", x: 0.15, y: 0.9, pose: "point", state: "hover", dwell: 0 });
+      third.apply({ kind: "press", button: "primary", x: 0.15, y: 0.9 });
+      third.apply({ kind: "release", button: "primary", x: 0.15, y: 0.9 });
+      equal(moved.summary((event) => event.op.kind === "mouse" && event.op.type === "click").join(","), "click@btn-undo,click@btn-line", "a pinch on another button after a dwell still clicks it");
+    }
+  },
+  {
     name: "Dispatcher on a recording page: dwell clicks the button under the cursor, a right click sends contextmenu to the canvas, keys go to the focused element",
     run: () => {
       const page = standardPage();

@@ -37,6 +37,30 @@
   bottom: calc(var(--gesture-bottom, 96px) + 126px);
   max-height: max(180px, calc(100dvh - 208px - var(--gesture-bottom, 96px) - 126px));
 }
+/*
+ * In work mode the hand drives the page underneath, and this panel floats over the canvas: the camera picture would otherwise catch
+ * every pinch meant for a curve. The picture lets the pointer (hand or mouse) through to what is under it; every control of the panel
+ * still takes its own clicks.
+ */
+/*
+ * In work mode the hands draw on the canvas, so the panel must not sit on top of the drawing: it is narrow, and the camera picture
+ * (a self-view, only there to check the hands are in frame) is a thumbnail. Measured at 1024 x 640 it then covers about a tenth of
+ * the sketch instead of nearly half.
+ */
+.studio-app .camera-gesture-panel.gesture-fixed.work { left: 12px; width: min(228px, calc(100vw - 24px)); }
+.studio-app .camera-gesture-panel.work .camera-preview { width: 116px; margin: 0.45rem 0.55rem; }
+.studio-app .camera-gesture-panel.work { pointer-events: none; }
+.studio-app .camera-gesture-panel.work > header,
+.studio-app .camera-gesture-panel.work .gesture-work-block,
+.studio-app .camera-gesture-panel.work .gesture-settings,
+.studio-app .camera-gesture-panel.work .camera-mode-tabs,
+.studio-app .camera-gesture-panel.work .camera-actions,
+.studio-app .camera-gesture-panel.work button,
+.studio-app .camera-gesture-panel.work input,
+.studio-app .camera-gesture-panel.work select,
+.studio-app .camera-gesture-panel.work textarea,
+.studio-app .camera-gesture-panel.work label { pointer-events: auto; }
+.studio-app .camera-gesture-panel.work .camera-preview { pointer-events: none; }
 .studio-app .camera-gesture-panel .camera-mode-tabs { grid-template-columns: 1fr; }
 .studio-app .camera-gesture-panel .camera-mode-tabs button { min-height: 34px; font-size: 12px; }
 .studio-app .camera-gesture-panel .camera-actions button { font-size: 12px; }

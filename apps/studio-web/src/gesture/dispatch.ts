@@ -301,12 +301,17 @@ export interface GestureDom<E> {
   /** The closest ancestor of both, or null. */
   commonAncestor(a: E, b: E): E | null;
   isConnected(element: E): boolean;
+  /** Whether a dwell may press this element: a button or another control, never the drawing canvas. */
+  isDwellTarget(element: E): boolean;
   /** The element that holds a pointer capture for this pointer, if any (set through setPointerCapture). */
   capturedElement(pointerId: number): E | undefined;
   clearCapture(pointerId: number): void;
   focusForPress(target: E | null): void;
   dispatch(target: E, op: DispatchOp): void;
 }
+
+/** How far from a dwell's spot a pinch still counts as the same intention. */
+export const DWELL_SUPPRESS_PX = 14;
 
 export interface GestureDispatchHost {
   /** The viewport's orbit (pixels of a mouse drag). */
@@ -320,6 +325,9 @@ export class GestureDispatcher<E> {
   #state: DispatchState = INITIAL_DISPATCH_STATE;
   readonly #pressed = new Map<number, E>();
   readonly #releasedCapture = new Map<number, E>();
+  /** Where a dwell just clicked, until the pointer leaves that spot: a pinch there must not click a second time. */
+  #dwellAt: { readonly x: number; readonly y: number } | undefined;
+  #swallowingPress = false;
 
   constructor(dom: GestureDom<E>, host: GestureDispatchHost, envOf: () => DispatchEnv) {
     this.#dom = dom;
@@ -338,6 +346,28 @@ export class GestureDispatcher<E> {
   }
 
   apply(intent: GestureIntent): void {
+    // Dwell is the way to press a button without pinching (docs/HAND_GESTURES.md): it belongs to buttons and other controls, never to
+    // the drawing canvas, where holding the hand still to aim would otherwise place a point.
+    if (intent.kind === "dwell-select") {
+      const point = toWindowPoint(this.#envOf().area, intent.x, intent.y);
+      const under = this.#dom.elementFromPoint(point.x, point.y);
+      if (under === null || !this.#dom.isDwellTarget(under)) return;
+      this.#dwellAt = point;
+    }
+    // Aim, dwell (which already clicked), then pinch: the pinch on that same spot is the same intention, not a second click.
+    if (this.#dwellAt !== undefined) {
+      const point = intent.kind === "cursor" || intent.kind === "press" || intent.kind === "release" || intent.kind === "click"
+        ? toWindowPoint(this.#envOf().area, intent.x, intent.y)
+        : undefined;
+      const near = point !== undefined && Math.hypot(point.x - this.#dwellAt.x, point.y - this.#dwellAt.y) <= DWELL_SUPPRESS_PX;
+      if (intent.kind === "cursor" && !near) this.#dwellAt = undefined;
+      else if (near && intent.kind === "press" && intent.button === "primary") { this.#swallowingPress = true; this.#dwellAt = undefined; return; }
+      else if (near && (intent.kind === "release" || intent.kind === "click") && this.#swallowingPress) return;
+    }
+    if (this.#swallowingPress && (intent.kind === "release" || intent.kind === "click")) {
+      if (intent.kind === "release") this.#swallowingPress = false;
+      return;
+    }
     const planned = planIntent(this.#state, intent, this.#envOf());
     this.#state = planned.state;
     this.#run(planned.ops);
@@ -355,6 +385,8 @@ export class GestureDispatcher<E> {
     this.#run(planned.ops);
     this.#pressed.clear();
     this.#releasedCapture.clear();
+    this.#dwellAt = undefined;
+    this.#swallowingPress = false;
     this.#dom.clearCapture(POINTER_ID);
     this.#dom.clearCapture(CAMERA_POINTER_ID);
   }
