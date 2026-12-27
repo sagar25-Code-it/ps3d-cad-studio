@@ -791,3 +791,49 @@
 .studio-app .tree-setting { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.65rem; color: #3c4349; font-size: var(--ui-text-xs); }
 .studio-app .tree-setting select { min-width: 0; padding: 0.3rem 0.4rem; border: 1px solid #aeb5bb; border-radius: var(--ui-radius-2); color: #2c3237; background: #fff; font: inherit; font-size: var(--ui-text-xs); }
 .studio-app .tree-setting strong { font-size: var(--ui-text-xs); }
+
+/*
+ * Text that kept one theme's colour while its surface took the other. Each rule below names a place where words were all but
+ * invisible: light text left on a button the light theme turns white, or dark text left on a panel that stayed dark.
+ */
+.studio-app .workspace-health-card { border-color: #c5cacf; background: #ffffff; }
+.studio-app .workspace-health-card.review { border-color: #cfab6a; }
+.studio-app .workspace-health-card.blocked { border-color: #d39ba2; }
+.studio-app .workspace-health-card > div:first-child strong { color: #30363b; }
+.studio-app .workspace-health-card > div:first-child b { color: #4e565d; }
+.studio-app .workspace-health-card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.studio-app .workspace-health-card dl div { border-color: #d0d4d8; background: #f4f6f7; }
+.studio-app .workspace-health-card dt { color: #59636b; text-transform: none; }
+.studio-app .workspace-health-card dd { color: #2c3237; }
+
+.studio-app .scope-note strong { color: #7b5413; }
+.studio-app .fault-brain-launcher small { color: #59636b; }
+.studio-app .surface-controls label > span > strong { color: #343a40; }
+.studio-app .electrical-library button strong,
+.studio-app .electrical-template-section button strong,
+.studio-app .electrical-erc-card button strong,
+.studio-app .vehicle-template-grid button strong { color: #343a40; }
+.studio-app .electrical-template-section button b { color: #176b4b; }
+.studio-app .electrical-inspector .textarea-label { color: #4e565d; }
+.studio-app .security-list > div { color: #4e675d; }
+.studio-app .part-downstream-card > p { color: #4e565d; }
+.studio-app .health-finding > header > span { color: #9fd0ff; }
+.studio-app .master-cart-add small { color: #ffffff; }
+.studio-app .viewport-metrics.vehicle strong.review { color: #7b5413; }
+.studio-app .render-now { color: #ffffff; background: linear-gradient(#1b7f9a, #12637a); }
+.studio-app .render-now small { color: #ffffff; }
+
+/* The panels that are still dark. */
+.studio-app .continuity-card > div > strong,
+.studio-app .electrical-library > header > strong,
+.studio-app .electrical-wire-card > header > strong,
+.studio-app .electrical-erc-card > header > strong,
+.studio-app .automation-flow > div > strong,
+.studio-app .protocol-console > header > strong,
+.studio-app .vehicle-evidence-review small { color: #e8f1f8; }
+.studio-app .remote-recipe-note a { color: #8fd3ea; }
+.studio-app .electrical-template-section button.active strong,
+.studio-app .vehicle-template-grid button.active strong { color: #f1f6f9; }
+.studio-app .electrical-template-section button.active b { color: #7fe0c4; }
+.studio-app .vehicle-state-panel button.active small,
+.studio-app .vehicle-result-hero em { color: #a9c3cf; }

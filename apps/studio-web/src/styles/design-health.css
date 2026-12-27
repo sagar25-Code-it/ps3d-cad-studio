@@ -111,7 +111,7 @@
 
 .design-health-summary {
   display: grid;
-  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   border-bottom: 1px solid var(--line);
   background: var(--line);
@@ -191,7 +191,7 @@
 .health-finding header span { padding: 3px 5px; border-radius: 3px; color: var(--cyan); background: #143048; font: 700 var(--ui-text-xs)/1 var(--mono); text-transform: uppercase; }
 .health-finding header strong { color: #dfeaf4; font-size: var(--ui-text-xs); }
 .health-finding p { margin: 7px 0; color: #a6b8c8; font-size: var(--ui-text-xs); line-height: 1.45; }
-.health-finding small { display: grid; grid-template-columns: 54px 1fr; gap: 7px; margin-top: 4px; color: #72889b; font-size: var(--ui-text-xs); line-height: 1.4; }
+.health-finding small { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 7px; margin-top: 4px; color: #72889b; font-size: var(--ui-text-xs); line-height: 1.4; }
 .health-finding small b { color: #9db0c0; text-transform: uppercase; }
 
 .rebuild-order-card { margin-top: 14px; padding: 12px; border: 1px solid #29445d; border-radius: 7px; background: linear-gradient(145deg, #0c2032, #091521); }
@@ -210,7 +210,7 @@
   .design-health-main, .design-health-side { overflow: visible; }
   .design-health-main { border-right: 0; border-bottom: 1px solid var(--line); }
   .workspace-health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .design-health-summary { grid-template-columns: repeat(5, minmax(100px, 1fr)); overflow-x: auto; }
+  .design-health-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {

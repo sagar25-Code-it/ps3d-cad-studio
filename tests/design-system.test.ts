@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { scrollMotion } from "../apps/studio-web/src/motion.js";
 import { PanelRail } from "../apps/studio-web/src/ui/PanelRails.js";
 import { planRibbonFit, RibbonOverflow } from "../apps/studio-web/src/ui/RibbonOverflow.js";
-import { read, block, mediaBlock, tokensOf } from "./css-kit.js";
+import { read, block, contrast, mediaBlock, tokensOf } from "./css-kit.js";
 import { assert, type TestCase } from "./test-kit.js";
 
 /**
@@ -23,6 +23,30 @@ const RIBBON = "apps/studio-web/src/ui/WorkbenchRibbon.tsx";
 const OVERFLOW = "apps/studio-web/src/ui/RibbonOverflow.tsx";
 
 export const designSystemTests: readonly TestCase[] = [
+  {
+    name: "Text the light theme left in the wrong theme's colour reads against the surface it is on",
+    run: () => {
+      // Each pair was measured in the running app below 3:1: the selector, and the surface its words sit on.
+      const light = read("apps/studio-web/src/styles/cad-light.css");
+      const pairs: readonly (readonly [string, string])[] = [
+        [".studio-app .workspace-health-card > div:first-child strong", "#ffffff"],
+        [".studio-app .part-downstream-card > p", "#ffffff"],
+        [".studio-app .workspace-health-card dt", "#f4f6f7"],
+        [".studio-app .scope-note strong", "#ffffff"],
+        [".studio-app .fault-brain-launcher small", "#ffffff"],
+        [".studio-app .surface-controls label > span > strong", "#f7f8f9"],
+        [".studio-app .electrical-inspector .textarea-label", "#ffffff"],
+        [".studio-app .viewport-metrics.vehicle strong.review", "#f8f9fa"],
+        [".studio-app .remote-recipe-note a", "#0a1b28"],
+        [".studio-app .render-now small", "#1b7f9a"]
+      ];
+      for (const [selector, surface] of pairs) {
+        const colour = /(?:^|;)\s*color:\s*(#[0-9a-f]{6})/i.exec(block(light, selector))?.[1] ?? "";
+        assert(colour !== "", `${selector} sets its own colour`);
+        assert(contrast(colour, surface) >= 4.5, `${selector}: ${colour} on ${surface} is ${contrast(colour, surface).toFixed(2)}:1`);
+      }
+    }
+  },
   {
     name: "Every control in the shell is at least 32 px, and 44 px wherever a finger is plausible",
     run: () => {
