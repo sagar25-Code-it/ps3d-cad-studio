@@ -94,6 +94,10 @@ import { assemblyMeshTests } from "./assembly-mesh.test.js";
 import { assemblyMateTests } from "./assembly-mates.test.js";
 import { workbenchCoreTests } from "./workbench-core.test.js";
 import { workbenchDrawingTests } from "./workbench-drawing.test.js";
+import { drawingHlrTests } from "./drawing-hlr.test.js";
+import { drawingViewTests } from "./drawing-views.test.js";
+import { drawingGdtTests } from "./drawing-gdt.test.js";
+import { drawingSheetTests } from "./drawing-sheet.test.js";
 import { workbenchGeometryTests } from "./workbench-geometry.test.js";
 import { workbenchMcpTests } from "./workbench-mcp.test.js";
 import { workbenchTemplateTests } from "./workbench-templates.test.js";
@@ -353,6 +357,10 @@ const tests: readonly TestCase[] = [
   ...workbenchCoreTests,
   ...workbenchGeometryTests,
   ...workbenchDrawingTests,
+  ...drawingHlrTests,
+  ...drawingViewTests,
+  ...drawingGdtTests,
+  ...drawingSheetTests,
   ...workbenchTemplateTests,
   ...workbenchElectricalTests,
   ...workbenchElectromechanicalTests,
