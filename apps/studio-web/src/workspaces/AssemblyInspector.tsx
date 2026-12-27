@@ -192,7 +192,7 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
     </section>
     <section className={`interference-card ${props.clash === undefined ? "" : props.clash.report.interferingCount === 0 ? "clear" : "warning"}`} data-testid="assembly-exact-clash"><header><strong>Exact clash</strong><span>{props.clash === undefined ? "not run" : `${props.clash.report.interferingCount} interfering, ${props.clash.report.touchingCount} touching`}</span></header>
       <button className="palette-action" disabled={props.clashRunning} onClick={props.onRunClash}>{props.clashRunning ? "Measuring…" : "Run exact clash (triangle against triangle)"}</button>
-      {props.clash === undefined ? <p>Not measured yet. The exact check builds a bounding-volume hierarchy over the triangles of every visible body and intersects triangle against triangle, so an angled brace a few millimetres clear of a wall comes out clear where the axis-aligned screen above calls it a clash.</p> : <>
+      {props.clash === undefined ? <p>Not measured yet. The exact check builds a bounding-volume hierarchy over the triangles of every visible body and intersects triangle against triangle, so an angled brace a few millimetres clear of a wall comes out clear where the fast box screen below calls it a clash.</p> : <>
         {clashStale && <p className="stale-note">The assembly changed after this scan. Run it again before relying on the numbers.</p>}
         {props.clash.report.pairs.length === 0 && <p>No pair of visible bodies interferes or touches at a {props.clash.report.toleranceMm} mm tolerance.</p>}
         {props.clash.report.pairs.map((pair) => <p key={pair.componentIds.join("|")} className={pair.state}>
