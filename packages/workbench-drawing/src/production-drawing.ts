@@ -1,9 +1,12 @@
 import type { Vec2, Vec3 } from "../../workbench-core/src/index.js";
 import { hiddenLineRemoval, segmentBounds, type HlrMesh, type HlrOptions, type HlrSegment } from "./hlr.js";
-import { hatchLoops, sectionCut, type HatchOptions, type SectionDefinition } from "./section.js";
+import { hatchLoops, hideBehindCut, sectionCut, type HatchOptions, type SectionDefinition } from "./section.js";
 import { brokenView, breakLines, detailView, type BreakDefinition, type DetailDefinition } from "./view-ops.js";
 import {
   auxiliaryFrame,
+  dot3,
+  projectPoint,
+  unit3,
   frameForSide,
   placementForSide,
   type OrthographicSide,
@@ -141,7 +144,10 @@ export function sectionViewContent(meshes: readonly HlrMesh[], request: SectionV
       id: `view:section-${request.definition.label.toLowerCase()}`,
       label: `SECTION ${request.definition.label.toUpperCase()}`,
       kind: "section",
-      segments: projection.segments,
+      // Only a frame that looks straight at the cut sees the face as one depth; others keep every line.
+      segments: Math.abs(dot3(unit3(request.definition.plane.normalMm) ?? [0, 0, 0], request.frame.towardViewer)) > 0.999
+        ? hideBehindCut(projection.segments, cut.loops, projectPoint(request.frame, request.definition.plane.pointMm).depth)
+        : projection.segments,
       cutLoops: cut.loops,
       hatch,
       scale
@@ -177,7 +183,8 @@ export function detailViewContent(request: DetailViewRequest): DetailViewResult 
       label: `DETAIL ${request.definition.label.toUpperCase()} (${scaleText(scale)})`,
       kind: "detail",
       segments: detail.segments,
-      detailCircleRadiusMm: request.definition.radiusMm,
+      // The circle round the detail is drawn at the enlarged size, the same as the lines inside it.
+      detailCircleRadiusMm: detail.radiusMm,
       scale: request.parentScale
     },
     parentAnnotations: detailCirclePrimitives(request.definition.label.toUpperCase(), request.definition.centreMm, request.definition.radiusMm),

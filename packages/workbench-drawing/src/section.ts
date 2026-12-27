@@ -1,5 +1,5 @@
 import type { Vec2, Vec3 } from "../../workbench-core/src/index.js";
-import type { HlrMesh } from "./hlr.js";
+import type { HlrMesh, HlrSegment } from "./hlr.js";
 import { dot3, projectPoint, subtract, unit3, type ViewFrame } from "./view-frame.js";
 
 /**
@@ -145,6 +145,7 @@ export function sectionCut(meshes: readonly HlrMesh[], frame: ViewFrame, definit
   const clipped = meshes.map((mesh) => clipMeshToRegion(mesh, planes, (centre) => !removed(centre)));
 
   const segments: (readonly [Vec2, Vec2])[] = [];
+  const onHalfPlane: Vec3[] = [];
   for (const mesh of meshes) {
     const triangleCount = Math.floor(mesh.indices.length / 3);
     for (let index = 0; index < triangleCount; index += 1) {
@@ -158,12 +159,90 @@ export function sectionCut(meshes: readonly HlrMesh[], frame: ViewFrame, definit
       const b = projectPoint(frame, trimmed[1]);
       if (Math.hypot(b.u - a.u, b.v - a.v) <= CHAIN_WELD_MM) continue;
       segments.push([[a.u, a.v], [b.u, b.v]]);
+      if (half !== undefined) for (const end of trimmed) if (Math.abs(planeDistance(half, end)) <= CHAIN_WELD_MM) onHalfPlane.push(end);
     }
   }
+  if (half !== undefined) segments.push(...closingAlongHalfPlane(segments, onHalfPlane, frame, plane, half));
   const chained = chainSegments(segments);
   const areaMm2 = evenOddArea(chained.loops);
   if (chained.openChains.length > 0) notes.push(`Section ${definition.label} found ${chained.openChains.length} cut outline run${chained.openChains.length === 1 ? "" : "s"} that did not close; the body is not a closed solid there, so that part of the cut face is not hatched.`);
   return { meshes: clipped, loops: chained.loops, openChains: chained.openChains, areaMm2, notes };
+}
+
+/**
+ * Where a half section stops inside solid material, the cut face ends along the second plane, and no triangle reports
+ * that edge. The ends left dangling there are joined in pairs along the line the two planes meet on: between the first and
+ * second is material, between the second and third is air, and so on.
+ */
+function closingAlongHalfPlane(segments: readonly (readonly [Vec2, Vec2])[], ends: readonly Vec3[], frame: ViewFrame, plane: CutPlane, half: CutPlane): readonly (readonly [Vec2, Vec2])[] {
+  const keyOf = (point: Vec2): string => `${Math.round(point[0] / CHAIN_WELD_MM)},${Math.round(point[1] / CHAIN_WELD_MM)}`;
+  const uses = new Map<string, Set<string>>();
+  for (const [a, b] of segments) {
+    for (const [from, to] of [[a, b], [b, a]] as const) {
+      const set = uses.get(keyOf(from)) ?? new Set<string>();
+      set.add(keyOf(to));
+      uses.set(keyOf(from), set);
+    }
+  }
+  const along: Vec3 = [
+    plane.normalMm[1] * half.normalMm[2] - plane.normalMm[2] * half.normalMm[1],
+    plane.normalMm[2] * half.normalMm[0] - plane.normalMm[0] * half.normalMm[2],
+    plane.normalMm[0] * half.normalMm[1] - plane.normalMm[1] * half.normalMm[0]
+  ];
+  const dangling = new Map<string, { readonly at: number; readonly point: Vec2 }>();
+  for (const end of ends) {
+    const flat = projectPoint(frame, end);
+    const point: Vec2 = [flat.u, flat.v];
+    if (uses.get(keyOf(point))?.size === 1) dangling.set(keyOf(point), { at: dot3(end, along), point });
+  }
+  const ordered = [...dangling.values()].sort((a, b) => a.at - b.at);
+  const closing: (readonly [Vec2, Vec2])[] = [];
+  for (let index = 0; index + 1 < ordered.length; index += 2) closing.push([ordered[index]!.point, ordered[index + 1]!.point]);
+  return closing;
+}
+
+/**
+ * The cut face is solid, so nothing behind it can be seen through it. The clipped meshes are open where they were cut and
+ * hidden-line removal looks into them; this takes out the parts of lines that lie behind the cut face. `planeDepthMm` is
+ * the view depth of the cut face, in a frame that looks straight at it.
+ */
+export function hideBehindCut(segments: readonly HlrSegment[], loops: readonly (readonly Vec2[])[], planeDepthMm: number): readonly HlrSegment[] {
+  if (loops.length === 0) return segments;
+  const edges: (readonly [Vec2, Vec2])[] = loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]!] as const));
+  const inside = (point: Vec2): boolean => loops.filter((loop) => pointInLoop(point, loop)).length % 2 === 1
+    && edges.every(([a, b]) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const t = Math.min(1, Math.max(0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(point[0] - a[0] - dx * t, point[1] - a[1] - dy * t) > 1e-3;
+    });
+  const kept: HlrSegment[] = [];
+  for (const segment of segments) {
+    const at = (t: number): Vec2 => [segment.a[0] + (segment.b[0] - segment.a[0]) * t, segment.a[1] + (segment.b[1] - segment.a[1]) * t];
+    const depth = (t: number): number => segment.depthA + (segment.depthB - segment.depthA) * t;
+    const stops = [0, 1];
+    for (const [a, b] of edges) {
+      const rx = segment.b[0] - segment.a[0];
+      const ry = segment.b[1] - segment.a[1];
+      const sx = b[0] - a[0];
+      const sy = b[1] - a[1];
+      const cross = rx * sy - ry * sx;
+      if (Math.abs(cross) < 1e-12) continue;
+      const t = ((a[0] - segment.a[0]) * sy - (a[1] - segment.a[1]) * sx) / cross;
+      const u = ((a[0] - segment.a[0]) * ry - (a[1] - segment.a[1]) * rx) / cross;
+      if (t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) stops.push(t);
+    }
+    stops.sort((a, b) => a - b);
+    for (let index = 0; index + 1 < stops.length; index += 1) {
+      const from = stops[index]!;
+      const to = stops[index + 1]!;
+      if (to - from < 1e-9) continue;
+      const middle = (from + to) / 2;
+      if (depth(middle) < planeDepthMm - 1e-3 && inside(at(middle))) continue;
+      kept.push({ ...segment, a: at(from), b: at(to), depthA: depth(from), depthB: depth(to) });
+    }
+  }
+  return kept;
 }
 
 /** Hatch lines filling the loops by even-odd parity, so holes inside the cut face stay clear. */

@@ -5,6 +5,7 @@ import { nameSketchDimensions, unbindLostDimensionNames } from "./dimension-name
 import { hasDimensionLabel, MAX_LABEL_OFFSET_PX, MIN_LABEL_OFFSET_PX, storedLabelOffsetPx, validLabelOffsetPx } from "./dimension-label.js";
 import { planeDependencies, validConstructionBinder, validNewPlaneDefinition } from "./construction-refs.js";
 import type {
+  DrawingSettings,
   AppliedWorkbenchOperation,
   AssemblyJoint,
   AssemblyJointKind,
@@ -94,6 +95,7 @@ import { conventionFields } from "./plane-convention.js";
 import { quarterTurnEditProblem, seedQuarterTurns } from "./sketch-quarter-turn.js";
 import { missingSketchEntityFailure } from "./finished-sketch-hint.js";
 import { constraintPayloadProblem, describeGivenValue, parameterTableProblem, sketchObjectsProblem } from "./operation-payload-problems.js";
+import { defaultProductionDrawing, drawingSheetModeOf, nextDrawingLetter, productionDrawingGdtProblem, productionDrawingShapeProblem, type ProductionDrawing } from "./drawing-document.js";
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/u;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/iu;
@@ -760,6 +762,12 @@ function validateWorkbenchOperationShape(rawInput: unknown): WorkbenchResult<Wor
     case "set-drawing-notes":
       if (!keys(input, [...common, "notes"]) || typeof input.notes !== "string" || input.notes.length > 240) return invalidOperation("The drawing notes are invalid.");
       break;
+    case "set-drawing-production": {
+      if (!keysWithOptional(input, [...common, "production"], ["label"]) || (Object.hasOwn(input, "label") && !shortText(input.label, 1, 120))) return invalidOperation("The drawing payload is invalid.");
+      const problem = input.production === null ? undefined : productionDrawingShapeProblem(input.production);
+      if (problem !== undefined) return invalidOperation(problem);
+      break;
+    }
     case "set-drawing-title-block":
       if (!keys(input, [...common, "drawingNumber", "revisionTag", "drawnBy", "checkedBy", "approvedBy", "organization"])
         || !shortText(input.drawingNumber, 1, 40) || !shortText(input.revisionTag, 1, 12)
@@ -1636,20 +1644,31 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       const preset = operation.preset === "flatten" ? { crownMm: 0, twistDeg: 0 } : { crownMm: 22, twistDeg: 12 };
       return changed({ ...project, surface: { ...project.surface, ...preset } }, [project.surface.id], operation.preset === "flatten" ? "Applied the flat (C0) surface preset." : "Applied the crowned canopy surface preset.");
     }
-    case "set-drawing-sheet":
-      return changed({ ...project, drawing: { ...project.drawing, sheet: operation.sheet } }, [project.drawing.id], `Changed sheet to ${operation.sheet}.`);
+    case "set-drawing-sheet": {
+      const production = project.drawing.production;
+      return changed({ ...project, drawing: { ...project.drawing, sheet: operation.sheet, ...(production === undefined || production === null ? {} : { production: { ...production, sheetSize: operation.sheet } }) } }, [project.drawing.id], `Changed sheet to ${operation.sheet}.`);
+    }
     case "set-drawing-projection":
       return changed({ ...project, drawing: { ...project.drawing, projection: operation.projection } }, [project.drawing.id], `Changed projection to ${operation.projection}.`);
     case "set-drawing-scale":
-      return changed({ ...project, drawing: { ...project.drawing, scale: operation.scale } }, [project.drawing.id], `Changed drawing scale to 1:${operation.scale}.`);
+      return changed(withDrawingSetting(project, { scale: operation.scale }, (production) => ({ ...production, scale: 1 / operation.scale })), [project.drawing.id], `Changed drawing scale to 1:${operation.scale}.`);
     case "set-drawing-dimensions":
       return changed({ ...project, drawing: { ...project.drawing, showDimensions: operation.show } }, [project.drawing.id], `${operation.show ? "Shown" : "Hidden"} drawing dimensions.`);
     case "set-drawing-view-preset":
-      return changed({ ...project, drawing: { ...project.drawing, viewPreset: operation.preset } }, [project.drawing.id], `Generated the ${operation.preset.replaceAll("-", " ")} layout.`);
+      return changed(withDrawingSetting(project, { viewPreset: operation.preset }, (production) => ({
+        ...production,
+        projected: operation.preset === "front-only" ? [] : ["top", "right"],
+        isometric: operation.preset === "automatic-4-view"
+      })), [project.drawing.id], `Generated the ${operation.preset.replaceAll("-", " ")} layout.`);
     case "set-drawing-display-style":
       return changed({ ...project, drawing: { ...project.drawing, displayStyle: operation.style } }, [project.drawing.id], `Changed drawing edges to ${operation.style.replaceAll("-", " ")}.`);
     case "set-drawing-section-view":
-      return changed({ ...project, drawing: { ...project.drawing, showSectionView: operation.show } }, [project.drawing.id], `${operation.show ? "Generated" : "Removed"} section A-A.`);
+      return changed(withDrawingSetting(project, { showSectionView: operation.show }, (production) => ({
+        ...production,
+        sections: !operation.show ? []
+          : production.sections.length > 0 ? production.sections
+            : [{ label: nextDrawingLetter(production), cut: "vertical", atMm: 0, depth: "full" }]
+      })), [project.drawing.id], `${operation.show ? "Generated" : "Removed"} section ${drawingSheetModeOf(project) === "plate" ? "A-A" : "view"}.`);
     case "set-drawing-drafting-standard":
       return changed({ ...project, drawing: { ...project.drawing, draftingStandard: operation.standard, projection: operation.standard === "ASME" ? "third-angle" : "first-angle" } }, [project.drawing.id], `Set the drafting basis to ${operation.standard} with its conventional projection default.`);
     case "set-drawing-gdt":
@@ -1669,6 +1688,18 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       return changed({ ...project, drawing: { ...project.drawing, generalToleranceLinearMm: operation.linearMm, generalToleranceAngularDeg: operation.angularDeg } }, [project.drawing.id], `Set the general tolerance to ±${formatNumber(operation.linearMm)} mm and ±${formatNumber(operation.angularDeg)}°.`);
     case "set-drawing-notes":
       return changed({ ...project, drawing: { ...project.drawing, notes: operation.notes } }, [project.drawing.id], "Updated drawing notes.");
+    case "set-drawing-production": {
+      const production = operation.production;
+      if (production !== null) {
+        const problem = productionDrawingGdtProblem(production, project.drawing.draftingStandard === "ISO" ? "iso" : "asme");
+        if (problem !== undefined) return failure("INVALID_OPERATION", problem.message, [project.drawing.id], problem.recovery);
+        const source = production.source;
+        if (source.kind === "body" && ![...(project.part.generalBodies ?? []), ...(project.part.previewBodies ?? [])].some((body) => body.id === source.bodyId)) {
+          return broken(source.bodyId, "The body this drawing is to show does not exist.");
+        }
+      }
+      return changed({ ...project, drawing: { ...project.drawing, production } }, [project.drawing.id], operation.label ?? (production === null ? "Showing the centred-bore plate sheet." : "Updated the production drawing."));
+    }
     case "set-drawing-title-block":
       return changed({ ...project, drawing: { ...project.drawing, drawingNumber: operation.drawingNumber, revisionTag: operation.revisionTag, drawnBy: operation.drawnBy, checkedBy: operation.checkedBy, approvedBy: operation.approvedBy, organization: operation.organization } }, [project.drawing.id], `Updated title block ${operation.drawingNumber} rev ${operation.revisionTag}.`);
     case "apply-electrical-template": {
@@ -1889,6 +1920,16 @@ function envelopeFailure(problem: EnvelopeProblem): WorkbenchResult<never> {
 
 /** The whole-body modifiers that have a timeline step of their own: on a body the timeline builds, they must be recorded as steps. */
 const TIMELINE_ONLY_MODIFIERS: ReadonlySet<string> = new Set(["hole", "shell", "chamfer", "fillet", "counterbore", "countersink", "tapped-hole"]);
+
+/**
+ * A ribbon setting acts on the production drawing too when that is what is on screen, saving the drawing shown so that
+ * the change has somewhere to live.
+ */
+function withDrawingSetting(project: WorkbenchProject, change: Partial<DrawingSettings>, patch: (production: ProductionDrawing) => ProductionDrawing): WorkbenchProject {
+  const drawing = { ...project.drawing, ...change };
+  if (drawingSheetModeOf(project) !== "production") return { ...project, drawing };
+  return { ...project, drawing: { ...drawing, production: patch(drawing.production ?? defaultProductionDrawing(project, drawing)) } };
+}
 
 function invalidOperation(message: string): WorkbenchResult<never> {
   return failure("INVALID_OPERATION", message, [], "Use an exact bounded operation schema from the capability list.");

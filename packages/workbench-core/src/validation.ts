@@ -66,6 +66,7 @@ import { sketchShapeProblem } from "./sketch-problem-messages.js";
 import { validSketchPlaneFace } from "./feature-refs.js";
 import { AUDIT_CHECKPOINT_KIND, AUDIT_MAX_ENTRIES } from "./audit-archive.js";
 import { unpackMeshes } from "./mesh-pack.js";
+import { productionDrawingShapeProblem } from "./drawing-document.js";
 
 export const WORKBENCH_LIMITS = {
   /** A project file as Open and the validators accept it: the same constant Save checks (see envelope-limits.ts). */
@@ -827,7 +828,7 @@ function validateSurface(value: unknown): WorkbenchResult<SurfaceIntent> {
 
 function validateDrawing(value: unknown): WorkbenchResult<DrawingSettings> {
   const required = ["id", "title", "sheet", "projection", "scale", "showDimensions", "notes"];
-  const optional = ["viewPreset", "displayStyle", "showSectionView", "draftingStandard", "showGdt", "datumScheme", "gdtPositionToleranceMm", "gdtFlatnessToleranceMm", "gdtPerpendicularityToleranceMm", "generalToleranceLinearMm", "generalToleranceAngularDeg", "drawingNumber", "revisionTag", "drawnBy", "checkedBy", "approvedBy", "organization"];
+  const optional = ["viewPreset", "displayStyle", "showSectionView", "draftingStandard", "showGdt", "datumScheme", "gdtPositionToleranceMm", "gdtFlatnessToleranceMm", "gdtPerpendicularityToleranceMm", "generalToleranceLinearMm", "generalToleranceAngularDeg", "drawingNumber", "revisionTag", "drawnBy", "checkedBy", "approvedBy", "organization", "production"];
   if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key))
     || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
     || value.id !== "drawing:main-sheet" || !shortText(value.title, 1, 80) || !["A4", "A3"].includes(String(value.sheet))
@@ -850,6 +851,11 @@ function validateDrawing(value: unknown): WorkbenchResult<DrawingSettings> {
     || (Object.hasOwn(value, "checkedBy") && !shortText(value.checkedBy, 0, 40))
     || (Object.hasOwn(value, "approvedBy") && !shortText(value.approvedBy, 0, 40))
     || (Object.hasOwn(value, "organization") && !shortText(value.organization, 0, 60))) return invalid("The drawing settings are invalid.");
+  // Only the shape is checked on load: a tolerance rule that changes later must not make a saved project unopenable.
+  if (Object.hasOwn(value, "production") && value.production !== null) {
+    const problem = productionDrawingShapeProblem(value.production);
+    if (problem !== undefined) return invalid(`The saved drawing is invalid: ${problem}`);
+  }
   return { ok: true, value: value as unknown as DrawingSettings };
 }
 

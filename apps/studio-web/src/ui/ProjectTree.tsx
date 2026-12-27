@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { WORKBENCH_MCP_TOOLS } from "../../../../packages/workbench-mcp/src/index.js";
-import { componentLinkState, linkableBodies, dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, jointFreedoms, sketchEyeShown, vehicleHardPoints, type AssemblyJoint, type ComponentInstance, type DesignFeature, type DesignSketchFeature, type WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
+import { componentLinkState, linkableBodies, dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, jointFreedoms, sketchEyeShown, vehicleHardPoints, type AssemblyJoint, type ComponentInstance, type DesignFeature, type DesignSketchFeature, type WorkbenchProject, defaultProductionDrawing, drawingSheetModeOf } from "../../../../packages/workbench-core/src/index.js";
 import type { DesignHealthReport } from "../../../../packages/workbench-health/src/index.js";
 import { analyzeWorkbenchSketch, detectSketchProfiles } from "../../../../packages/workbench-sketch/src/index.js";
 import { friendlySketchText, sketchConstraintNames, sketchEntityNames, type WorkbenchSketch } from "../../../../packages/workbench-core/src/index.js";
@@ -101,6 +101,16 @@ export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep,
   const drawingHasDatumFrame = drawingHasTop && project.drawing.datumScheme === "plate-3-2-1" && (project.drawing.showGdt ?? false);
   const drawingDimensionCount = project.drawing.showDimensions ? (drawingHasTop ? (drawingHasDatumFrame ? 6 : 4) : 3) : 0;
   const drawingGdtCount = (project.drawing.showGdt ?? false) ? (drawingHasDatumFrame ? 3 : 1) : 0;
+  // A production drawing of the model lists what it holds; the counts above belong to the built-in plate sheet only.
+  const production = drawingSheetModeOf(project) === "production" ? project.drawing.production ?? defaultProductionDrawing(project, project.drawing) : undefined;
+  const productionViews: readonly { readonly id: string; readonly label: string; readonly meta: string }[] = production === undefined ? [] : [
+    { id: "base", label: "Base view", meta: `${production.baseSide} side` },
+    ...production.projected.map((side) => ({ id: side, label: `Projected ${side} view`, meta: "projected from the base view" })),
+    ...(production.isometric ? [{ id: "pictorial", label: "Isometric view", meta: "pictorial · reference" }] : []),
+    ...production.sections.map((section) => ({ id: `section-${section.label}`, label: `Section ${section.label}-${section.label}`, meta: `${section.depth} section` })),
+    ...production.details.map((detail) => ({ id: `detail-${detail.label}`, label: `Detail ${detail.label}`, meta: `enlarged ${detail.enlargement} times` })),
+    ...production.auxiliaries.map((auxiliary) => ({ id: `auxiliary-${auxiliary.label}`, label: `View ${auxiliary.label}`, meta: "true shape of an inclined face" }))
+  ];
   const vehiclePoints = project.activeWorkspace === "vehicle" ? vehicleHardPoints(project.vehicle) : [];
   const sketchProfiles = detectSketchProfiles(project.sketch);
   const workingSketchFullyConstrained = isSketchFullyConstrained(project.sketch);
@@ -268,11 +278,23 @@ export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep,
         {project.assembly.mates.map((mate) => <TreeItem key={mate.id} kind="mate" id={mate.id} label={mate.name} meta={`${mate.kind} · ${mate.status}`} selectedId={selectedId} onSelect={onSelect} />)}
       </TreeSection>
     </>}
-    {project.activeWorkspace === "drawing" && <TreeSection title="Drawing views" badge="preview">
+    {project.activeWorkspace === "drawing" && production !== undefined && <>
+      <TreeSection title="Drawing views" badge="preview">
+        {productionViews.map((view) => <TreeItem key={view.id} kind="drawing" id={`drawing-view:${view.id}`} label={view.label} meta={view.meta} selectedId={selectedId} onSelect={onSelect} />)}
+        <TreeItem kind="drawing" id={project.drawing.id} label="PS3D title block" meta={production.sheetSize} selectedId={selectedId} onSelect={onSelect} />
+      </TreeSection>
+      <TreeSection title="Drawing annotations" badge="preview">
+        <TreeItem kind="drawing" id="drawing-action:dimensions" label="Model dimensions" meta={project.drawing.showDimensions ? "overall sizes and diameters" : "hidden"} selectedId={selectedId} onSelect={onSelect} />
+        <TreeItem kind="drawing" id="drawing-action:tolerance" label="General tolerance" meta={`±${project.drawing.generalToleranceLinearMm ?? 0.2} mm`} selectedId={selectedId} onSelect={onSelect} />
+        <TreeItem kind="drawing" id="drawing-action:gdt" label="Datums and controls" meta={`${production.datums.length} datums · ${production.frames.length} controls · ${project.drawing.showGdt === false ? "hidden" : "shown"}`} selectedId={selectedId} onSelect={onSelect} />
+        <TreeItem kind="drawing" id="drawing-action:standard" label="Drafting basis" meta={`${project.drawing.draftingStandard ?? "ASME"} · ${project.drawing.projection}`} selectedId={selectedId} onSelect={onSelect} />
+      </TreeSection>
+    </>}
+    {project.activeWorkspace === "drawing" && production === undefined && <TreeSection title="Drawing views" badge="preview">
       {drawingViews.map((view) => <TreeItem key={view} kind="drawing" id={`drawing-view:${view}`} label={drawingViewLabel(view)} meta={view === "front" ? "base · parent" : view === "isometric" ? "pictorial · reference" : view === "section-a" ? "full section · from front" : "projected · aligned to front"} selectedId={selectedId} onSelect={onSelect} />)}
       <TreeItem kind="drawing" id={project.drawing.id} label="PS3D title block" meta={project.drawing.sheet} selectedId={selectedId} onSelect={onSelect} />
     </TreeSection>}
-    {project.activeWorkspace === "drawing" && <TreeSection title="Drawing annotations" badge="preview">
+    {project.activeWorkspace === "drawing" && production === undefined && <TreeSection title="Drawing annotations" badge="preview">
       <TreeItem kind="drawing" id="drawing-action:dimensions" label="Selected model dimensions" meta={`${drawingDimensionCount} generated · duplicates removed`} selectedId={selectedId} onSelect={onSelect} />
       <TreeItem kind="drawing" id="drawing-action:tolerance" label="General tolerance" meta={`±${project.drawing.generalToleranceLinearMm ?? 0.2} mm`} selectedId={selectedId} onSelect={onSelect} />
       <TreeItem kind="drawing" id="drawing-action:gdt" label="Explicit GD&T and datums" meta={`${drawingGdtCount} frames · ${(project.drawing.showGdt ?? false) ? "shown" : "hidden"}`} selectedId={selectedId} onSelect={onSelect} />

@@ -7,6 +7,7 @@ import { CONSTRAINT_TOOL_INFO, type ConstraintToolKind } from "../../../../packa
 import { useSketchKeymap } from "../workspaces/sketch/useSketchKeymap.js";
 import { describeSketchPlane } from "../sketch-plane-ui.js";
 import { WORKBENCH_MCP_TOOLS } from "../../../../packages/workbench-mcp/src/index.js";
+import { defaultProductionDrawing, drawingSheetModeOf } from "../../../../packages/workbench-core/src/index.js";
 import { CapabilityBadge } from "./CapabilityBadge.js";
 import { CommandIcon, iconTone } from "./CommandIcon.js";
 import type { SketchEditToolId } from "../workspaces/SketchEditPanel.js";
@@ -488,31 +489,7 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
         <RibbonButton icon="exchange" label="3D Exchange" hint="scene out" onClick={props.onExchange} />
       </RibbonGroup>
     </>}
-    {!props.masterCartOpen && props.project.activeWorkspace === "drawing" && <>
-      <RibbonGroup label="Automatic drawing">
-        <RibbonButton icon="auto-view" label="Base + projections" hint="linked" active={(props.project.drawing.viewPreset ?? "automatic-4-view") === "automatic-4-view"} onClick={() => props.onDrawingViewPreset("automatic-4-view")} />
-        <RibbonButton icon="projection" label="3 orthographic" hint="linked" active={props.project.drawing.viewPreset === "orthographic-3-view"} onClick={() => props.onDrawingViewPreset("orthographic-3-view")} />
-        <RibbonButton icon="section" label="Section A–A" hint="full section" active={props.project.drawing.showSectionView ?? false} disabled={(props.project.drawing.viewPreset ?? "automatic-4-view") === "front-only"} onClick={() => props.onDrawingSectionView(!(props.project.drawing.showSectionView ?? false))} />
-        <RibbonButton icon="dimension" label="Selected dimensions" hint="no duplicates" active={props.project.drawing.showDimensions} onClick={() => props.onDrawingDimensions(!props.project.drawing.showDimensions)} />
-      </RibbonGroup>
-      <RibbonGroup label="Standard & projection">
-        <RibbonButton icon="sheet" label="ASME basis" hint="3rd angle default" active={(props.project.drawing.draftingStandard ?? "ASME") === "ASME"} onClick={() => props.onDrawingDraftingStandard("ASME")} />
-        <RibbonButton icon="sheet" label="ISO basis" hint="1st angle default" active={props.project.drawing.draftingStandard === "ISO"} onClick={() => props.onDrawingDraftingStandard("ISO")} />
-        <RibbonButton icon="projection" label="Third angle" hint="projection" active={props.project.drawing.projection === "third-angle"} onClick={() => props.onDrawingProjection("third-angle")} />
-        <RibbonButton icon="projection" label="First angle" hint="projection" active={props.project.drawing.projection === "first-angle"} onClick={() => props.onDrawingProjection("first-angle")} />
-      </RibbonGroup>
-      <RibbonGroup label="Visibility & annotation">
-        <RibbonButton icon="eye" label="Visible edges" hint="HLR" active={(props.project.drawing.displayStyle ?? "visible-hidden-edges") === "visible-edges"} onClick={() => props.onDrawingDisplayStyle("visible-edges")} />
-        <RibbonButton icon="eye-off" label="Hidden edges" hint="show hidden" active={(props.project.drawing.displayStyle ?? "visible-hidden-edges") === "visible-hidden-edges"} onClick={() => props.onDrawingDisplayStyle("visible-hidden-edges")} />
-        <RibbonButton icon="datum" label="Plate datums" hint="3-2-1 draft" active={props.project.drawing.datumScheme === "plate-3-2-1"} onClick={() => props.onDrawingDatumScheme(props.project.drawing.datumScheme === "plate-3-2-1" ? "none" : "plate-3-2-1")} />
-        <RibbonButton icon="gdt-position" label="Explicit GD&amp;T" hint="authored values" active={props.project.drawing.showGdt ?? false} onClick={() => props.onDrawingGdt(!(props.project.drawing.showGdt ?? false))} />
-      </RibbonGroup>
-      <RibbonGroup label="Sheet, scale & output">
-        {(["A4", "A3"] as const).map((sheet) => <RibbonButton key={sheet} icon="sheet" label={`${sheet} sheet`} hint="format" active={props.project.drawing.sheet === sheet} onClick={() => props.onDrawingSheet(sheet)} />)}
-        {([1, 2, 5] as const).map((scale) => <RibbonButton key={scale} icon="scale" label={`Scale 1:${scale}`} hint="sheet" active={props.project.drawing.scale === scale} onClick={() => props.onDrawingScale(scale)} />)}
-        <RibbonButton icon="download" label="Download" hint="vector" onClick={props.onDrawingDownload} />
-      </RibbonGroup>
-    </>}
+    {!props.masterCartOpen && props.project.activeWorkspace === "drawing" && <DrawingRibbonGroups {...props} />}
     {!props.masterCartOpen && props.project.activeWorkspace === "electrical" && <>
       <RibbonGroup label="Auto-generate circuit">
         <RibbonButton icon="battery" label="BESS single-line" hint="DC → PCS → PCC" active={props.project.electrical.template === "bess-single-line"} onClick={() => props.onElectricalTemplate("bess-single-line")} />
@@ -653,4 +630,42 @@ function RibbonButton(props: { readonly icon: string; readonly label: string; re
 function workspaceLabel(workspace: WorkbenchProject["activeWorkspace"]): string {
   const labels = { sketch: "Sketch", part: "Part modeling", assembly: "Assembly", surface: "Surface", drawing: "Drawing", electrical: "Electrical", vehicle: "Vehicle engineering", automate: "Automate" };
   return labels[workspace];
+}
+
+/**
+ * The Drawing tab. The same buttons serve the built-in plate sheet and a production drawing of the model, so which one is
+ * on screen decides what they show as chosen; the plate's datum template has no meaning on a production drawing.
+ */
+function DrawingRibbonGroups(props: WorkbenchRibbonProps): React.JSX.Element {
+  const saved = drawingSheetModeOf(props.project) === "production"
+    ? props.project.drawing.production ?? defaultProductionDrawing(props.project, props.project.drawing)
+    : undefined;
+  const sectionShown = saved === undefined ? props.project.drawing.showSectionView ?? false : saved.sections.length > 0;
+  // A production drawing shows the datums and controls it holds unless they are switched off.
+  const gdtShown = saved === undefined ? props.project.drawing.showGdt ?? false : props.project.drawing.showGdt !== false;
+  return <>
+    <RibbonGroup label="Automatic drawing">
+      <RibbonButton icon="auto-view" label="Base + projections" hint="linked" active={saved === undefined ? (props.project.drawing.viewPreset ?? "automatic-4-view") === "automatic-4-view" : saved.isometric && saved.projected.length === 2 && saved.projected.includes("top") && saved.projected.includes("right")} onClick={() => props.onDrawingViewPreset("automatic-4-view")} />
+      <RibbonButton icon="projection" label="3 orthographic" hint="linked" active={saved === undefined ? props.project.drawing.viewPreset === "orthographic-3-view" : !saved.isometric && saved.projected.length === 2 && saved.projected.includes("top") && saved.projected.includes("right")} onClick={() => props.onDrawingViewPreset("orthographic-3-view")} />
+      <RibbonButton icon="section" label="Section A–A" hint="full section" active={sectionShown} disabled={saved === undefined && (props.project.drawing.viewPreset ?? "automatic-4-view") === "front-only"} onClick={() => props.onDrawingSectionView(!sectionShown)} />
+      <RibbonButton icon="dimension" label="Selected dimensions" hint="no duplicates" active={props.project.drawing.showDimensions} onClick={() => props.onDrawingDimensions(!props.project.drawing.showDimensions)} />
+    </RibbonGroup>
+    <RibbonGroup label="Standard & projection">
+      <RibbonButton icon="sheet" label="ASME basis" hint="3rd angle default" active={(props.project.drawing.draftingStandard ?? "ASME") === "ASME"} onClick={() => props.onDrawingDraftingStandard("ASME")} />
+      <RibbonButton icon="sheet" label="ISO basis" hint="1st angle default" active={props.project.drawing.draftingStandard === "ISO"} onClick={() => props.onDrawingDraftingStandard("ISO")} />
+      <RibbonButton icon="projection" label="Third angle" hint="projection" active={props.project.drawing.projection === "third-angle"} onClick={() => props.onDrawingProjection("third-angle")} />
+      <RibbonButton icon="projection" label="First angle" hint="projection" active={props.project.drawing.projection === "first-angle"} onClick={() => props.onDrawingProjection("first-angle")} />
+    </RibbonGroup>
+    <RibbonGroup label="Visibility & annotation">
+      <RibbonButton icon="eye" label="Visible edges" hint="HLR" active={(props.project.drawing.displayStyle ?? "visible-hidden-edges") === "visible-edges"} onClick={() => props.onDrawingDisplayStyle("visible-edges")} />
+      <RibbonButton icon="eye-off" label="Hidden edges" hint="show hidden" active={(props.project.drawing.displayStyle ?? "visible-hidden-edges") === "visible-hidden-edges"} onClick={() => props.onDrawingDisplayStyle("visible-hidden-edges")} />
+      <RibbonButton icon="datum" label="Plate datums" hint="3-2-1 draft" disabled={saved !== undefined} active={saved === undefined && props.project.drawing.datumScheme === "plate-3-2-1"} onClick={() => props.onDrawingDatumScheme(props.project.drawing.datumScheme === "plate-3-2-1" ? "none" : "plate-3-2-1")} />
+      <RibbonButton icon="gdt-position" label="Explicit GD&amp;T" hint="authored values" active={gdtShown} onClick={() => props.onDrawingGdt(!gdtShown)} />
+    </RibbonGroup>
+    <RibbonGroup label="Sheet, scale & output">
+      {(["A4", "A3"] as const).map((sheet) => <RibbonButton key={sheet} icon="sheet" label={`${sheet} sheet`} hint="format" active={(saved?.sheetSize ?? props.project.drawing.sheet) === sheet} onClick={() => props.onDrawingSheet(sheet)} />)}
+      {([1, 2, 5] as const).map((scale) => <RibbonButton key={scale} icon="scale" label={`Scale 1:${scale}`} hint="sheet" active={saved === undefined ? props.project.drawing.scale === scale : saved.scale === 1 / scale} onClick={() => props.onDrawingScale(scale)} />)}
+      <RibbonButton icon="download" label="Download" hint="vector" onClick={props.onDrawingDownload} />
+    </RibbonGroup>
+  </>;
 }

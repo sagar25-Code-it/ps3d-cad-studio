@@ -29,11 +29,11 @@ export const bigPushTests: readonly TestCase[] = [
   {
     name: "WORKBENCH_OPERATION_KINDS now includes the four UCS operations, the dimension label placement and the eight assembly joint and part-link operations (count 127)",
     run: () => {
-      assert(WORKBENCH_OPERATION_KINDS.length === 127, `expected 127, got ${WORKBENCH_OPERATION_KINDS.length}`);
+      assert(WORKBENCH_OPERATION_KINDS.length === 128, `expected 128, got ${WORKBENCH_OPERATION_KINDS.length}`);
       for (const op of [
         "add-construction-ucs", "delete-construction-ucs", "toggle-construction-ucs-visibility", "rename-construction-ucs",
         "add-assembly-joint", "delete-assembly-joint", "set-assembly-joint-motion", "set-assembly-joint-limits", "rest-assembly-joints",
-        "link-assembly-component", "unlink-assembly-component", "rebuild-assembly-components"
+        "link-assembly-component", "unlink-assembly-component", "rebuild-assembly-components", "set-drawing-production"
       ]) {
         assert((WORKBENCH_OPERATION_KINDS as readonly string[]).includes(op), `missing ${op}`);
       }

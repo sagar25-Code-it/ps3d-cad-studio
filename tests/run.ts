@@ -104,6 +104,10 @@ import { drawingHlrTests } from "./drawing-hlr.test.js";
 import { drawingViewTests } from "./drawing-views.test.js";
 import { drawingGdtTests } from "./drawing-gdt.test.js";
 import { drawingSheetTests } from "./drawing-sheet.test.js";
+import { drawingDimensionTests } from "./drawing-dimensions.test.js";
+import { drawingDocumentTests } from "./drawing-document.test.js";
+import { drawingProductionTests } from "./drawing-production.test.js";
+import { drawingUiTests } from "./drawing-ui.test.js";
 import { workbenchGeometryTests } from "./workbench-geometry.test.js";
 import { workbenchMcpTests } from "./workbench-mcp.test.js";
 import { workbenchTemplateTests } from "./workbench-templates.test.js";
@@ -375,6 +379,10 @@ const tests: readonly TestCase[] = [
   ...drawingViewTests,
   ...drawingGdtTests,
   ...drawingSheetTests,
+  ...drawingDimensionTests,
+  ...drawingDocumentTests,
+  ...drawingProductionTests,
+  ...drawingUiTests,
   ...workbenchTemplateTests,
   ...workbenchElectricalTests,
   ...workbenchElectromechanicalTests,

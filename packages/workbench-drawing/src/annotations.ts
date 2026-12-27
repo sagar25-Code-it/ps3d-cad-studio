@@ -382,6 +382,8 @@ export interface RadialDimension {
   readonly textAtMm: Vec2;
   readonly text: string;
   readonly kind: "radius" | "diameter";
+  /** Written before the diameter symbol, such as "4X" for four holes of one size. */
+  readonly prefix?: string;
   readonly textHeightMm?: number;
 }
 
@@ -404,9 +406,15 @@ export function radialDimensionPrimitives(dimension: RadialDimension): readonly 
   const textX = unit[0] >= 0 ? shelfEnd[0] + textHeightMm * 0.3 : shelfEnd[0] - textHeightMm * 0.3;
   const anchor = unit[0] >= 0 ? "start" : "end";
   if (dimension.kind === "diameter") {
-    const symbolX = anchor === "start" ? textX : textX - textWidthMm(dimension.text, textHeightMm) - symbolSize;
-    primitives.push(...symbolStrokePrimitives(diameterSymbol(), [symbolX, shelfEnd[1] + textHeightMm * 0.2], symbolSize, "dimension"));
-    primitives.push({ kind: "text", atMm: [anchor === "start" ? symbolX + symbolSize * 1.15 : textX, shelfEnd[1] + textHeightMm * 0.25], text: dimension.text, heightMm: textHeightMm, anchor, baseline: "bottom", role: "dimension" });
+    // Prefix, symbol and value are laid out left to right, so a leader that runs leftwards shifts the whole row back.
+    const prefix = dimension.prefix === undefined ? "" : `${dimension.prefix} `;
+    const prefixWidth = textWidthMm(prefix, textHeightMm);
+    const rowWidth = prefixWidth + symbolSize * 1.15 + textWidthMm(dimension.text, textHeightMm);
+    const startX = anchor === "start" ? textX : textX - rowWidth;
+    const baselineY = shelfEnd[1] + textHeightMm * 0.25;
+    if (dimension.prefix !== undefined) primitives.push({ kind: "text", atMm: [startX, baselineY], text: dimension.prefix, heightMm: textHeightMm, anchor: "start", baseline: "bottom", role: "dimension" });
+    primitives.push(...symbolStrokePrimitives(diameterSymbol(), [startX + prefixWidth, shelfEnd[1] + textHeightMm * 0.2], symbolSize, "dimension"));
+    primitives.push({ kind: "text", atMm: [startX + prefixWidth + symbolSize * 1.15, baselineY], text: dimension.text, heightMm: textHeightMm, anchor: "start", baseline: "bottom", role: "dimension" });
   } else {
     primitives.push({ kind: "text", atMm: [textX, shelfEnd[1] + textHeightMm * 0.25], text: `R${dimension.text}`, heightMm: textHeightMm, anchor, baseline: "bottom", role: "dimension" });
   }

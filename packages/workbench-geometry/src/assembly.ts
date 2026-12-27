@@ -6,6 +6,7 @@ import {
   type ComponentInstance,
   type Vec3
 } from "../../workbench-core/src/index.js";
+import { boxMesh, coneMesh, cylinderMesh, sphereMesh } from "./primitive-meshes.js";
 import type { InterferenceCandidate, PreviewBounds, PreviewPrimitive, PreviewScene } from "./types.js";
 
 export function buildAssemblyPreview(assembly: AssemblyIntent): PreviewScene {
@@ -257,6 +258,27 @@ export function explodedPosition(component: ComponentInstance, explodeMm: number
     component.translationMm[1] + component.explosionDirection[1] * explodeMm,
     component.translationMm[2] + component.explosionDirection[2] * explodeMm
   ];
+}
+
+/**
+ * One component's triangles in assembly millimetres, placed exactly as the Assembly view places it. Drawings project
+ * these, so the analytic shapes the viewport draws natively are tessellated here the same way the Part preview does it.
+ */
+export function componentMeshMm(component: ComponentInstance, explodeMm: number): { readonly positionsMm: readonly number[]; readonly indices: readonly number[] } {
+  const primitive = componentPrimitive(component, explodeMm);
+  if (primitive.kind === "mesh") return { positionsMm: primitive.positionsMm, indices: primitive.indices };
+  const local = primitive.kind === "box" ? boxMesh(primitive.sizeMm[0], primitive.sizeMm[1], primitive.sizeMm[2])
+    : primitive.kind === "cylinder" ? cylinderMesh(primitive.radiusMm, primitive.heightMm, primitive.radialSegments)
+      : primitive.kind === "cone" ? coneMesh(primitive.baseRadiusMm, primitive.topRadiusMm, primitive.heightMm, primitive.radialSegments)
+        : primitive.kind === "sphere" ? sphereMesh(primitive.radiusMm, primitive.widthSegments, primitive.heightSegments)
+          : undefined;
+  if (local === undefined) return { positionsMm: [], indices: [] };
+  const positionMm = explodedPosition(component, explodeMm);
+  const positionsMm: number[] = [];
+  for (let index = 0; index + 2 < local.positionsMm.length; index += 3) {
+    positionsMm.push(...transformPoint([local.positionsMm[index]!, local.positionsMm[index + 1]!, local.positionsMm[index + 2]!], component.rotationDeg, positionMm));
+  }
+  return { positionsMm, indices: local.indices };
 }
 
 /**
