@@ -1315,3 +1315,16 @@
   .workspace-canvas,
   .render-viewport-shell { display: block !important; width: 100%; min-height: 180mm; overflow: visible; color: #000; background: #fff; }
 }
+
+/*
+ * Workspace tabs. A tab never shrinks below what it holds: an icon box that could shrink was squeezed to 2 px at a 1024 px
+ * window and its icon drawn over the name. Where ten tabs with icons do not fit across, the icons go and the names stay.
+ */
+.studio-app .workspace-tabs > button,
+.studio-app .workspace-tabs > .workspace-health { flex: 0 0 auto; min-width: max-content; white-space: nowrap; }
+.studio-app .workspace-tabs > button > span { flex: none; }
+
+@media (max-width: 1180px) {
+  .studio-app .workspace-tabs > button { min-width: max-content; padding-inline: 0.55rem; }
+  .studio-app .workspace-tabs > button > span { display: none; }
+}
