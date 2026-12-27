@@ -3,6 +3,7 @@ import {
   EXCHANGE_FORMATS,
   formatForFileName,
   type ExchangeExportFormat,
+  type ExchangeFormatRecord,
   type ExchangeImportResult,
   type ExchangeSupport,
   type ExchangeUnit
@@ -23,6 +24,10 @@ interface ExchangeCenterProps {
   readonly onClose: () => void;
   readonly onImport: (files: readonly File[], unit: ExchangeUnit) => void;
   readonly onExport: (format: ExchangeExportFormat, unit: Exclude<ExchangeUnit, "auto">) => void;
+  /** Writes the part as STEP AP242 in the given unit; the app reports how much of the file is exact. */
+  readonly onStepExport: (unit: "mm" | "in") => void;
+  readonly onDrawingDxfExport: () => void;
+  readonly onFlatPatternDxfExport: () => void;
   readonly onPdfPackage: () => void;
   readonly onInteractivePdf: (file: File) => void;
   readonly onClearImport: () => void;
@@ -140,10 +145,29 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
                 <footer><small>{format.unitless ? `coordinates: ${exportUnit}` : "meters / embedded scene"}</small><button data-testid={`export-${format.id}`} disabled={!props.hasScene || props.busy} onClick={() => props.onExport(format.id, exportUnit)}>Export <CommandIcon name="arrow-right" /></button></footer>
               </article>)}
             </div>
+            <div className="exchange-section-heading"><div><span>EXACT CAD AND DRAWINGS</span><h3>Send shapes, not triangles</h3></div><span className="exchange-badge ready"><i />ISO 10303-21</span></div>
+            <p className="exchange-export-contents"><strong>These read the model, not the viewport.</strong> A body whose feature history names its surfaces is written as those surfaces; one it does not is written as a tessellated shape, and the file and the message both name it.</p>
+            <div className="exchange-export-grid">
+              <article data-format="step">
+                <header><span><CommandIcon name="solid" /></span><em>exact where known</em></header>
+                <h4>STEP AP242</h4><p>Planes, cylinders, cones, spheres, tori, extrusions and revolutions as real surfaces, with assembly structure, part names and the unit.</p>
+                <footer><small>{`unit: ${exportUnit === "in" ? "inch" : "mm"}`}</small><button data-testid="export-step" disabled={props.busy} onClick={() => props.onStepExport(exportUnit === "in" ? "in" : "mm")}>Export <CommandIcon name="arrow-right" /></button></footer>
+              </article>
+              <article data-format="drawing-dxf">
+                <header><span><CommandIcon name="drawing" /></span><em>2D sheet</em></header>
+                <h4>Drawing sheet DXF</h4><p>The sheet as R2000 entities on drafting layers: views, hidden lines, centre marks, dimension geometry, datum symbols, control frames and the title block.</p>
+                <footer><small>dimensions as geometry and text</small><button data-testid="export-drawing-dxf" disabled={props.busy} onClick={() => props.onDrawingDxfExport()}>Export <CommandIcon name="arrow-right" /></button></footer>
+              </article>
+              <article data-format="flat-dxf">
+                <header><span><CommandIcon name="sheet" /></span><em>cutting file</em></header>
+                <h4>Flat pattern DXF</h4><p>Each outline as one closed polyline on OUTLINE, every bend line on BEND, so a laser cutter and a press brake each read their own layer.</p>
+                <footer><small>needs a sheet-metal body</small><button data-testid="export-flat-dxf" disabled={props.busy} onClick={() => props.onFlatPatternDxfExport()}>Export <CommandIcon name="arrow-right" /></button></footer>
+              </article>
+            </div>
           </section>
           <aside className="exchange-side-note">
             <span className="side-note-icon"><CommandIcon name="layers" /></span><h3>Fidelity boundary</h3>
-            <dl><div><dt>Included</dt><dd>Visible triangle geometry, transforms, and supported runtime materials.</dd></div><div><dt>Not included</dt><dd>Sketch constraints, exact faces, mates, parametric feature definitions, or licensed native-CAD records.</dd></div><div><dt>Best handoff</dt><dd>Use GLB for web/MCP pipelines; STL for fabrication mesh; upstream neutral exact CAD remains a future kernel track.</dd></div></dl>
+            <dl><div><dt>Included</dt><dd>Visible triangle geometry, transforms, and supported runtime materials. STEP adds exact surfaces for bodies whose features name them, plus assembly structure, names and units.</dd></div><div><dt>Not included</dt><dd>Sketch constraints, mates, parametric feature definitions, or licensed native-CAD records. A STEP file carries finished shape, not history.</dd></div><div><dt>Not yet checked</dt><dd>No STEP file written here has been opened in Siemens NX, SolidWorks or CATIA. What is checked is that every reference in the file resolves and that the round trip through this app's own reader returns the same geometry.</dd></div></dl>
           </aside>
         </div>}
 
@@ -171,7 +195,7 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
           <div className="format-table" role="table" aria-label="3D exchange support matrix">
             <div className="format-table-head" role="row"><span>Format family</span><span>Direction</span><span>Availability</span><span>Fidelity</span></div>
             {visibleFormats.map((format) => <div className="format-row" role="row" key={format.id}>
-              <div><span className={`format-glyph ${format.category}`}><CommandIcon name={format.category === "exact-cad" ? "kernel" : format.category === "pdf-payload" ? "pdf-3d" : "cube-file"} /></span><span><strong>{format.name}</strong><small>{format.extensions.join(" · ")}</small></span></div>
+              <div><span className={`format-glyph ${format.category}`}><CommandIcon name={formatGlyph(format)} /></span><span><strong>{format.name}</strong><small>{format.extensions.join(" · ")}</small></span></div>
               <span className="direction-cell">{format.direction}</span>
               <span className={`support-pill ${format.support}`}>{supportLabel(format.support)}</span>
               <span className="fidelity-cell"><strong>{format.summary}</strong><small>{format.fidelity}</small></span>
@@ -183,6 +207,14 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
       <footer className="exchange-footer"><div className={props.feedback.toLowerCase().includes("failed") || props.feedback.toLowerCase().includes("error") ? "error" : ""}><i />{props.feedback || "Ready for a bounded local exchange operation."}</div><span>PS3D original exchange stack · no cloud converter configured</span></footer>
     </section>
   </div>;
+}
+
+/** The glyph a format row carries. Exact CAD only gets the kernel glyph while it still needs one; STEP no longer does. */
+function formatGlyph(format: ExchangeFormatRecord): string {
+  if (format.category === "pdf-payload") return "pdf-3d";
+  if (format.category === "drawing") return "drawing";
+  if (format.category === "exact-cad") return format.support === "local" ? "solid" : "kernel";
+  return "cube-file";
 }
 
 function Tab(props: { id: ExchangeTab; active: boolean; icon: string; label: string; note: string; onClick: (tab: ExchangeTab) => void }): React.JSX.Element {

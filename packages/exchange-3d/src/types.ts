@@ -4,10 +4,10 @@ export type ExchangeUnit = "auto" | "mm" | "cm" | "m" | "in";
 export type ExchangeFormatId =
   | "gltf" | "obj" | "stl" | "ply" | "3mf" | "collada" | "fbx" | "amf"
   | "3ds" | "vrml" | "vtk" | "usd" | "gcode" | "xyz" | "u3d-prc"
-  | "step-iges" | "parasolid-acis" | "dwg-dxf" | "native-cad" | "dcc";
+  | "step" | "iges" | "parasolid-acis" | "dxf" | "dwg" | "native-cad" | "dcc";
 export type ExchangeSupport = "local" | "pdf-pass-through" | "converter-required" | "kernel-required";
 export type ExchangeDirection = "import" | "export" | "both" | "pdf-only";
-export type ExchangeCategory = "scene" | "mesh" | "toolpath" | "point-cloud" | "exact-cad" | "authoring" | "pdf-payload";
+export type ExchangeCategory = "scene" | "mesh" | "toolpath" | "point-cloud" | "exact-cad" | "drawing" | "authoring" | "pdf-payload";
 
 export interface ExchangeFormatRecord {
   readonly id: ExchangeFormatId;

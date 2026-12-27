@@ -28,10 +28,15 @@ export const exchange3dTests: readonly TestCase[] = [
   {
     name: "3D exchange registry truthfully separates local, pass-through, converter, and kernel formats",
     run: () => {
-      equal(EXCHANGE_FORMATS.length, 20, "format truth table should retain every reviewed family");
-      equal(EXCHANGE_FORMATS.filter((format) => format.support === "local" && (format.direction === "import" || format.direction === "both")).length, 14, "fourteen local import families should be explicit");
+      equal(EXCHANGE_FORMATS.length, 22, "format truth table should retain every reviewed family");
+      equal(EXCHANGE_FORMATS.filter((format) => format.support === "local" && (format.direction === "import" || format.direction === "both")).length, 15, "fifteen local import families should be explicit");
       equal(formatForFileName("BRACKET.GLB")?.id, "gltf", "extension matching should be case insensitive");
-      equal(formatForFileName("housing.step")?.support, "kernel-required", "STEP must not be mislabeled as local support");
+      // STEP is written and read here now, so it is local; IGES, which is not, keeps its own row and its own label.
+      equal(formatForFileName("housing.step")?.id, "step", "a .step file is the STEP family, not the old combined STEP/IGES row");
+      equal(formatForFileName("housing.stp")?.support, "local", "STEP is read and written here, so it must not be labeled kernel-required");
+      equal(formatForFileName("housing.iges")?.support, "kernel-required", "IGES must not be mislabeled as local support");
+      equal(formatForFileName("sheet.dxf")?.support, "local", "DXF is written here as 2D drawing and flat-pattern geometry");
+      equal(formatForFileName("sheet.dwg")?.support, "converter-required", "DWG stays a closed binary format needing a reviewed converter");
       equal(formatForFileName("assembly.sldasm")?.support, "converter-required", "native CAD must require an authorized converter");
       equal(formatForFileName("review.prc")?.support, "pdf-pass-through", "PRC should be accepted only as a PDF payload");
       near(metersPerUnit("mm"), 0.001, 1e-12, "millimeter scale should be exact");

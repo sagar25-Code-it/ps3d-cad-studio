@@ -86,12 +86,13 @@ import {
 } from "../../../packages/workbench-core/src/index.js";
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
-import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
+import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, placedMeshPositions, placementOfComponent, solidsOfPart, stepModelOf, stepPartOf, tessellatedSolidOf, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
 import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
 import { buildDesignHealthReport } from "../../../packages/workbench-health/src/index.js";
 import { createDrawingSvg } from "../../../packages/workbench-drawing/src/index.js";
+import { writeDrawingSheetDxf, writeFlatPatternDxf } from "../../../packages/workbench-drawing/src/sheet-dxf.js";
 import { createElectricalSchematic } from "../../../packages/workbench-electrical/src/index.js";
 import {
   buildInteractive3dPdf,
@@ -101,6 +102,7 @@ import {
   exportGlbBytes,
   importReferenceModel,
   inspectExchangeObject,
+  writeStepFile,
   type ExchangeExportFormat,
   type ExchangeImportResult,
   type ExchangeUnit
@@ -4019,6 +4021,113 @@ export function App(): React.JSX.Element {
     } finally { setExchangeBusy(false); }
   };
 
+  /**
+   * Writes the part, and the assembly components that carry a snapshot mesh, as one STEP AP242 file. Nothing here
+   * reads the viewport: a body reaches the file as the surfaces its feature history names, or as triangles with the
+   * reason recorded, and the message repeats that split so the number of exact bodies is never guessed at.
+   */
+  const exportStepFile = (unit: "mm" | "in"): void => {
+    if (exchangeBusy) return;
+    setExchangeBusy(true);
+    const current = projectRef.current;
+    try {
+      const previewBodies = (current.part.previewBodies ?? []).filter((body) => body.visible);
+      const generalBodies = (current.part.generalBodies ?? []).filter((body) => body.visible);
+      const leftOut: string[] = [];
+      const solids = solidsOfPart(previewBodies, generalBodies, (body) => {
+        const mesh = newPrimitiveMesh(body);
+        if (mesh === undefined) {
+          leftOut.push(body.name);
+          return undefined;
+        }
+        return { positionsMm: placedMeshPositions(mesh.positions, body.translationMm, body.rotationDeg), indices: mesh.indices };
+      });
+      const parts = solids.length === 0 ? [] : [stepPartOf("part:main", current.part.name || current.name, solids)];
+      const components = (current.assembly?.components ?? []).filter((component) => component.visible && component.mesh !== undefined);
+      const occurrences = components.map((component, index) => ({
+        id: `occurrence:${component.id}`,
+        name: component.name,
+        partId: `part:component-${index}`,
+        placement: placementOfComponent(component)
+      }));
+      const componentParts = components.map((component, index) => stepPartOf(
+        `part:component-${index}`,
+        component.name,
+        [tessellatedSolidOf(component.name, { positionsMm: component.mesh!.positionsMm, indices: component.mesh!.indices }, "an assembly component holds a snapshot mesh of a part, not its features")]
+      ));
+      const allParts = [...parts, ...componentParts];
+      if (allParts.length === 0) throw new Error("There is no visible body to write. Make a solid, or show one in the model browser, and try again.");
+      const assembly = occurrences.length === 0
+        ? undefined
+        : { id: "assembly:project", name: current.name, occurrences: parts.length === 0 ? occurrences : [{ id: "occurrence:part", name: current.part.name || current.name, partId: "part:main", placement: { origin: [0, 0, 0] as const, axis: [0, 0, 1] as const, refDirection: [1, 0, 0] as const } }, ...occurrences] };
+      const model = stepModelOf(current.name, unit, allParts, assembly, []);
+      const fileName = exportFileName(current.name, current.part.name || "part", "step");
+      const written = writeStepFile(model, { fileName });
+      downloadBlob(new Blob([written.text], { type: "application/step" }), fileName);
+      const exactPart = written.exactBodies.length === 0
+        ? "No body in it is exact"
+        : `${written.exactBodies.length} ${written.exactBodies.length === 1 ? "body is" : "bodies are"} written as exact surfaces`;
+      const tessellatedPart = written.tessellatedBodies.length === 0
+        ? ""
+        : ` ${written.tessellatedBodies.length} ${written.tessellatedBodies.length === 1 ? "body is" : "bodies are"} written as a tessellated shape: ${written.tessellatedBodies.map((body) => `${body.name} (${body.reason})`).join("; ")}.`;
+      const missingPart = leftOut.length === 0 ? "" : ` Left out, because there is neither an exact shape nor a mesh for ${leftOut.length === 1 ? "it" : "them"}: ${leftOut.join(", ")}.`;
+      const message = `Exported ${fileName} in ${unit === "in" ? "inches" : "millimetres"}. ${exactPart}.${tessellatedPart}${missingPart} No file written here has been opened in another CAD system yet.`;
+      setExchangeFeedback(message);
+      setStatusText(message);
+      setStatus("ready");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The STEP export failed.";
+      setExchangeFeedback(`Export failed: ${message}`);
+      setStatus("error");
+      setStatusText(message);
+    } finally { setExchangeBusy(false); }
+  };
+
+  const exportDrawingSheetDxf = (): void => {
+    if (exchangeBusy) return;
+    setExchangeBusy(true);
+    const current = projectRef.current;
+    try {
+      const text = writeDrawingSheetDxf(current.part, current.drawing);
+      const fileName = exportFileName(current.name, `${current.drawing.title || current.part.name}-sheet`, "dxf");
+      downloadBlob(new Blob([text], { type: "application/dxf" }), fileName);
+      const message = `Exported ${fileName}: the ${current.drawing.sheet} sheet on drafting layers. Dimensions are written as lines, arrowheads and text, not as associative DIMENSION entities, so nothing downstream recomputes a number.`;
+      setExchangeFeedback(message);
+      setStatusText(message);
+      setStatus("ready");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The drawing DXF export failed.";
+      setExchangeFeedback(`Export failed: ${message}`);
+      setStatus("error");
+      setStatusText(message);
+    } finally { setExchangeBusy(false); }
+  };
+
+  const exportFlatPatternSheetDxf = async (): Promise<void> => {
+    if (exchangeBusy) return;
+    setExchangeBusy(true);
+    const current = projectRef.current;
+    try {
+      const bodies = current.part.generalBodies ?? [];
+      const picked = explicitBody(bodies, selectedId, "Flat pattern");
+      if (!picked.ok) throw new Error(bodies.length === 0 ? "Select a sheet-metal body first; a flat pattern comes from one." : picked.message);
+      const outcome = await flatPatternForBody(current, picked.value.id);
+      if (!outcome.ok) throw new Error(outcome.message);
+      const fileName = exportFileName(current.name, `${picked.value.name}-flat-pattern`, "dxf");
+      const text = writeFlatPatternDxf(outcome.layout, { title: `PS3D CAD Studio flat pattern of ${picked.value.name}`, label: `${picked.value.name} \u00b7 ${outcome.summary}` });
+      downloadBlob(new Blob([text], { type: "application/dxf" }), fileName);
+      const message = `Exported ${fileName}: ${outcome.layout.outlinesMm.length} closed contour${outcome.layout.outlinesMm.length === 1 ? "" : "s"} on OUTLINE and ${outcome.layout.bendLinesMm.length} bend line${outcome.layout.bendLinesMm.length === 1 ? "" : "s"} on BEND. ${outcome.summary}.`;
+      setExchangeFeedback(message);
+      setStatusText(message);
+      setStatus("ready");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The flat-pattern DXF export failed.";
+      setExchangeFeedback(`Export failed: ${message}`);
+      setStatus("error");
+      setStatusText(message);
+    } finally { setExchangeBusy(false); }
+  };
+
   const exportPdfPackage = async (): Promise<void> => {
     if (exchangeBusy) return;
     setExchangeBusy(true);
@@ -5088,7 +5197,7 @@ export function App(): React.JSX.Element {
       <GestureLayer workspace={gestureWorkspaceOf(project.activeWorkspace) ?? "part"} runCommand={runContextCommand} />
     </>}
     <ShortcutsOverlay open={shortcutsOpen} groups={shortcutGroupsFor(SHORTCUT_GROUPS, sketchKeymap)} onClose={() => setShortcutsOpen(false)} />
-    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
+    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onStepExport={(unit) => exportStepFile(unit)} onDrawingDxfExport={() => exportDrawingSheetDxf()} onFlatPatternDxfExport={() => void exportFlatPatternSheetDxf()} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
     {designHealthOpen && <DesignHealthCenter report={designHealth} onClose={() => setDesignHealthOpen(false)} onWorkspace={switchWorkspace} />}
     <SaveProjectDialog open={saveDialogMode !== undefined} mode={saveDialogMode ?? "save-as"} projectName={project.name} workspaceStatus={fileWorkspaceStatus} onConfirm={(fileName) => void confirmSaveDialog(fileName)} onClose={() => setSaveDialogMode(undefined)} />
     <NewProjectDialog

@@ -113,9 +113,34 @@ async function parsePrimary(file: File, format: ExchangeFormatRecord, manager: T
       const hasColor = geometry.hasAttribute("color");
       return new THREE.Points(geometry, new THREE.PointsMaterial({ color: "#5bd8e8", size: 0.0016, sizeAttenuation: true, vertexColors: hasColor }));
     }
+    case "step":
+      return stepObject(await text());
     default:
       throw new Error(`${format.name} is cataloged but has no local viewport parser.`);
   }
+}
+
+/**
+ * A STEP file read into the viewport. Each solid keeps its own mesh and its own name, and the surfaces are evaluated
+ * at the chord tolerance rather than redrawn from the triangles another program would have written, so a hole that was
+ * a cylinder comes back round. The file's own unit is applied here, which is why the object is then scaled back out of
+ * millimetres: the importer scales every format by its source unit, and for STEP the file says what that unit is.
+ */
+async function stepObject(source: string): Promise<THREE.Object3D> {
+  const { readStepFile } = await import("./step-read.js");
+  const report = readStepFile(source, { chordToleranceMm: 0.05 });
+  if (!report.ok) throw new Error(report.message);
+  const root = new THREE.Group();
+  for (const solid of report.value.solids) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute([...solid.positionsMm], 3));
+    geometry.setIndex([...solid.indices]);
+    const mesh = meshFromGeometry(geometry, solid.source === "exact-brep" ? "#6fd0e2" : "#c8b36a");
+    mesh.name = solid.productName === solid.name ? solid.name : `${solid.productName} · ${solid.name}`;
+    root.add(mesh);
+  }
+  if (root.children.length === 0) throw new Error("The STEP file parsed but held no solid this reader could build.");
+  return root;
 }
 
 function meshFromGeometry(geometry: THREE.BufferGeometry, color: string): THREE.Mesh {
@@ -198,5 +223,6 @@ function buildWarnings(format: ExchangeFormatRecord, requestedUnit: ExchangeImpo
   if (candidateCount > 1) warnings.push("Multiple primary 3D files were selected; PS3D opened the first supported model and treated the rest as companions.");
   if (unresolved.length > 0) warnings.push(`${unresolved.length} missing or non-local companion resource request(s) were blocked.`);
   if (format.id === "vtk") warnings.push("Three.js has deprecated its legacy VTK loader; convert future assets to glTF when possible.");
+  if (format.id === "step" && requestedUnit !== "auto" && requestedUnit !== "mm") warnings.push(`A STEP file states its own unit and was read in that unit. The ${requestedUnit} source-unit choice then scaled it again; choose Auto to keep the file's own size.`);
   return warnings;
 }
