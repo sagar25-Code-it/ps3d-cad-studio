@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { solveAssemblyMates } from "../../../../packages/workbench-core/src/assembly-solve.js";
 import {
   ASSEMBLY_JOINT_KINDS,
+  TEMPLATE_PLATE_BODY_ID,
   applyPose,
   describeMateKind,
   invertPose,
@@ -114,14 +115,23 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
     if (mateTargets.some((component) => component.id === clearanceTargetId)) return;
     setClearanceTargetId(mateTargets[0]?.id ?? "");
   }, [clearanceTargetId, mateTargets.map((component) => component.id).join("|")]);
+  // The body a snapshot most likely came from is the one its name starts with, so that one is offered first. A plate
+  // primitive can only be the Part plate.
+  const adoptable = selected === undefined ? [] : selected.shape === "mesh" ? props.bodyChoices
+    : selected.shape === "plate" ? props.bodyChoices.filter((body) => body.id === TEMPLATE_PLATE_BODY_ID) : [];
+  const likelyBodyId = (adoptable.find((body) => selected?.name.startsWith(body.name) === true) ?? adoptable[0])?.id ?? "";
   useEffect(() => {
-    if (props.bodyChoices.some((body) => body.id === linkBodyId)) return;
-    setLinkBodyId(props.bodyChoices[0]?.id ?? "");
-  }, [linkBodyId, props.bodyChoices.map((body) => body.id).join("|")]);
+    setLinkBodyId(likelyBodyId);
+  }, [selected?.id, likelyBodyId]);
 
   const joints = props.assembly.joints ?? [];
   const jointFreedomList = jointFreedoms(jointKind);
-  const linkRows = props.linkReports.filter((row) => row.state !== "unlinked" || row.bodyId !== undefined || props.assembly.components.find((component) => component.id === row.componentId)?.shape === "mesh");
+  // Components with nothing to follow are left out, so a container's 200 primitives do not bury the linked ones.
+  const hasPlate = props.bodyChoices.some((body) => body.id === TEMPLATE_PLATE_BODY_ID);
+  const linkRows = props.linkReports.filter((row) => {
+    const component = props.assembly.components.find((candidate) => candidate.id === row.componentId);
+    return row.state !== "unlinked" || component?.shape === "mesh" || (hasPlate && component?.shape === "plate" && component.id === props.selectedId);
+  });
   const outOfDate = props.linkReports.filter((row) => row.state === "out-of-date");
   const missingLinks = props.linkReports.filter((row) => row.state === "missing");
   const selectedLink = selected === undefined ? undefined : props.linkReports.find((row) => row.componentId === selected.id);
@@ -190,8 +200,8 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
         <button className="palette-action" disabled={outOfDate.length === 0} onClick={() => props.onRebuildComponents()}>Rebuild {outOfDate.length === 0 ? "components" : `${outOfDate.length} out-of-date component${outOfDate.length === 1 ? "" : "s"}`}</button>
       </>}
       {selectedLink !== undefined && <p className="part-link-explanation">{selectedLink.explanation}</p>}
-      {selected !== undefined && selectedLink?.state === "unlinked" && selected.shape === "mesh" && props.bodyChoices.length > 0 && <div className="mate-builder">
-        <label><span>Adopt body</span><select value={linkBodyId} onChange={(event) => setLinkBodyId(event.target.value)}>{props.bodyChoices.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></label>
+      {selected !== undefined && selectedLink?.state === "unlinked" && adoptable.length > 0 && <div className="mate-builder">
+        <label><span>Adopt body</span><select value={linkBodyId} onChange={(event) => setLinkBodyId(event.target.value)}>{adoptable.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></label>
         <button className="palette-action" disabled={linkBodyId.length === 0} onClick={() => props.onLinkComponent(selected.id, linkBodyId)}>Adopt part link</button>
         <small>Adopting changes no geometry. The link records which body the component came from and what that body looked like, so a snapshot that still matches reads up to date and one that has fallen behind reads out of date.</small>
       </div>}

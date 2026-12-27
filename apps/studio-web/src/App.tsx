@@ -15,7 +15,9 @@ import {
   applyWorkbenchOperation,
   assemblyFreedoms,
   assemblyLinkReport,
-  bodySignature,
+  componentFromBody,
+  linkableBodies,
+  templatePlateBody,
   solveAssemblyJoints,
   buildMasterCartItem,
   classifyWorkbenchSelection,
@@ -546,10 +548,11 @@ export function App(): React.JSX.Element {
   const interferences = useMemo(() => findAssemblyInterference(displayedAssembly), [displayedAssembly]);
   // The part-link state and the degrees of freedom are cheap: they read placements and signatures, so the panel keeps
   // them live. The exact clash and the clearance walk every triangle, so they run only when the user asks for them.
-  const assemblyLinkRows = useMemo(() => assemblyLinkReport(project.assembly.components, project.part.generalBodies ?? []), [project.assembly.components, project.part.generalBodies]);
+  const assemblyLinkable = useMemo(() => linkableBodies(project.part), [project.part]);
+  const assemblyLinkRows = useMemo(() => assemblyLinkReport(project.assembly.components, assemblyLinkable), [project.assembly.components, assemblyLinkable]);
   const assemblyFreedomRows = useMemo(() => assemblyFreedoms(project.assembly), [project.assembly]);
   const assemblyJointProblems = useMemo(() => solveAssemblyJoints(project.assembly).problems, [project.assembly]);
-  const assemblyBodyChoices = useMemo(() => (project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name })), [project.part.generalBodies]);
+  const assemblyBodyChoices = useMemo(() => assemblyLinkable.map((body) => ({ id: body.id, name: body.name })), [assemblyLinkable]);
   const [assemblyClash, setAssemblyClash] = useState<AssemblyClashState | undefined>(undefined);
   const [assemblyClashRunning, setAssemblyClashRunning] = useState(false);
   const [assemblyClearanceState, setAssemblyClearanceState] = useState<AssemblyClearanceState | undefined>(undefined);
@@ -2511,25 +2514,33 @@ export function App(): React.JSX.Element {
     setStatusText(`${designation} added to Assembly as one grouped, editable ${components.length}-body preview item at ${placement.join(", ")} mm.`);
   };
 
+  /**
+   * "Insert into assembly" from the Part workspace. What goes in follows the Part: the selected solid, or else the
+   * template plate when the design has one, or else every solid that is showing.
+   */
   const insertCurrentPartIntoAssembly = (): void => {
     const current = projectRef.current;
-    const component: ComponentInstance = {
-      id: `component:part-snapshot-${crypto.randomUUID()}`,
-      name: `${current.part.name} · part R${current.revision}`,
-      shape: "plate",
-      grounded: false,
-      visible: true,
-      color: "#4fc7dd",
-      translationMm: [0, 0, current.part.thicknessMm / 2],
-      rotationDeg: [0, 0, 0],
-      sizeMm: [current.part.widthMm, current.part.heightMm, current.part.thicknessMm],
-      explosionDirection: [0.18, -0.12, 0.62]
-    };
-    if (!applyProjectOperation({ kind: "add-assembly-component", component })) return;
+    const solids = current.part.generalBodies ?? [];
+    const chosen = solids.find((body) => body.id === selectedId);
+    if (chosen !== undefined) { createComponentFromGeneralBody(chosen.id); return; }
+    const plate = templatePlateBody(current.part);
+    if (plate !== undefined) {
+      const component = componentFromBody(plate, { id: `component:part-plate-${crypto.randomUUID()}`, name: `${current.part.name} · component`, color: "#4fc7dd", revision: current.revision });
+      if (!applyProjectOperation({ kind: "add-assembly-component", component })) return;
+      switchWorkspace("assembly");
+      setSelectedId(component.id);
+      setStatus("ready");
+      setStatusText(`Inserted ${current.part.name}. It follows the Part plate: change its width, height, thickness or bore and the component reports out of date until Rebuild components. Edge treatment and pattern previews are not carried over.`);
+      return;
+    }
+    const shown = solids.filter((body) => body.visible);
+    if (shown.length === 0) { setStatus("ready"); setStatusText("There is nothing to insert: make a solid in the Part workspace first."); return; }
+    const components = shown.map((body) => componentFromBody(body, { id: `component:solid-${crypto.randomUUID()}`, name: `${body.name} · component`, color: body.color, revision: current.revision }));
+    if (!applyProjectOperation({ kind: "add-assembly-components", components })) return;
     switchWorkspace("assembly");
-    setSelectedId(component.id);
+    setSelectedId(components[0]!.id);
     setStatus("ready");
-    setStatusText(`Inserted ${current.part.name} from part revision ${current.revision} as an editable assembly snapshot. Later part edits are not associative yet.`);
+    setStatusText(`Inserted ${components.length} part solid${components.length === 1 ? "" : "s"}. Each follows its body: edit the part and the component reports out of date until Rebuild components.`);
   };
 
   const createComponentFromPartBody = (body: PartPreviewBody): void => {
@@ -2552,40 +2563,14 @@ export function App(): React.JSX.Element {
     switchWorkspace("assembly");
     setSelectedId(component.id);
     setStatus("ready");
-    setStatusText(`Created an assembly component from ${body.name}. Later part edits are not associative yet.`);
+    setStatusText(`Created an assembly component from ${body.name}. A preview body is copied as it is now; only Part solids and the Part plate are followed.`);
   };
 
-  /** Snapshots a Part solid into the assembly as a mesh component, centred on its bounds so it moves and rotates about its middle. */
+  /** Puts a Part solid into the assembly as a component that follows it, centred on its bounds so it turns about its middle. */
   const createComponentFromGeneralBody = (bodyId: string): void => {
     const body = (projectRef.current.part.generalBodies ?? []).find((candidate) => candidate.id === bodyId);
     if (body === undefined) { setStatusText("Select a solid body first."); return; }
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
-    for (let index = 0; index < body.positionsMm.length; index += 3) {
-      for (let axis = 0; axis < 3; axis += 1) {
-        const value = body.positionsMm[index + axis]!;
-        if (value < min[axis]!) min[axis] = value;
-        if (value > max[axis]!) max[axis] = value;
-      }
-    }
-    const center = [0, 1, 2].map((axis) => (min[axis]! + max[axis]!) / 2) as unknown as Vec3;
-    const positionsMm = body.positionsMm.map((value, index) => value - center[index % 3]!);
-    const component: ComponentInstance = {
-      id: `component:solid-${crypto.randomUUID()}`,
-      name: `${body.name} · component`.slice(0, 120),
-      shape: "mesh",
-      grounded: false,
-      visible: true,
-      color: body.color,
-      translationMm: center,
-      rotationDeg: [0, 0, 0],
-      sizeMm: [0, 1, 2].map((axis) => Math.max(0.01, max[axis]! - min[axis]!)) as unknown as Vec3,
-      explosionDirection: [0.2, -0.14, 0.62],
-      mesh: { positionsMm, indices: body.indices, ...(body.brep === undefined ? {} : { faceTriangles: body.brep.faceTriangles }) },
-      // The component follows the body it came from: it records which body, where in body space its own origin sits,
-      // and what the body looked like, so a later Part edit shows up as "out of date" and Rebuild brings it in step.
-      partLink: { bodyId: body.id, localOriginMm: center, sourceSignature: bodySignature(body), rebuiltAtRevision: projectRef.current.revision }
-    };
+    const component = componentFromBody(body, { id: `component:solid-${crypto.randomUUID()}`, name: `${body.name} · component`, color: body.color, revision: projectRef.current.revision });
     if (!applyProjectOperation({ kind: "add-assembly-component", component })) return;
     switchWorkspace("assembly");
     setSelectedId(component.id);

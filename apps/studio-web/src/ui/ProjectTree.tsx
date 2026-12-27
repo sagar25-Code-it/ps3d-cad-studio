@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { WORKBENCH_MCP_TOOLS } from "../../../../packages/workbench-mcp/src/index.js";
-import { componentLinkState, dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, jointFreedoms, sketchEyeShown, vehicleHardPoints, type AssemblyJoint, type ComponentInstance, type DesignFeature, type DesignSketchFeature, type WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
+import { componentLinkState, linkableBodies, dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, jointFreedoms, sketchEyeShown, vehicleHardPoints, type AssemblyJoint, type ComponentInstance, type DesignFeature, type DesignSketchFeature, type WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
 import type { DesignHealthReport } from "../../../../packages/workbench-health/src/index.js";
 import { analyzeWorkbenchSketch, detectSketchProfiles } from "../../../../packages/workbench-sketch/src/index.js";
 import { friendlySketchText, sketchConstraintNames, sketchEntityNames, type WorkbenchSketch } from "../../../../packages/workbench-core/src/index.js";
@@ -442,7 +442,7 @@ function entityLabel(kind: WorkbenchProject["sketch"]["entities"][number]["kind"
 
 /** The part-link state of a component, for the browser row: a snapshot or a primitive says nothing extra. */
 function componentLinkMeta(component: ComponentInstance, project: WorkbenchProject): string {
-  const state = componentLinkState(component, project.part.generalBodies ?? []);
+  const state = componentLinkState(component, linkableBodies(project.part));
   if (state === "unlinked") return "";
   if (state === "up-to-date") return " · follows its part";
   if (state === "missing") return " · part body missing";

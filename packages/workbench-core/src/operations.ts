@@ -43,7 +43,7 @@ import { isSketchDatumEntityId } from "./types.js";
 import { solveAssemblyMates, type MateSolveResult } from "./assembly-solve.js";
 import { ASSEMBLY_MATE_KINDS, AXIS_MATE_KINDS } from "./assembly-mate-kinds.js";
 import { driveAssemblyJoint, isAssemblyJointKind, jointFreedoms, jointMotionTowards, restJointMotion, solveAssemblyJoints, validJointLimit } from "./assembly-joints.js";
-import { componentLinkState, linkedComponent, rebuiltComponent } from "./assembly-link.js";
+import { componentLinkState, linkableBodies, linkedComponent, rebuiltComponent } from "./assembly-link.js";
 import { friendlySketchText, sketchEntityName } from "./sketch-names.js";
 import {
   addDesignSolid,
@@ -1577,15 +1577,15 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
     case "link-assembly-component": {
       const component = project.assembly.components.find((candidate) => candidate.id === operation.componentId);
       if (component === undefined) return broken(operation.componentId, "The assembly component does not exist.");
-      const body = (project.part.generalBodies ?? []).find((candidate) => candidate.id === operation.bodyId);
+      const body = linkableBodies(project.part).find((candidate) => candidate.id === operation.bodyId);
       if (body === undefined) return broken(operation.bodyId, "The part body does not exist.");
       const linked = linkedComponent(component, body, project.revision);
       if (!linked.ok) return invalidOperation(linked.message);
-      const state = componentLinkState(linked.component, project.part.generalBodies ?? []);
+      const state = componentLinkState(linked.component, linkableBodies(project.part));
       return changed({
         ...project,
         assembly: { ...project.assembly, components: project.assembly.components.map((candidate) => candidate.id === component.id ? linked.component : candidate) }
-      }, [component.id], `Linked ${component.name} to the part body ${body.name}. It is ${state === "up-to-date" ? "in step with the body" : "out of date against the body: rebuild it to catch up"}. Its geometry was not touched.`);
+      }, [component.id], `Linked ${component.name} to the part body ${body.name}. It is ${state === "up-to-date" ? "in step with the body" : "out of date against the body: rebuild it to catch up"}. Its shape and position were not touched.`);
     }
     case "unlink-assembly-component": {
       const component = project.assembly.components.find((candidate) => candidate.id === operation.componentId);
@@ -1598,7 +1598,7 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       }, [component.id], `Unlinked ${component.name}. It keeps the geometry it has and no longer follows the part.`);
     }
     case "rebuild-assembly-components": {
-      const bodies = project.part.generalBodies ?? [];
+      const bodies = linkableBodies(project.part);
       const wanted = operation.componentIds;
       const targets = project.assembly.components.filter((component) => component.partLink !== undefined && (wanted === undefined || wanted.includes(component.id)));
       if (targets.length === 0) return invalidOperation(wanted === undefined ? "No assembly component is linked to a part body, so there is nothing to rebuild." : "None of the named components is linked to a part body.");

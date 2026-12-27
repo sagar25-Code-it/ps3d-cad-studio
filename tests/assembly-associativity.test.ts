@@ -2,9 +2,12 @@ import {
   applyWorkbenchOperation,
   assemblyLinkReport,
   bodySignature,
+  componentFromBody,
   componentLinkState,
   createWorkbenchProject,
+  linkableBodies,
   linkedComponent,
+  templatePlateBody,
   rebuiltComponent,
   validateWorkbenchProject,
   type ComponentInstance,
@@ -415,6 +418,101 @@ export const assemblyAssociativityTests: readonly TestCase[] = [
         expectedRevision: createWorkbenchProject("project:test-nothing-linked").revision
       }));
       assert(nothing.includes("No assembly component is linked"), nothing);
+    }
+  },
+  {
+    name: "a snapshot the user has since moved adopts against where its body really is, so a rebuild does not throw it across the assembly",
+    run: () => {
+      const seeded = createWorkbenchProject("project:test-moved-snapshot");
+      // The body sits well away from the part origin, and the snapshot was centred on it and then dragged somewhere else.
+      const body = boxBody("rib", "Rib", [40, 10, 60], [200, -50, 30]);
+      const withBody = must(applyWorkbenchOperation(seeded, { kind: "add-general-body", operationId: "operation:add-rib", expectedRevision: seeded.revision, body }));
+      const inserted = componentFromBody(body, { id: "component:rib", name: "Rib", color: "#9aa5ad", revision: withBody.revision });
+      const { partLink: _link, ...old } = inserted;
+      const snapshot: ComponentInstance = { ...old, translationMm: [-900, 400, 5] };
+      const loaded = must(applyWorkbenchOperation(withBody, { kind: "add-assembly-component", operationId: "operation:load-moved", expectedRevision: withBody.revision, component: snapshot }));
+      const adopted = must(applyWorkbenchOperation(loaded, { kind: "link-assembly-component", operationId: "operation:adopt-moved", expectedRevision: loaded.revision, componentId: snapshot.id, bodyId: body.id }));
+      const linked = adopted.assembly.components.find((component) => component.id === snapshot.id)!;
+      equal(componentLinkState(linked, linkableBodies(adopted.part)), "up-to-date", "it matches its body wherever it has been moved to");
+      equal(linked.partLink!.localOriginMm.join(), "200,-50,30", "because the link remembers the body-space point, not the assembly position");
+      equal(linked.translationMm.join(), "-900,400,5", "and it stayed where the user put it");
+
+      // The same with a body that has since grown: the two unchanged sides still say where the snapshot came from.
+      const taller = boxBody("rib", "Rib", [40, 10, 90], [200, -50, 45]);
+      const stale = linkedComponent(snapshot, taller, 9);
+      assert(stale.ok, "adopting a stale snapshot works");
+      equal(componentLinkState(stale.component, [taller]), "out-of-date", "it reports out of date");
+      equal(stale.component.partLink!.localOriginMm.join(), "200,-50,30", "with its origin still on the point it was taken at");
+      const rebuilt = rebuiltComponent(stale.component, taller, 10);
+      assert(rebuilt.ok, "and rebuilds");
+      const zs = rebuilt.component.mesh!.positionsMm.filter((_, index) => index % 3 === 2);
+      near(Math.min(...zs), -30, 1e-9, "the bottom did not move");
+      near(Math.max(...zs), 60, 1e-9, "and the top is 30 mm higher");
+    }
+  },
+  {
+    name: "the template plate goes into the assembly with its bore and follows its width, thickness and bore",
+    run: () => {
+      const project = createWorkbenchProject("project:test-plate-link");
+      const plate = templatePlateBody(project.part)!;
+      assert(plate !== undefined, "the seeded design has a template plate");
+      // Closed and consistently wound: every directed edge is used once and its reverse once.
+      const edges = new Map<string, number>();
+      for (let index = 0; index < plate.indices.length; index += 3) {
+        for (let corner = 0; corner < 3; corner += 1) {
+          const from = plate.indices[index + corner]!;
+          const to = plate.indices[index + (corner + 1) % 3]!;
+          edges.set(`${from}>${to}`, (edges.get(`${from}>${to}`) ?? 0) + 1);
+        }
+      }
+      assert([...edges].every(([key, count]) => count === 1 && edges.get(key.split(">").reverse().join(">")) === 1), "the plate body is a closed solid");
+      let volume = 0;
+      for (let index = 0; index < plate.indices.length; index += 3) {
+        const [a, b, c] = [0, 1, 2].map((corner) => plate.positionsMm.slice(plate.indices[index + corner]! * 3, plate.indices[index + corner]! * 3 + 3));
+        volume += (a![0]! * (b![1]! * c![2]! - b![2]! * c![1]!) - a![1]! * (b![0]! * c![2]! - b![2]! * c![0]!) + a![2]! * (b![0]! * c![1]! - b![1]! * c![0]!)) / 6;
+      }
+      const { widthMm, heightMm, thicknessMm, holeDiameterMm } = project.part;
+      const boreArea = 0.5 * 64 * (holeDiameterMm / 2) ** 2 * Math.sin(2 * Math.PI / 64);
+      // The corner angles split four of the 64 bore segments, which changes the bore polygon by far less than this.
+      near(volume, (widthMm * heightMm - boreArea) * thicknessMm, volume * 1e-3, "outward-facing, with the bore taken out");
+
+      const component = componentFromBody(plate, { id: "component:plate-link", name: "Plate", color: "#4fc7dd", revision: project.revision });
+      const inserted = must(applyWorkbenchOperation(project, { kind: "add-assembly-component", operationId: "operation:insert-plate", expectedRevision: project.revision, component }));
+      const stateNow = (current: WorkbenchProject) => componentLinkState(current.assembly.components.find((entry) => entry.id === component.id)!, linkableBodies(current.part));
+      equal(stateNow(inserted), "up-to-date", "a fresh insert is in step");
+      const thicker = must(applyWorkbenchOperation(inserted, { kind: "set-part-parameter", operationId: "operation:thicker", expectedRevision: inserted.revision, parameter: "thicknessMm", value: thicknessMm + 4 }));
+      equal(stateNow(thicker), "out-of-date", "a thickness change is noticed");
+      const rebuilt = must(applyWorkbenchOperation(thicker, { kind: "rebuild-assembly-components", operationId: "operation:rebuild-plate", expectedRevision: thicker.revision }));
+      equal(stateNow(rebuilt), "up-to-date", "and a rebuild catches up");
+      const after = rebuilt.assembly.components.find((entry) => entry.id === component.id)!;
+      equal(after.sizeMm[2], thicknessMm + 4, "with the new thickness");
+      equal(after.translationMm.join(), component.translationMm.join(), "and the component where it was");
+      assert(validateWorkbenchProject(JSON.parse(JSON.stringify(rebuilt))).ok, "the result saves and loads");
+
+      const blank = { ...project.part, templateVisible: false };
+      equal(templatePlateBody(blank), undefined, "a design without the plate offers none to follow");
+    }
+  },
+  {
+    name: "a plate snapshot made before links existed can be adopted as the Part plate without moving a point of it",
+    run: () => {
+      const project = createWorkbenchProject("project:test-plate-adopt");
+      const { widthMm, heightMm, thicknessMm } = project.part;
+      // Exactly what "Insert current part into assembly" used to make.
+      const snapshot: ComponentInstance = {
+        id: "component:part-snapshot-old", name: `${project.part.name} · part R1`, shape: "plate", grounded: false, visible: true, color: "#4fc7dd",
+        translationMm: [300, 0, thicknessMm / 2], rotationDeg: [0, 0, 90], sizeMm: [widthMm, heightMm, thicknessMm], explosionDirection: [0, 0, 1]
+      };
+      const loaded = must(applyWorkbenchOperation(project, { kind: "add-assembly-component", operationId: "operation:load-plate", expectedRevision: project.revision, component: snapshot }));
+      const adopted = must(applyWorkbenchOperation(loaded, { kind: "link-assembly-component", operationId: "operation:adopt-plate", expectedRevision: loaded.revision, componentId: snapshot.id, bodyId: "part:mounting-plate" }));
+      const linked = adopted.assembly.components.find((component) => component.id === snapshot.id)!;
+      equal(linked.translationMm.join(), snapshot.translationMm.join(), "placement kept");
+      equal(linked.rotationDeg.join(), snapshot.rotationDeg.join(), "orientation kept");
+      const extent = (axis: number) => Math.max(...linked.mesh!.positionsMm.filter((_, index) => index % 3 === axis)) - Math.min(...linked.mesh!.positionsMm.filter((_, index) => index % 3 === axis));
+      equal([0, 1, 2].map(extent).join(), snapshot.sizeMm.join(), "and the same box, size for size");
+      equal(componentLinkState(linked, linkableBodies(adopted.part)), "out-of-date", "it lacks the bore, and says so instead of claiming to be in step");
+      const rebuilt = must(applyWorkbenchOperation(adopted, { kind: "rebuild-assembly-components", operationId: "operation:rebuild-adopted", expectedRevision: adopted.revision }));
+      assert(rebuilt.assembly.components.find((component) => component.id === snapshot.id)!.mesh!.indices.length > linked.mesh!.indices.length, "the rebuild brings the bore in");
     }
   }
 ];

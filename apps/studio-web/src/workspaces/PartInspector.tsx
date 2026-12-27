@@ -100,8 +100,8 @@ export function PartInspector(props: PartInspectorProps): React.JSX.Element {
       />}
     </section>
     {selectedGeneralBody !== undefined && <section className="inspector-section general-body-assembly">
-      <header><strong>Use in assembly</strong><span>snapshot</span></header>
-      <p>Adds this solid to the Assembly as a mesh component with its real shape. It is a snapshot: later edits to the solid are not carried over.</p>
+      <header><strong>Use in assembly</strong><span>linked</span></header>
+      <p>Adds this solid to the Assembly with its real shape. The component follows the solid: after an edit it reads out of date until you press Rebuild components in the Assembly.</p>
       <button className="palette-action primary" onClick={() => props.onGeneralBodyToAssembly(selectedGeneralBody.id)}><CommandIcon name="assembly" />Create component from solid</button>
     </section>}
     {selectedGeneralBody?.brep !== undefined && <section className="inspector-section named-faces-card">
@@ -126,8 +126,8 @@ export function PartInspector(props: PartInspectorProps): React.JSX.Element {
         <div><dt>Mesh hash</dt><dd title={props.model?.evidence.body.canonicalMeshHash}>{shortHash(props.model?.evidence.body.canonicalMeshHash)}</dd></div>
       </dl>
     </section>}
-    {hasPlate && <section className="inspector-section part-downstream-card"><header><strong>Downstream assembly</strong><span>editable snapshot</span></header>
-      <p>Insert this qualified envelope as a selectable plate component. The inserted component records the current revision; later part edits do not update it automatically.</p>
+    {hasPlate && <section className="inspector-section part-downstream-card"><header><strong>Downstream assembly</strong><span>linked</span></header>
+      <p>Insert the plate, with its bore, as a component that follows it. After a change to width, height, thickness or bore the component reads out of date until you press Rebuild components in the Assembly.</p>
       <button disabled={props.working || props.model === undefined} onClick={props.onInsertIntoAssembly}><CommandIcon name="assemble" />Insert current part into assembly</button>
     </section>}
     {hasPlate && <div className="scope-note qualified"><strong>Qualified path</strong><p>Width, height, thickness, and bore regenerate in the isolated f64 worker and must pass independent closed-mesh and evidence checks.</p></div>}
