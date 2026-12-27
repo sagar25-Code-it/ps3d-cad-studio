@@ -25,7 +25,7 @@ import {
   type DatumDirection
 } from "../../../packages/workbench-drawing/src/annotations.js";
 import { diameterCallouts, overallDimensions, type DiameterCallout, type OverallDimension, type PlacedView } from "../../../packages/workbench-drawing/src/auto-dimensions.js";
-import { buildPartsList, itemNumberOf, partsListTable, type DrawingComponent, type PartsListRow } from "../../../packages/workbench-drawing/src/bom.js";
+import { buildPartsList, itemNumberOf, partsListTable, type Balloon, type DrawingComponent, type PartsListRow } from "../../../packages/workbench-drawing/src/bom.js";
 import { circularFeatures, flatFaces, type CircularFeature, type FlatFace } from "../../../packages/workbench-drawing/src/circular-features.js";
 import { SheetSpace, type SheetBox } from "../../../packages/workbench-drawing/src/sheet-space.js";
 import { drawingToDxfSheets } from "../../../packages/workbench-drawing/src/export-dxf.js";
@@ -402,6 +402,33 @@ function frameAsWritten(frame: ProductionDrawing["frames"][number], unit: "mm" |
   };
 }
 
+const turnOf = (a: Vec2, b: Vec2, c: Vec2): number => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+const leadersCross = (a: Balloon, b: Balloon): boolean => turnOf(a.centreMm, a.leaderToMm, b.centreMm) * turnOf(a.centreMm, a.leaderToMm, b.leaderToMm) < 0
+  && turnOf(b.centreMm, b.leaderToMm, a.centreMm) * turnOf(b.centreMm, b.leaderToMm, a.leaderToMm) < 0;
+
+/**
+ * Trades the places of any two balloons whose leaders cross. The same places stay taken, and each trade shortens the
+ * leaders taken together, so it comes to an end.
+ */
+function uncrossed(balloons: readonly Balloon[]): readonly Balloon[] {
+  const result = [...balloons];
+  for (let pass = 0; pass < 50; pass += 1) {
+    let traded = false;
+    for (let first = 0; first < result.length; first += 1) {
+      for (let second = first + 1; second < result.length; second += 1) {
+        const a = result[first]!;
+        const b = result[second]!;
+        if (!leadersCross(a, b)) continue;
+        result[first] = { ...a, centreMm: b.centreMm };
+        result[second] = { ...b, centreMm: a.centreMm };
+        traded = true;
+      }
+    }
+    if (!traded) break;
+  }
+  return result;
+}
+
 export function buildProductionDrawing(input: DrawingBuildInput): BuiltDrawing {
   const { project, drawing } = input;
   const settings = project.drawing;
@@ -477,7 +504,8 @@ export function buildProductionDrawing(input: DrawingBuildInput): BuiltDrawing {
   };
   const arrange = {
     gapMm: around.framed ? 38 : settings.showDimensions ? 30 : 18,
-    freeInsetMm: balloonViewId === "view:pictorial" ? 18 : 2
+    freeInsetMm: balloonViewId === "view:pictorial" ? 18 : 2,
+    leadMm: projected[0] === undefined ? 0 : clearance(projected[0].content, around).left
   };
   let scale = drawing.scale === "fit" ? 1 : drawing.scale;
   const trialSpec = (value: number): SheetSpec => sheetSpec(project, drawing, unit, title, drawingNumber, value, 1, 1);
@@ -740,28 +768,30 @@ export function buildProductionDrawing(input: DrawingBuildInput): BuiltDrawing {
       const explode = balloonViewId === "view:pictorial" ? project.assembly.explodeMm : 0;
       const { min, max } = spot.placement.boundsMm;
       const middle: Vec2 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
+      const balloons: Balloon[] = [];
       for (const row of rows.rows) {
         const component = source.components.find((candidate) => candidate.id === row.instanceIds[0]);
         const itemNumber = component === undefined ? undefined : itemNumberOf(rows.rows, component.id);
         if (component === undefined || itemNumber === undefined) continue;
         const target = project3(spot, centreOf(boundsOf([{ id: component.id, ...componentMeshMm(component, explode) }])));
         const towards = Math.atan2(target[1] - middle[1], target[0] - middle[0]);
-        const found: { readonly box: SheetBox; readonly primitives: readonly SheetPrimitive[] }[] = [];
+        const found: Vec2[] = [];
         for (const away of [9, 18, 30, 45]) {
           for (let turn = 0; turn <= 16; turn += 1) {
             const angle = towards + (turn % 2 === 0 ? turn / 2 : -(turn + 1) / 2) * (Math.PI / 8);
             const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
             // Where a ray from the middle of the view leaves its rectangle.
             const exit = Math.min((max[0] - min[0]) / 2 / Math.max(1e-9, Math.abs(dx)), (max[1] - min[1]) / 2 / Math.max(1e-9, Math.abs(dy)));
-            const centreMm: Vec2 = [middle[0] + dx * (exit + away), middle[1] + dy * (exit + away)];
-            found.push({
-              box: grown({ min: centreMm, max: centreMm }, 4.5),
-              primitives: balloonPrimitives({ itemNumber, instanceId: component.id, centreMm, leaderToMm: target, diameterMm: 7, shape: "circle" })
-            });
+            found.push([middle[0] + dx * (exit + away), middle[1] + dy * (exit + away)]);
           }
         }
-        settle(`Balloon ${itemNumber}`, found);
+        const free = found.find((centreMm) => space.isFree(grown({ min: centreMm, max: centreMm }, 4.5)));
+        if (free === undefined) notes.push(`Balloon ${itemNumber} overlaps other content on the sheet. Use a larger sheet or a smaller scale.`);
+        const centreMm = free ?? found[0]!;
+        space.block(grown({ min: centreMm, max: centreMm }, 4.5));
+        balloons.push({ itemNumber, instanceId: component.id, centreMm, leaderToMm: target, diameterMm: 7, shape: "circle" });
       }
+      for (const balloon of uncrossed(balloons)) annotations.push(...balloonPrimitives(balloon));
     }
   }
 

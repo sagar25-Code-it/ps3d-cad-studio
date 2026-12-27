@@ -183,6 +183,8 @@ export interface ArrangeOptions {
   readonly gapMm?: number;
   /** How far the column of free views stands in from the top right of the drawing area, to leave room for balloons. */
   readonly freeInsetMm?: number;
+  /** The least room to leave left of the projected views, for what is written beside them. Default none. */
+  readonly leadMm?: number;
 }
 
 /**
@@ -273,7 +275,14 @@ export function arrangeViews(views: readonly DrawingViewContent[], spec: SheetSp
   const columnWidth = freeWidth > 0 ? freeWidth + gapMm + inset : 0;
   const clusterCentreX = area.xMm + (area.widthMm - columnWidth) / 2;
   const clusterCentreY = area.yMm + area.heightMm / 2;
-  const shiftX = clusterCentreX - (Number.isFinite(clusterMinX) ? (clusterMinX + clusterMaxX) / 2 : 0);
+  let shiftX = clusterCentreX - (Number.isFinite(clusterMinX) ? (clusterMinX + clusterMaxX) / 2 : 0);
+  // Centring alone can leave less than the room asked for on the left. The views move right only into space the free
+  // column does not use.
+  const short = Number.isFinite(clusterMinX) ? area.xMm + (options.leadMm ?? 0) - (clusterMinX + shiftX) : 0;
+  if (short > 0) {
+    const columnLeft = freeWidth > 0 ? area.xMm + area.widthMm - inset - freeWidth : area.xMm + area.widthMm;
+    shiftX += Math.min(short, Math.max(0, columnLeft - gapMm - (clusterMaxX + shiftX)));
+  }
   const shiftY = clusterCentreY - (Number.isFinite(clusterMinY) ? (clusterMinY + clusterMaxY) / 2 : 0);
   if (clusterWidth + columnWidth > area.widthMm || clusterHeight > area.heightMm) {
     notes.push(`The views need ${Math.ceil(clusterWidth + columnWidth)} by ${Math.ceil(clusterHeight)} mm and the drawing area is ${Math.floor(area.widthMm)} by ${Math.floor(area.heightMm)} mm. Reduce the view scale or move to a larger sheet.`);

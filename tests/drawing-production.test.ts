@@ -196,5 +196,28 @@ export const drawingProductionTests: readonly TestCase[] = [
       const at = viewPositionAt({ originMm: [100, 50], scale: 0.5 }, [110, 45]);
       equal(at.join(","), "20,-10", "sheet millimetres back to view millimetres");
     }
+  },
+  {
+    name: "Production drawing: a large assembly is fitted as large as it can be and no balloon leader crosses another",
+    run: () => {
+      const blank = createWorkbenchProject("project:drawing-bess");
+      const project = pipelineRun(blank, { kind: "apply-assembly-template", template: "bess-20ft-hc" });
+      const built = build(project, { source: { kind: "assembly" } });
+      equal(built.scale, 0.02, "1:50 fits on A3 beside the ballooned pictorial");
+      equal(built.notes.filter((note) => note.startsWith("Balloon")).join(" "), "", "every balloon has a clear place");
+      const base = built.views.find((view) => view.kind === "base")!;
+      // A3 keeps 20 mm clear on the filing edge, and the overall height is written in the 16 mm inside that.
+      assert(base.boundsMm.min[0] >= 36 - 1e-6, `the base view leaves room for its height (${base.boundsMm.min[0]} mm)`);
+      const primitives = built.sheets[0]!.primitives;
+      const leaders = primitives.flatMap((primitive, index) => {
+        const leader = primitives[index + 2];
+        return primitive.kind === "circle" && primitive.role === "annotation" && primitive.radiusMm === 3.5 && leader?.kind === "polyline" ? [leader.points] : [];
+      });
+      equal(leaders.length, built.partsList.length, "one leader for each item");
+      const side = (a: readonly number[], b: readonly number[], c: readonly number[]): number => Math.sign((b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!));
+      const crossing = leaders.flatMap((first, index) => leaders.slice(index + 1).filter((second) =>
+        side(first[0]!, first[1]!, second[0]!) * side(first[0]!, first[1]!, second[1]!) < 0 && side(second[0]!, second[1]!, first[0]!) * side(second[0]!, second[1]!, first[1]!) < 0));
+      equal(crossing.length, 0, "no two leaders cross");
+    }
   }
 ];
