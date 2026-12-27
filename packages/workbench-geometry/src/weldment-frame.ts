@@ -250,3 +250,55 @@ export function buildWeldmentEndCap(spec: WeldmentEndCapSpec): WeldmentPlateResu
   }
   return { ok: true, positionsMm: positions, indices, areaMm2: Math.abs(twice) / 2 };
 }
+
+/**
+ * Two pieces that meet face to face carry that face twice, once from each side. Inside one body it is the surface of nothing, and
+ * every edge around it is then shared by four triangles, so the body fails the geometry check. Each such pair is dropped and the
+ * points the two sides hold on it are joined, which leaves the two pieces as one solid. Only triangles on the very same three
+ * points, wound opposite ways, are removed.
+ */
+export function weldSharedFaces(positionsMm: readonly number[], indices: readonly number[]): { readonly positionsMm: number[]; readonly indices: number[] } {
+  const toleranceMm = 1e-5;
+  const points = new Map<string, number>();
+  const pointOfVertex: number[] = [];
+  for (let vertex = 0; vertex * 3 + 2 < positionsMm.length; vertex += 1) {
+    const key = [0, 1, 2].map((axis) => Math.round(positionsMm[vertex * 3 + axis]! / toleranceMm)).join("|");
+    let id = points.get(key);
+    if (id === undefined) { id = points.size; points.set(key, id); }
+    pointOfVertex.push(id);
+  }
+  const faces = new Map<string, { readonly triangle: number; readonly wound: number }[]>();
+  for (let triangle = 0; triangle * 3 + 2 < indices.length; triangle += 1) {
+    const [a, b, c] = [0, 1, 2].map((corner) => pointOfVertex[indices[triangle * 3 + corner]!]!) as [number, number, number];
+    // +1 or -1: whether going a, b, c is an even or an odd reordering of the three points in ascending order.
+    const wound = Math.sign((b - a) * (c - a) * (c - b));
+    const key = [a, b, c].sort((left, right) => left - right).join("|");
+    const list = faces.get(key);
+    if (list === undefined) faces.set(key, [{ triangle, wound }]); else list.push({ triangle, wound });
+  }
+  const dropped = new Set<number>();
+  const joined = new Set<number>();
+  for (const [key, list] of faces) {
+    if (list.length !== 2 || list[0]!.wound * list[1]!.wound >= 0) continue;
+    dropped.add(list[0]!.triangle);
+    dropped.add(list[1]!.triangle);
+    for (const point of key.split("|")) joined.add(Number(point));
+  }
+  const outPositions: number[] = [];
+  const outIndices: number[] = [];
+  const placed = new Map<string, number>();
+  for (let position = 0; position < indices.length; position += 1) {
+    if (dropped.has(Math.floor(position / 3))) continue;
+    const vertex = indices[position]!;
+    const point = pointOfVertex[vertex]!;
+    const key = joined.has(point) ? `point ${point}` : `vertex ${vertex}`;
+    let index = placed.get(key);
+    if (index === undefined) {
+      index = outPositions.length / 3;
+      placed.set(key, index);
+      outPositions.push(positionsMm[vertex * 3]!, positionsMm[vertex * 3 + 1]!, positionsMm[vertex * 3 + 2]!);
+    }
+    outIndices.push(index);
+  }
+  return { positionsMm: outPositions, indices: outIndices };
+}

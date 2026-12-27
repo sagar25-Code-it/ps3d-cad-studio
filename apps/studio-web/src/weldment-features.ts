@@ -1,7 +1,7 @@
 import type { DesignSolidFeature, GeneralSolidBody } from "../../../packages/workbench-core/src/index.js";
 import { MAX_BODY_MESH_NUMBERS, MAX_BODY_VERTICES } from "../../../packages/workbench-core/src/index.js";
 import {
-  buildWeldmentEndCap, buildWeldmentGusset, weldmentCutList, weldmentMembersAlongPath, weldmentProfileById,
+  buildWeldmentEndCap, buildWeldmentGusset, weldSharedFaces, weldmentCutList, weldmentMembersAlongPath, weldmentProfileById,
   type CutList, type CutListMember, type WeldmentAlignment, type WeldmentCornerTreatment, type WeldmentFrameMember, type WeldmentProfile
 } from "../../../packages/workbench-geometry/src/index.js";
 
@@ -12,6 +12,12 @@ import {
  */
 
 type Vec3 = readonly [number, number, number];
+
+/**
+ * How far an end cap stands off the end it closes. Laid exactly on it, the two share edges and neither is a closed piece any
+ * more; a hundredth of a millimetre is a weld's root gap, far under anything a frame is made to.
+ */
+const END_CAP_STANDOFF_MM = 0.01;
 
 const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const unit3 = (vector: Vec3): Vec3 => {
@@ -82,7 +88,9 @@ export function weldmentBodyOfStep(feature: DesignSolidFeature, color = "#b9c2c8
       { atMm: last.spec.endMm, axisMm: last.mesh.frame.axisMm }
     ];
     for (const end of ends) {
-      const cap = buildWeldmentEndCap({ profile, atMm: end.atMm, axisMm: end.axisMm, thicknessMm: capThickness, rotationDeg: feature.weldmentRotationDeg ?? 0 });
+      const [x, y, z] = scale3(end.axisMm, END_CAP_STANDOFF_MM);
+      const atMm: Vec3 = [end.atMm[0] + x, end.atMm[1] + y, end.atMm[2] + z];
+      const cap = buildWeldmentEndCap({ profile, atMm, axisMm: end.axisMm, thicknessMm: capThickness, rotationDeg: feature.weldmentRotationDeg ?? 0 });
       if (!cap.ok) return { ok: false, message: `End cap: ${cap.message}` };
       addMesh(cap);
     }
@@ -109,11 +117,13 @@ export function weldmentBodyOfStep(feature: DesignSolidFeature, color = "#b9c2c8
       addMesh(gusset);
     }
   }
-  if (positionsMm.length / 3 > MAX_BODY_VERTICES || indices.length > MAX_BODY_MESH_NUMBERS) {
-    return { ok: false, message: `This frame comes to ${Math.round(positionsMm.length / 3)} points and ${indices.length} mesh numbers, past the ${MAX_BODY_VERTICES} and ${MAX_BODY_MESH_NUMBERS} a body holds. Use fewer members or a simpler profile.` };
+  // Where two pieces meet face to face, as at every mitre, the face between them is inside the frame and is taken out.
+  const welded = weldSharedFaces(positionsMm, indices);
+  if (welded.positionsMm.length / 3 > MAX_BODY_VERTICES || welded.indices.length > MAX_BODY_MESH_NUMBERS) {
+    return { ok: false, message: `This frame comes to ${Math.round(welded.positionsMm.length / 3)} points and ${welded.indices.length} mesh numbers, past the ${MAX_BODY_VERTICES} and ${MAX_BODY_MESH_NUMBERS} a body holds. Use fewer members or a simpler profile.` };
   }
   if (indices.length < 3) return { ok: false, message: "This weldment built nothing: check the path has two points that are not in the same place." };
-  return { ok: true, body: { id: feature.bodyId, name: feature.name, visible: true, color, positionsMm, indices }, notes };
+  return { ok: true, body: { id: feature.bodyId, name: feature.name, visible: true, color, positionsMm: welded.positionsMm, indices: welded.indices }, notes };
 }
 
 export type WeldmentCutListOutcome =

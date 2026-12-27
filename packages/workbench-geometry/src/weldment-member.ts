@@ -345,7 +345,9 @@ function triangulateLoop(loop: readonly Point2[]): readonly number[] | undefined
     const first = area(a, b, point) * sign;
     const second = area(b, c, point) * sign;
     const third = area(c, a, point) * sign;
-    return first > 1e-12 && second > 1e-12 && third > 1e-12;
+    // On an edge counts as inside. An I section has four flange corners on one line, and an ear whose side runs through one of
+    // them leaves a sliver behind that no further ear can be cut from, and a gap between the end face and the side wall there.
+    return first >= -1e-9 && second >= -1e-9 && third >= -1e-9;
   };
   const out: number[] = [];
   let guard = loop.length * loop.length + 16;

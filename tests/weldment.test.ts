@@ -8,6 +8,7 @@ import { cutListCsv, cutListSummary, weldmentCutList, type CutListMember } from 
 import { buildWeldmentStep, profileLibraryCsv, profileLibrarySummary, sketchPathPoints } from "../apps/studio-web/src/weldment-commands.js";
 import { weldmentBodyOfStep, weldmentCutListOfStep, weldmentFrameOfStep } from "../apps/studio-web/src/weldment-features.js";
 import { validSolidFeaturePayload } from "../packages/workbench-core/src/index.js";
+import { checkMesh } from "../packages/workbench-geometry/src/mesh-check.js";
 import { assert, equal, near, type TestCase } from "./test-kit.js";
 
 type Vec3 = readonly [number, number, number];
@@ -358,6 +359,32 @@ export const weldmentTests: readonly TestCase[] = [
       near(meshVolumeMm3(member.member.positionsMm, member.member.indices), (40 * 40 - 34 * 34) * 300, 1e-6, "and holds the steel its wall section implies");
       const zero = buildWeldmentMember({ profile: SHS40, startMm: [0, 0, 0], endMm: [0, 0, 0] });
       assert(!zero.ok && /two different end points/u.test(zero.message), `a member of no length is refused with the reason: ${zero.ok ? "built" : zero.message}`);
+    }
+  },
+  {
+    name: "Every profile in the library welds into a frame that passes the geometry check, mitred or butted, with its caps and gussets",
+    run: () => {
+      // A member that is closed on its own says nothing about the frame: mitred members meet face to face, and that face has
+      // to go, or every edge round it is shared by four triangles. Square and coped corners overlap, so they are not held here.
+      const paths: readonly { readonly name: string; readonly pointsMm: readonly Vec3[]; readonly closed: boolean }[] = [
+        { name: "closed rectangle", pointsMm: [[0, 0, 0], [3000, 0, 0], [3000, 2000, 0], [0, 2000, 0]], closed: true },
+        { name: "open L", pointsMm: [[0, 0, 0], [3000, 0, 0], [3000, 2000, 0]], closed: false }
+      ];
+      for (const profile of WELDMENT_PROFILES) {
+        for (const cornerTreatment of ["mitre", "butt"] as const) {
+          for (const path of paths) {
+            const where = `${profile.id} ${cornerTreatment} ${path.name}`;
+            const built = buildWeldmentStep({ id: "feature:weldment-test", bodyId: "general-body:weldment-test", sketchFeatureId: "feature:sketch-test", profile, pointsMm: path.pointsMm, closed: path.closed, cornerTreatment, rotationDeg: 0, endCapThicknessMm: 5, gussetLegMm: 400, gussetThicknessMm: 6 });
+            assert(built.ok, `${where} makes a step: ${built.ok ? "" : built.message}`);
+            if (!built.ok) continue;
+            const body = weldmentBodyOfStep(built.feature);
+            assert(body.ok, `${where} makes a body: ${body.ok ? "" : body.message}`);
+            if (!body.ok) continue;
+            const { counts } = checkMesh(body.body.positionsMm, body.body.indices);
+            equal(`${counts.openEdges}/${counts.nonManifoldEdges}/${counts.inconsistentWindingEdges}/${counts.selfIntersectingPairs}`, "0/0/0/0", `${where}: open, non-manifold, miswound and self-intersecting`);
+          }
+        }
+      }
     }
   },
   {
