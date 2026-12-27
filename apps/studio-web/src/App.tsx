@@ -86,7 +86,7 @@ import {
 } from "../../../packages/workbench-core/src/index.js";
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
-import { analyzeFaces, annotatedFlatDxf, annotatedFlatSvg, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis, SHEET_MATERIAL_RULES, type AnnotatedFlatLayout } from "../../../packages/workbench-geometry/src/index.js";
+import { analyzeFaces, annotatedFlatDxf, annotatedFlatSvg, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, addStepSolidsToPart, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis, SHEET_MATERIAL_RULES, type AnnotatedFlatLayout } from "../../../packages/workbench-geometry/src/index.js";
 import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
@@ -101,6 +101,7 @@ import {
   exportGlbBytes,
   importReferenceModel,
   inspectExchangeObject,
+  writeStepFile,
   type ExchangeExportFormat,
   type ExchangeImportResult,
   type ExchangeUnit
@@ -120,6 +121,7 @@ import { isToExtent, resolveExtent, trimToFace } from "./extent-resolve.js";
 import { reachTargetFromClick, vertexPickGuides, type ReachPickMode } from "./reach-pick.js";
 import { chainsOfSelection, chainsToToggle, nextEdgeSelection, straightEdgeFromTarget, vertexCrossSegments, vertexPickText, type SelectedEdgePick } from "./edge-pick-wiring.js";
 import { blendSpecOf, facesOfBody } from "./edge-blend-step.js";
+import { describeStepExport, planStepExport } from "./step-export.js";
 import { blendAllFeature, centroidHoleFeature } from "./one-shot-steps.js";
 import { applyParameterValues, bindTypedSize } from "./feature-parameters.js";
 import { openCommandPanel, openCommandPanelForEdit, panelAddFace, panelClearSelection, panelDraft, panelEdgeGroups, panelGlobalKeyCommits, panelNavigationLock, panelReopenPlan, panelSetHolePoint, panelTitle, panelToggleEdge, panelWithError, panelWithValue, type CommandPanelState, type PanelCommand, type PanelEdgeSet } from "./command-panel.js";
@@ -4047,6 +4049,56 @@ export function App(): React.JSX.Element {
     } finally { setExchangeBusy(false); }
   };
 
+  /**
+   * Writes what the workspace shows as one STEP AP242 file. Nothing here reads the viewport: a body reaches the file as
+   * the surfaces that made it, or as triangles with the reason recorded, and the message repeats that split so the
+   * number of exact bodies is never guessed at.
+   */
+  const exportStepFile = (unit: "mm" | "in"): void => {
+    if (exchangeBusy) return;
+    setExchangeBusy(true);
+    const current = projectRef.current;
+    try {
+      const plan = planStepExport(current, unit);
+      if (plan === undefined) {
+        throw new Error(current.activeWorkspace === "assembly"
+          ? "There is no visible component to write. Show one in the assembly and try again."
+          : "There is no visible body to write. Make a solid, or show one in the model browser, and try again.");
+      }
+      const fileName = exportFileName(current.name, plan.source === "assembly" ? "assembly" : current.part.name || "part", "step");
+      const written = writeStepFile(plan.model, { fileName });
+      downloadBlob(new Blob([written.text], { type: "application/step" }), fileName);
+      const message = describeStepExport(fileName, unit, written);
+      setExchangeFeedback(message);
+      setStatusText(message);
+      setStatus("ready");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The STEP export failed.";
+      setExchangeFeedback(`Export failed: ${message}`);
+      setStatus("error");
+      setStatusText(message);
+    } finally { setExchangeBusy(false); }
+  };
+
+  /** Puts the solids of an imported STEP file into the part as mesh solids, as one Undo step. */
+  const addImportedSolids = (): void => {
+    const solids = activeImportRef.current?.solids;
+    if (solids === undefined || solids.length === 0) return;
+    const fileName = activeImportRef.current!.primaryFileName;
+    const added = addStepSolidsToPart(projectRef.current, solids, () => crypto.randomUUID());
+    const leftOut = added.leftOut.length === 0 ? "" : ` ${added.leftOut.join(" ")}`;
+    if (added.bodyIds.length === 0) {
+      setStatus("error");
+      setStatusText(`Nothing was added from ${fileName}.${leftOut}`);
+      return;
+    }
+    pushProject(added.project);
+    clearActiveImport();
+    setSelectedId(added.bodyIds[0]!);
+    setStatus("ready");
+    setStatusText(`Added ${added.bodyIds.length} solid ${added.bodyIds.length === 1 ? "body" : "bodies"} from ${fileName} to the part, as triangle meshes.${leftOut}`);
+  };
+
   const exportPdfPackage = async (): Promise<void> => {
     if (exchangeBusy) return;
     setExchangeBusy(true);
@@ -5033,7 +5085,7 @@ export function App(): React.JSX.Element {
       </section>}
       {!masterCartOpen && <>
       {project.activeWorkspace === "part" && activeImport === undefined && <PartInspector onGeneralBodyToAssembly={createComponentFromGeneralBody} onGeneralBodyVisibility={(bodyId) => { applyProjectOperation({ kind: "toggle-general-body-visibility", bodyId }); }} onGeneralBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-general-body", bodyId })) setSelectedId(null); }} design={designOf(project)} onEditFeature={editTimelineFeature} part={project.part} model={model} working={status === "working"} bodyColor={viewportState.bodyColor} shadingMode={viewportState.shadingMode} selectedId={selectedId} selectedFace={selectedFace !== null && selectedFace.bodyId === selectedId ? selectedFace.faceIndex : null} onSelectFace={(bodyId, faceIndex) => setSelectedFace(faceIndex === null ? null : { bodyId, faceIndex })} onSelect={setSelectedId} onBodyColor={(color) => viewportRef.current?.setBodyColor(color)} onShadingMode={(mode) => viewportRef.current?.setShadingMode(mode)} onCommit={(parameter, value) => void commitPartParameter(parameter, value)} onInsertIntoAssembly={insertCurrentPartIntoAssembly} onCreatePreviewBody={createPartPreviewBody} onPreviewBodyTransform={(bodyId, translationMm, rotationDeg) => applyProjectOperation({ kind: "set-part-preview-body-transform", bodyId, translationMm, rotationDeg })} onPreviewBodySize={(bodyId, sizeMm, primitiveParams) => applyProjectOperation({ kind: "set-part-preview-body-size", bodyId, sizeMm, ...(primitiveParams === undefined ? {} : { primitiveParams }) })} onPreviewBodyColor={(bodyId, color) => applyProjectOperation({ kind: "set-part-preview-body-color", bodyId, color })} onPreviewBodyVisibility={(bodyId) => applyProjectOperation({ kind: "toggle-part-preview-body-visibility", bodyId })} onPreviewBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-part-preview-body", bodyId })) setSelectedId(null); }} onConstructionReference={handleConstructionReference} />}
-      {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} />}
+      {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} onAddSolids={addImportedSolids} />}
       {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
       {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}
@@ -5117,7 +5169,7 @@ export function App(): React.JSX.Element {
       <GestureLayer workspace={gestureWorkspaceOf(project.activeWorkspace) ?? "part"} runCommand={runContextCommand} />
     </>}
     <ShortcutsOverlay open={shortcutsOpen} groups={shortcutGroupsFor(SHORTCUT_GROUPS, sketchKeymap)} onClose={() => setShortcutsOpen(false)} />
-    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
+    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onStepExport={(unit) => exportStepFile(unit)} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
     {designHealthOpen && <DesignHealthCenter report={designHealth} onClose={() => setDesignHealthOpen(false)} onWorkspace={switchWorkspace} />}
     <SaveProjectDialog open={saveDialogMode !== undefined} mode={saveDialogMode ?? "save-as"} projectName={project.name} workspaceStatus={fileWorkspaceStatus} onConfirm={(fileName) => void confirmSaveDialog(fileName)} onClose={() => setSaveDialogMode(undefined)} />
     <NewProjectDialog
