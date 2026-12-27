@@ -301,3 +301,69 @@ export function circularFeatures(meshes: readonly HlrMesh[]): readonly CircularF
     };
   });
 }
+
+/** A flat face of a mesh bounded by sharp edges: something a datum or a view can be taken from. */
+export interface FlatFace {
+  readonly meshId: string;
+  /** Outward unit normal. */
+  readonly normal: Vec3;
+  readonly areaMm2: number;
+  /** The corners of the face's triangles, for placing a symbol against it. */
+  readonly pointsMm: readonly Vec3[];
+}
+
+/**
+ * The flat faces of one mesh. Coplanar neighbouring triangles are gathered into one face, and a face counts only when every
+ * edge around it is a real corner: the narrow flats a cylinder is tessellated into meet their neighbours at a few degrees
+ * and are left out.
+ */
+export function flatFaces(mesh: HlrMesh): readonly FlatFace[] {
+  const welded = weld(mesh);
+  const neighbours = new Map<string, number[]>();
+  const keyOf = (u: number, v: number): string => u < v ? `${u}-${v}` : `${v}-${u}`;
+  const edgesOf = (face: Face): readonly string[] => [keyOf(face.a, face.b), keyOf(face.b, face.c), keyOf(face.c, face.a)];
+  welded.faces.forEach((face, index) => {
+    for (const key of edgesOf(face)) {
+      const list = neighbours.get(key);
+      if (list === undefined) neighbours.set(key, [index]);
+      else list.push(index);
+    }
+  });
+  const coplanar = Math.cos((0.5 * Math.PI) / 180);
+  const corner = Math.cos((15 * Math.PI) / 180);
+  const seen = new Array<boolean>(welded.faces.length).fill(false);
+  const faces: FlatFace[] = [];
+  welded.faces.forEach((seed, start) => {
+    if (seen[start] === true) return;
+    seen[start] = true;
+    const queue = [start];
+    const points: Vec3[] = [];
+    let area = 0;
+    let bounded = true;
+    while (queue.length > 0) {
+      const face = welded.faces[queue.pop()!]!;
+      const a = welded.points[face.a]!;
+      const b = welded.points[face.b]!;
+      const c = welded.points[face.c]!;
+      const spread = cross3(subtract(b, a), subtract(c, a));
+      area += Math.hypot(spread[0], spread[1], spread[2]) / 2;
+      points.push(a, b, c);
+      for (const key of edgesOf(face)) {
+        for (const other of neighbours.get(key) ?? []) {
+          const next = welded.faces[other]!;
+          if (next === face) continue;
+          const alignment = dot3(next.normal, seed.normal);
+          if (alignment >= coplanar) {
+            if (seen[other] !== true) { seen[other] = true; queue.push(other); }
+          } else if (dot3(next.normal, face.normal) > corner) {
+            bounded = false;
+          }
+        }
+      }
+    }
+    if (!bounded) return;
+    const normal: Vec3 = [seed.normal[0] * welded.winding, seed.normal[1] * welded.winding, seed.normal[2] * welded.winding];
+    faces.push({ meshId: mesh.id, normal, areaMm2: area, pointsMm: points });
+  });
+  return faces;
+}

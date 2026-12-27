@@ -3,6 +3,7 @@ import { segmentBounds, type HlrSegment } from "./hlr.js";
 import { DEFAULT_TEXT_HEIGHT_MM } from "./annotations.js";
 import {
   arrowHead,
+  fitText,
   lineTo,
   primitiveBounds,
   rectangle,
@@ -90,6 +91,8 @@ export interface SheetSpec {
   /** General notes printed up the left of the drawing area, numbered. */
   readonly notes?: readonly string[];
   readonly unitsText?: string;
+  /** The scale of the drawing's views, such as "1:2", printed in the title block beside the sheet size. */
+  readonly scaleText?: string;
 }
 
 export type DrawingViewKind = "base" | "projected" | "section" | "detail" | "auxiliary" | "broken" | "pictorial";
@@ -175,6 +178,13 @@ export function viewContentBounds(view: DrawingViewContent): { readonly min: Vec
   return { min, max };
 }
 
+export interface ArrangeOptions {
+  /** Room between neighbouring views. Default 18 mm. */
+  readonly gapMm?: number;
+  /** How far the column of free views stands in from the top right of the drawing area, to leave room for balloons. */
+  readonly freeInsetMm?: number;
+}
+
 /**
  * Where each view goes.
  *
@@ -182,8 +192,9 @@ export function viewContentBounds(view: DrawingViewContent): { readonly min: Vec
  * parent and no placement are stacked down the right of the drawing area, which is where a section, a detail or a
  * pictorial view goes when it is not projected from anything.
  */
-export function arrangeViews(views: readonly DrawingViewContent[], spec: SheetSpec, options: { readonly gapMm?: number } = {}): { readonly placements: readonly ViewPlacementResult[]; readonly notes: readonly string[] } {
+export function arrangeViews(views: readonly DrawingViewContent[], spec: SheetSpec, options: ArrangeOptions = {}): { readonly placements: readonly ViewPlacementResult[]; readonly notes: readonly string[] } {
   const gapMm = options.gapMm ?? VIEW_GAP_MM;
+  const inset = options.freeInsetMm ?? 0;
   const area = drawingArea(spec);
   const notes: string[] = [];
   interface Sized { readonly view: DrawingViewContent; readonly halfWidth: number; readonly halfHeight: number; readonly centreOffset: Vec2 }
@@ -259,7 +270,7 @@ export function arrangeViews(views: readonly DrawingViewContent[], spec: SheetSp
   const freeWidth = free.reduce((widest, view) => Math.max(widest, (sized.get(view.id)?.halfWidth ?? 0) * 2), 0);
   const clusterWidth = Number.isFinite(clusterMinX) ? clusterMaxX - clusterMinX : 0;
   const clusterHeight = Number.isFinite(clusterMinY) ? clusterMaxY - clusterMinY : 0;
-  const columnWidth = freeWidth > 0 ? freeWidth + gapMm : 0;
+  const columnWidth = freeWidth > 0 ? freeWidth + gapMm + inset : 0;
   const clusterCentreX = area.xMm + (area.widthMm - columnWidth) / 2;
   const clusterCentreY = area.yMm + area.heightMm / 2;
   const shiftX = clusterCentreX - (Number.isFinite(clusterMinX) ? (clusterMinX + clusterMaxX) / 2 : 0);
@@ -283,8 +294,8 @@ export function arrangeViews(views: readonly DrawingViewContent[], spec: SheetSp
     if (centre === undefined) continue;
     emit(view, [centre[0] + shiftX, centre[1] + shiftY]);
   }
-  let columnY = area.yMm + area.heightMm;
-  const columnX = area.xMm + area.widthMm - freeWidth / 2;
+  let columnY = area.yMm + area.heightMm - inset;
+  const columnX = area.xMm + area.widthMm - inset - freeWidth / 2;
   for (const view of free) {
     const self = sized.get(view.id);
     if (self === undefined) continue;
@@ -309,7 +320,7 @@ export function scaleText(scale: number): string {
 }
 
 /** Everything drawn on one sheet, in sheet millimetres. */
-export function buildSheet(spec: SheetSpec, views: readonly DrawingViewContent[], sheetAnnotations: readonly SheetPrimitive[] = [], options: { readonly gapMm?: number } = {}): SheetResult {
+export function buildSheet(spec: SheetSpec, views: readonly DrawingViewContent[], sheetAnnotations: readonly SheetPrimitive[] = [], options: ArrangeOptions = {}): SheetResult {
   const arrangement = arrangeViews(views, spec, options);
   const byId = new Map(arrangement.placements.map((placement) => [placement.id, placement]));
   const primitives: SheetPrimitive[] = [...sheetFurniture(spec)];
@@ -497,7 +508,7 @@ function titleBlock(spec: SheetSpec): readonly SheetPrimitive[] {
   primitives.push(lineTo([columnX, y], [columnX, y + height - 11], "thin"));
   const label = (atX: number, atY: number, text: string, anchor: "start" | "middle" | "end" = "start"): SheetPrimitive =>
     ({ kind: "text", atMm: [atX, atY], text, heightMm: textHeightMm, anchor, baseline: "middle", role: "annotation" });
-  primitives.push({ kind: "text", atMm: [x + 2.5, y + height - 5.5], text: fields.title, heightMm: 4.5, anchor: "start", baseline: "middle", role: "annotation", bold: true });
+  primitives.push({ kind: "text", atMm: [x + 2.5, y + height - 5.5], text: fitText(fields.title, width * 0.62, 4.5), heightMm: 4.5, anchor: "start", baseline: "middle", role: "annotation", bold: true });
   primitives.push(label(x + width - 2.5, y + height - 5.5, fields.organization, "end"));
   primitives.push(label(x + 2.5, y + height - 14.5, `DWG ${fields.drawingNumber}`));
   primitives.push(label(columnX + 2.5, y + height - 14.5, `REV ${fields.revision}`));
@@ -505,13 +516,14 @@ function titleBlock(spec: SheetSpec): readonly SheetPrimitive[] {
   primitives.push(label(x + 2.5, y + height - 21.5, `MATERIAL ${fields.material}`));
   primitives.push(label(columnX + 2.5, y + height - 21.5, `FINISH ${fields.finish}`));
   primitives.push(label(x + 2.5, y + height - 28.5, `UNITS ${spec.unitsText ?? "mm"} · ${spec.draftingStandard.toUpperCase()} · ${spec.standard.toUpperCase()}`));
-  primitives.push(label(columnX + 2.5, y + height - 28.5, `SIZE ${spec.size.name}`));
+  primitives.push(label(columnX + 2.5, y + height - 28.5, `SIZE ${spec.size.name}${spec.scaleText === undefined ? "" : ` · SCALE ${spec.scaleText}`}`));
   primitives.push(label(x + 2.5, y + height - 35, `UNLESS OTHERWISE SPECIFIED: ${fields.generalTolerance}`));
-  primitives.push(label(x + 2.5, y + 3.5, `DRAWN ${fields.drawnBy} · CHECKED ${fields.checkedBy} · APPROVED ${fields.approvedBy} · ${fields.date}`));
+  primitives.push(label(x + 2.5, y + 3.5, `DRAWN ${fields.drawnBy} · CHECKED ${fields.checkedBy} · APPROVED ${fields.approvedBy}${fields.date === "" ? "" : ` · ${fields.date}`}`));
   const statusWidth = textWidthMm(fields.status, 3.4) + 5;
   primitives.push(rectangle(x + width - statusWidth - 2, y + 1.5, statusWidth, 6.5, "thin"));
   primitives.push({ kind: "text", atMm: [x + width - statusWidth / 2 - 2, y + 4.75], text: fields.status, heightMm: 3.4, anchor: "middle", baseline: "middle", role: "annotation", bold: true });
-  primitives.push(...projectionSymbolPrimitives(spec.standard, [columnX + width * 0.22, y + height - 35], 8));
+  // Beside the sheet size, clear of the status box in the corner below it.
+  primitives.push(...projectionSymbolPrimitives(spec.standard, [x + width - 14, y + height - 28.5], 5));
   return primitives;
 }
 

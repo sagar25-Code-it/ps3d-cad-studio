@@ -109,6 +109,8 @@ export interface DiameterCallout {
   readonly internal: boolean;
   /** What is printed beside the diameter symbol, such as "4X 6". */
   readonly text: string;
+  /** Where the value starts on the sheet, so a tolerance frame or datum for the hole can hang under it. */
+  readonly textAtMm: Vec2;
 }
 
 export interface DiameterCalloutResult {
@@ -132,11 +134,16 @@ function calledOut(features: readonly CircularFeature[]): readonly CircularFeatu
     || !features.some((other) => other !== feature && !other.internal && other.meshId === feature.meshId && other.radiusMm > feature.radiusMm && sameAxisLine(feature, other)));
 }
 
+export interface CalloutOptions {
+  /** Room to leave under a callout for what will hang from it. */
+  readonly roomBelowMm?: (diameterMm: number, internal: boolean) => number;
+}
+
 /**
  * Centre marks, centre lines and diameter callouts. A diameter is called out on the first view that looks straight down its
  * axis; views seen from the side get a centre line along the axis instead.
  */
-export function diameterCallouts(features: readonly CircularFeature[], views: readonly PlacedView[], format: LengthFormatter): DiameterCalloutResult {
+export function diameterCallouts(features: readonly CircularFeature[], views: readonly PlacedView[], format: LengthFormatter, options: CalloutOptions = {}): DiameterCalloutResult {
   const primitives: SheetPrimitive[] = [];
   const callouts: DiameterCallout[] = [];
   const notes: string[] = [];
@@ -183,7 +190,7 @@ export function diameterCallouts(features: readonly CircularFeature[], views: re
       const member = leader.group.members[0]!;
       const diameterMm = member.radiusMm * 2;
       const count = leader.group.members.length;
-      const y = Math.max(leader.centre[1] + 5, previousY + 8);
+      const y = Math.max(leader.centre[1] + 5, previousY + 8 + (options.roomBelowMm?.(diameterMm, member.internal) ?? 0));
       previousY = y;
       const textAt: Vec2 = [placed.placement.boundsMm.max[0] + 6, y];
       const value = format(diameterMm);
@@ -195,7 +202,7 @@ export function diameterCallouts(features: readonly CircularFeature[], views: re
         kind: "diameter",
         ...(count > 1 ? { prefix: `${count}X` } : {})
       }));
-      callouts.push({ viewId: placed.view.id, count, diameterMm, internal: member.internal, text: count > 1 ? `${count}X ${value}` : value });
+      callouts.push({ viewId: placed.view.id, count, diameterMm, internal: member.internal, text: count > 1 ? `${count}X ${value}` : value, textAtMm: textAt });
     }
   }
 
