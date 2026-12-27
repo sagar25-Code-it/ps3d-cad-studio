@@ -137,6 +137,7 @@ import { createSketchChoices, openPartCreate, parseCreateValue, partCreateReduce
 import { anotherSurfaceOpen, type EscapeAppFlags } from "./esc-order.js";
 import { usePartPreview } from "./usePartPreview.js";
 import { useAssemblyDrag } from "./useAssemblyDrag.js";
+import { withAssemblyCheckMarks } from "./assembly-check-marks.js";
 import { createValueBridge, dockPreviewFor, type DockPreview } from "./part-preview-bridge.js";
 import { explicitBody, matchingSketches, profilesByAnswer, sketchByAnswer } from "./explicit-pick.js";
 import { shouldRefit } from "./view-fit.js";
@@ -567,6 +568,11 @@ export function App(): React.JSX.Element {
   const [assemblyClash, setAssemblyClash] = useState<AssemblyClashState | undefined>(undefined);
   const [assemblyClashRunning, setAssemblyClashRunning] = useState(false);
   const [assemblyClearanceState, setAssemblyClearanceState] = useState<AssemblyClearanceState | undefined>(undefined);
+  // A measurement belongs to the project it was taken in; another project can reach the same revision number.
+  useEffect(() => { setAssemblyClash(undefined); setAssemblyClearanceState(undefined); }, [project.id]);
+  // The last clash and clearance are marked in the view while they still describe what is on screen.
+  const assemblyViewScene = useMemo(() => displayedAssembly.explodeMm > 0 || assemblyJointPreview !== null ? assemblyScene
+    : withAssemblyCheckMarks(assemblyScene, assemblyClash, assemblyClearanceState, project.revision), [assemblyScene, assemblyClash, assemblyClearanceState, assemblyJointPreview, displayedAssembly.explodeMm, project.revision]);
   const surfacePreview = useMemo(() => { const base = buildSurfacePreview(project.surface); return { ...base, scene: withSurfaceBodies(base.scene, project) }; }, [project.surface, project.part.generalBodies]);
   const drawing = useMemo(() => createDrawingSvg(project.part, project.drawing), [project.part, project.drawing]);
   const electrical = useMemo(() => createElectricalSchematic(project.electrical), [project.electrical]);
@@ -1047,11 +1053,11 @@ export function App(): React.JSX.Element {
       viewport.setArtifactWithScene(model.render, partScene);
       if (shouldRefit(lastFittedProjectRef.current, project.id)) { lastFittedProjectRef.current = project.id; viewport.fitPreview(partScene.boundsMm); }
     }
-    if (project.activeWorkspace === "assembly") viewport.setScene(assemblyScene);
+    if (project.activeWorkspace === "assembly") viewport.setScene(assemblyViewScene);
     if (project.activeWorkspace === "surface") viewport.setScene(surfacePreview.scene);
     if (project.activeWorkspace === "vehicle") viewport.setScene(vehiclePreview.scene);
     viewport.setPickCandidates(partPickCandidates);
-  }, [activeImport, assemblyScene, model, partScene, partPickCandidates, project.activeWorkspace, project.id, project.part.templateVisible, surfacePreview.scene, vehiclePreview.scene]);
+  }, [activeImport, assemblyViewScene, model, partScene, partPickCandidates, project.activeWorkspace, project.id, project.part.templateVisible, surfacePreview.scene, vehiclePreview.scene]);
   useEffect(() => viewportRef.current?.setSelectedId(selectedId), [selectedId]);
   // The picked edge chains stay lit until the selection changes; a change to the bodies invalidates the chains.
   useEffect(() => { viewportRef.current?.setSelectedEdges([...selectedEdges.flatMap((entry) => entry.segments), ...(selectedVertex === null ? [] : vertexCrossSegments(selectedVertex.pointMm, 1.2 * (viewportRef.current?.edgeCrossArmMm() ?? 2)))]); }, [selectedEdges, selectedVertex]);

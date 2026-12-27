@@ -12,7 +12,9 @@ import {
   type ComponentInstance,
   type Vec3
 } from "../packages/workbench-core/src/index.js";
-import { componentLocalBounds } from "../packages/workbench-geometry/src/assembly-clash.js";
+import { buildAssemblyPreview } from "../packages/workbench-geometry/src/assembly.js";
+import { assemblyClearance, componentLocalBounds, findAssemblyClashes } from "../packages/workbench-geometry/src/assembly-clash.js";
+import { withAssemblyCheckMarks } from "../apps/studio-web/src/assembly-check-marks.js";
 import { assert, equal, near, type TestCase } from "./test-kit.js";
 
 function box(id: string, translationMm: Vec3, sizeMm: Vec3, grounded = false): ComponentInstance {
@@ -147,6 +149,39 @@ export const assemblyDragTests: readonly TestCase[] = [
       equal(jointPointOf(door, "+z", [5, 0, -2]).join(), "5,0,48", "a face with an offset");
       const bounds = componentLocalBounds({ ...door, rotationDeg: [0, 0, 90] })!;
       equal(`${bounds.min.join()} ${bounds.max.join()}`, "-100,-10,-50 100,10,50", "bounds are in the part's frame whatever its placement");
+    }
+  },
+  {
+    name: "check marks: the clash point and the clearance line are drawn over the scene only while the result is current",
+    run: () => {
+      const assembly: AssemblyIntent = {
+        ...createWorkbenchProject("project:test-marks").assembly,
+        explodeMm: 0,
+        mates: [],
+        components: [box("a", [0, 0, 0], [20, 20, 20]), box("b", [15, 0, 0], [20, 20, 20]), box("c", [100, 0, 0], [20, 20, 20])]
+      };
+      const scene = buildAssemblyPreview(assembly);
+      const clash = { report: findAssemblyClashes(assembly), revision: 4, elapsedMs: 1 };
+      const clearance = { measurement: assemblyClearance(assembly, "component:a", "component:c")!, revision: 4 };
+      const marked = withAssemblyCheckMarks(scene, clash, clearance, 4);
+      const added = marked.primitives.slice(scene.primitives.length);
+      equal(added.map((primitive) => primitive.id).join(), "check:clash-0,check:gap,check:gap-first,check:gap-second", "one cross for the clash, the gap line and its ends");
+      assert(added.every((primitive) => !primitive.selectable), "none of them can be picked");
+      const gap = added[1]!;
+      assert(gap.kind === "line" && gap.pointsMm[0] === 10 && gap.pointsMm[3] === 90, "the line crosses the 80 mm gap from face to face");
+      equal(withAssemblyCheckMarks(scene, clash, clearance, 5), scene, "a result from before the last edit is not drawn");
+    }
+  },
+  {
+    name: "clash: an exploded view is measured where the design puts the parts",
+    run: () => {
+      const assembly: AssemblyIntent = {
+        ...createWorkbenchProject("project:test-exploded").assembly,
+        explodeMm: 300,
+        mates: [],
+        components: [box("a", [0, 0, 0], [20, 20, 20]), { ...box("b", [15, 0, 0], [20, 20, 20]), explosionDirection: [1, 0, 0] }]
+      };
+      equal(findAssemblyClashes(assembly).interferingCount, 1, "exploding the view does not make the clash go away");
     }
   }
 ];

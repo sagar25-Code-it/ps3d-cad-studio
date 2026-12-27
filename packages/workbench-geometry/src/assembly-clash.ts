@@ -221,12 +221,16 @@ function sphereSoup(radiusMm: number, widthSegments: number, heightSegments: num
   return { positionsMm, indices };
 }
 
-/** Every visible component of an assembly (or only the named ones), ready for testing. */
+/**
+ * Every visible component of an assembly (or only the named ones), ready for testing. Parts are measured where the
+ * design puts them: an exploded view is a way of looking at an assembly, and measuring it would report every clash
+ * as gone.
+ */
 export function assemblyClashBodies(assembly: AssemblyIntent, onlyIds?: readonly string[]): readonly ClashBody[] {
   const bodies: ClashBody[] = [];
   for (const component of assembly.components) {
     if (!component.visible || (onlyIds !== undefined && !onlyIds.includes(component.id))) continue;
-    const soup = componentTriangleSoup(component, assembly.explodeMm);
+    const soup = componentTriangleSoup(component, 0);
     if (soup === undefined || soup.indices.length < 3) continue;
     const bvh = buildSurfaceBvh(soup);
     const bounds = surfaceBvhBounds(bvh);
