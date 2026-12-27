@@ -253,6 +253,12 @@ export const stepAppTests: readonly TestCase[] = [
       const moved: GeneralSolidBody = { ...plain.body, positionsMm: plain.body.positionsMm.map((value, index) => (index % 3 === 0 ? value + 3 : value)) };
       const stale = exactSolidsOfBody(plain.project, moved);
       assert("reason" in stale && stale.reason.includes("do not match"), "surfaces that are not the shown shape are never written");
+
+      // A surface (an open mesh) is a shell in the file, never a solid.
+      const sheet = writeStepFile({ name: "s", unit: "mm", notes: [], parts: [{ id: "part:s", name: "s", solids: [{ kind: "tessellated", name: "Sheet", positionsMm: [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 0, 0, 10, 10, 0, 0, 10, 0], indices: [0, 1, 2, 3, 4, 5], reason: "it is a surface" }] }] });
+      assert(sheet.text.includes("TESSELLATED_SHELL") && !sheet.text.includes("TESSELLATED_SOLID"), "an open mesh is written as a tessellated shell");
+      const sheetBack = readStepFile(sheet.text);
+      assert(sheetBack.ok && sheetBack.value.solids[0]!.positionsMm.length === 12, "with its four points shared between the two triangles");
     }
   },
   {

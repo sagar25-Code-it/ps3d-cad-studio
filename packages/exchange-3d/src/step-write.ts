@@ -12,6 +12,7 @@ import {
   type StepTessellatedSolid,
   type StepVec3
 } from "./step-geometry.js";
+import { weldMesh } from "./step-mesh.js";
 
 /**
  * The STEP writer: ISO 10303-21 text carrying an ISO 10303-242 (AP242) model.
@@ -220,19 +221,30 @@ function brepEntity(file: EntityFile, geometry: GeometryWriter, solid: StepBrepS
 }
 
 function tessellatedEntity(file: EntityFile, solid: StepTessellatedSolid, scale: number): string {
+  // Mesh bodies keep their own three points for every triangle; joined up, the file is smaller and its edges connect.
+  const mesh = weldMesh(solid.positionsMm, solid.indices);
   const points: string[] = [];
-  for (let index = 0; index + 2 < solid.positionsMm.length; index += 3) {
-    points.push(`(${real(solid.positionsMm[index]! * scale)},${real(solid.positionsMm[index + 1]! * scale)},${real(solid.positionsMm[index + 2]! * scale)})`);
+  for (let index = 0; index + 2 < mesh.positions.length; index += 3) {
+    points.push(`(${real(mesh.positions[index]! * scale)},${real(mesh.positions[index + 1]! * scale)},${real(mesh.positions[index + 2]! * scale)})`);
   }
   const triangles: string[] = [];
-  for (let index = 0; index + 2 < solid.indices.length; index += 3) {
+  const uses = new Map<string, number>();
+  for (let index = 0; index + 2 < mesh.indices.length; index += 3) {
+    const corners = [mesh.indices[index]!, mesh.indices[index + 1]!, mesh.indices[index + 2]!] as const;
     // The AP242 tessellated indices are one-based into the coordinates list.
-    triangles.push(`(${solid.indices[index]! + 1},${solid.indices[index + 1]! + 1},${solid.indices[index + 2]! + 1})`);
+    triangles.push(`(${corners[0] + 1},${corners[1] + 1},${corners[2] + 1})`);
+    for (let side = 0; side < 3; side += 1) {
+      const [from, to] = [corners[side]!, corners[(side + 1) % 3]!];
+      const key = from < to ? `${from}:${to}` : `${to}:${from}`;
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+    }
   }
   const coordinates = file.add(`COORDINATES_LIST('',${points.length},(${points.join(",")}))`);
   // TRIANGULATED_FACE: coordinates, point count, normals (none given), no link to an exact face, no re-indexing, triangles.
   const face = file.add(`TRIANGULATED_FACE('',${coordinates},${points.length},(),$,(),(${triangles.join(",")}))`);
-  return file.add(`TESSELLATED_SOLID(${text(solid.name)},(${face}),$)`);
+  // A surface body has edges that only one triangle uses, so it is written as a shell and never claimed to be a solid.
+  const open = [...uses.values()].some((count) => count === 1);
+  return file.add(`${open ? "TESSELLATED_SHELL" : "TESSELLATED_SOLID"}(${text(solid.name)},(${face}),$)`);
 }
 
 /** A header string is limited in length, so a long note is carried over several of them rather than cut short. */
