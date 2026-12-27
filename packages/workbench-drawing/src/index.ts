@@ -80,12 +80,12 @@ export interface DrawingArtifact extends DrawingGenerationPlan {
   readonly fitAdjusted: boolean;
 }
 
-export interface Point {
+interface Point {
   readonly x: number;
   readonly y: number;
 }
 
-export interface DrawingGeometry {
+interface DrawingGeometry {
   readonly width: number;
   readonly height: number;
   readonly thickness: number;
@@ -202,22 +202,8 @@ export function createAutomaticDrawingPlan(part: PartIntent, settings: DrawingSe
   };
 }
 
-/**
- * Where everything on the sheet goes: the sheet itself, the scale the views ended up at, and the centre of each view.
- * The SVG preview and the DXF sheet both read this, so the two always show the part at the same place and size.
- */
-export function drawingSheetMetrics(part: PartIntent, settings: DrawingSettings, plan: DrawingGenerationPlan): {
-  readonly sheetWidth: number;
-  readonly sheetHeight: number;
-  readonly frame: number;
-  readonly titleWidth: number;
-  readonly titleHeight: number;
-  readonly factor: number;
-  readonly effectiveScale: number;
-  readonly fitAdjusted: boolean;
-  readonly geometry: DrawingGeometry;
-  readonly positions: Record<DrawingViewId, Point>;
-} {
+export function createDrawingSvg(part: PartIntent, settings: DrawingSettings): DrawingArtifact {
+  const plan = createAutomaticDrawingPlan(part, settings);
   const [sheetWidth, sheetHeight] = settings.sheet === "A3" ? [420, 297] : [297, 210];
   const frame = 9;
   const titleWidth = settings.sheet === "A3" ? 166 : 142;
@@ -229,29 +215,15 @@ export function drawingSheetMetrics(part: PartIntent, settings: DrawingSettings,
   const verticalDemand = plan.viewPreset === "front-only" ? part.heightMm * 1.65 : part.heightMm * 3.55 + part.thicknessMm;
   const fitFactor = Math.min(availableWidth / horizontalDemand, availableHeight / verticalDemand);
   const factor = Math.max(0.01, Math.min(requestedFactor, fitFactor));
-  return {
-    sheetWidth,
-    sheetHeight,
-    frame,
-    titleWidth,
-    titleHeight,
-    factor,
-    effectiveScale: 1 / factor,
-    fitAdjusted: factor < requestedFactor - 1e-9,
-    geometry: {
-      width: part.widthMm * factor,
-      height: part.heightMm * factor,
-      thickness: Math.max(part.thicknessMm * factor, 3),
-      radius: (part.holeDiameterMm / 2) * factor
-    },
-    positions: layoutPositions(settings, plan.viewPreset, frame, availableWidth, availableHeight)
+  const effectiveScale = 1 / factor;
+  const fitAdjusted = factor < requestedFactor - 1e-9;
+  const geometry: DrawingGeometry = {
+    width: part.widthMm * factor,
+    height: part.heightMm * factor,
+    thickness: Math.max(part.thicknessMm * factor, 3),
+    radius: part.holeDiameterMm / 2 * factor
   };
-}
-
-export function createDrawingSvg(part: PartIntent, settings: DrawingSettings): DrawingArtifact {
-  const plan = createAutomaticDrawingPlan(part, settings);
-  const metrics = drawingSheetMetrics(part, settings, plan);
-  const { sheetWidth, sheetHeight, frame, titleWidth, titleHeight, factor, effectiveScale, fitAdjusted, geometry, positions } = metrics;
+  const positions = layoutPositions(settings, plan.viewPreset, frame, availableWidth, availableHeight);
   const viewMarkup = plan.views.map((view) => renderView(view, positions[view.id], geometry, plan.displayStyle, plan.sectionViewEnabled)).join("");
   const dimensionMarkup = renderDimensions(plan, part, factor, positions, geometry);
   const datumMarkup = renderDatums(plan, positions, geometry);
@@ -320,7 +292,7 @@ function gdtFrame(id: string, characteristic: GdtCharacteristic, toleranceMm: nu
   return { id, characteristic, toleranceMm, diameterZone, datumReferences, sourceId, valueSource: "explicit-drawing-specification" };
 }
 
-export function layoutPositions(settings: DrawingSettings, preset: DrawingViewPreset, frame: number, width: number, height: number): Record<DrawingViewId, Point> {
+function layoutPositions(settings: DrawingSettings, preset: DrawingViewPreset, frame: number, width: number, height: number): Record<DrawingViewId, Point> {
   if (preset === "front-only") {
     const center = { x: frame + width * 0.43, y: frame + height * 0.48 };
     return { front: center, top: center, right: center, "section-a": center, isometric: center };

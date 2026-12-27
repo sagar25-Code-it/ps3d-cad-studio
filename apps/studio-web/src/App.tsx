@@ -92,7 +92,6 @@ import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
 import { buildDesignHealthReport } from "../../../packages/workbench-health/src/index.js";
 import { createDrawingSvg } from "../../../packages/workbench-drawing/src/index.js";
-import { writeDrawingSheetDxf, writeFlatPatternDxf } from "../../../packages/workbench-drawing/src/sheet-dxf.js";
 import { createElectricalSchematic } from "../../../packages/workbench-electrical/src/index.js";
 import {
   buildInteractive3dPdf,
@@ -4083,51 +4082,6 @@ export function App(): React.JSX.Element {
     } finally { setExchangeBusy(false); }
   };
 
-  const exportDrawingSheetDxf = (): void => {
-    if (exchangeBusy) return;
-    setExchangeBusy(true);
-    const current = projectRef.current;
-    try {
-      const text = writeDrawingSheetDxf(current.part, current.drawing);
-      const fileName = exportFileName(current.name, `${current.drawing.title || current.part.name}-sheet`, "dxf");
-      downloadBlob(new Blob([text], { type: "application/dxf" }), fileName);
-      const message = `Exported ${fileName}: the ${current.drawing.sheet} sheet on drafting layers. Dimensions are written as lines, arrowheads and text, not as associative DIMENSION entities, so nothing downstream recomputes a number.`;
-      setExchangeFeedback(message);
-      setStatusText(message);
-      setStatus("ready");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "The drawing DXF export failed.";
-      setExchangeFeedback(`Export failed: ${message}`);
-      setStatus("error");
-      setStatusText(message);
-    } finally { setExchangeBusy(false); }
-  };
-
-  const exportFlatPatternSheetDxf = async (): Promise<void> => {
-    if (exchangeBusy) return;
-    setExchangeBusy(true);
-    const current = projectRef.current;
-    try {
-      const bodies = current.part.generalBodies ?? [];
-      const picked = explicitBody(bodies, selectedId, "Flat pattern");
-      if (!picked.ok) throw new Error(bodies.length === 0 ? "Select a sheet-metal body first; a flat pattern comes from one." : picked.message);
-      const outcome = await flatPatternForBody(current, picked.value.id);
-      if (!outcome.ok) throw new Error(outcome.message);
-      const fileName = exportFileName(current.name, `${picked.value.name}-flat-pattern`, "dxf");
-      const text = writeFlatPatternDxf(outcome.layout, { title: `PS3D CAD Studio flat pattern of ${picked.value.name}`, label: `${picked.value.name} \u00b7 ${outcome.summary}` });
-      downloadBlob(new Blob([text], { type: "application/dxf" }), fileName);
-      const message = `Exported ${fileName}: ${outcome.layout.outlinesMm.length} closed contour${outcome.layout.outlinesMm.length === 1 ? "" : "s"} on OUTLINE and ${outcome.layout.bendLinesMm.length} bend line${outcome.layout.bendLinesMm.length === 1 ? "" : "s"} on BEND. ${outcome.summary}.`;
-      setExchangeFeedback(message);
-      setStatusText(message);
-      setStatus("ready");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "The flat-pattern DXF export failed.";
-      setExchangeFeedback(`Export failed: ${message}`);
-      setStatus("error");
-      setStatusText(message);
-    } finally { setExchangeBusy(false); }
-  };
-
   const exportPdfPackage = async (): Promise<void> => {
     if (exchangeBusy) return;
     setExchangeBusy(true);
@@ -5197,7 +5151,7 @@ export function App(): React.JSX.Element {
       <GestureLayer workspace={gestureWorkspaceOf(project.activeWorkspace) ?? "part"} runCommand={runContextCommand} />
     </>}
     <ShortcutsOverlay open={shortcutsOpen} groups={shortcutGroupsFor(SHORTCUT_GROUPS, sketchKeymap)} onClose={() => setShortcutsOpen(false)} />
-    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onStepExport={(unit) => exportStepFile(unit)} onDrawingDxfExport={() => exportDrawingSheetDxf()} onFlatPatternDxfExport={() => void exportFlatPatternSheetDxf()} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
+    <ExchangeCenter open={exchangeOpen} busy={exchangeBusy} hasScene={!masterCartOpen && isThreeDimensional} exportContents={exchangeExportContents} activeImport={activeImport} feedback={exchangeFeedback} onClose={() => setExchangeOpen(false)} onImport={(files, unit) => void importExchangeFiles(files, unit)} onExport={(format, unit) => void exportExchangeFormat(format, unit)} onStepExport={(unit) => exportStepFile(unit)} onPdfPackage={() => void exportPdfPackage()} onInteractivePdf={(file) => void exportInteractivePdf(file)} onClearImport={clearActiveImport} />
     {designHealthOpen && <DesignHealthCenter report={designHealth} onClose={() => setDesignHealthOpen(false)} onWorkspace={switchWorkspace} />}
     <SaveProjectDialog open={saveDialogMode !== undefined} mode={saveDialogMode ?? "save-as"} projectName={project.name} workspaceStatus={fileWorkspaceStatus} onConfirm={(fileName) => void confirmSaveDialog(fileName)} onClose={() => setSaveDialogMode(undefined)} />
     <NewProjectDialog

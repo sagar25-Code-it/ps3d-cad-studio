@@ -26,8 +26,6 @@ interface ExchangeCenterProps {
   readonly onExport: (format: ExchangeExportFormat, unit: Exclude<ExchangeUnit, "auto">) => void;
   /** Writes the part as STEP AP242 in the given unit; the app reports how much of the file is exact. */
   readonly onStepExport: (unit: "mm" | "in") => void;
-  readonly onDrawingDxfExport: () => void;
-  readonly onFlatPatternDxfExport: () => void;
   readonly onPdfPackage: () => void;
   readonly onInteractivePdf: (file: File) => void;
   readonly onClearImport: () => void;
@@ -145,23 +143,13 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
                 <footer><small>{format.unitless ? `coordinates: ${exportUnit}` : "meters / embedded scene"}</small><button data-testid={`export-${format.id}`} disabled={!props.hasScene || props.busy} onClick={() => props.onExport(format.id, exportUnit)}>Export <CommandIcon name="arrow-right" /></button></footer>
               </article>)}
             </div>
-            <div className="exchange-section-heading"><div><span>EXACT CAD AND DRAWINGS</span><h3>Send shapes, not triangles</h3></div><span className="exchange-badge ready"><i />ISO 10303-21</span></div>
+            <div className="exchange-section-heading"><div><span>EXACT CAD</span><h3>Send shapes, not triangles</h3></div><span className="exchange-badge ready"><i />ISO 10303-21</span></div>
             <p className="exchange-export-contents"><strong>These read the model, not the viewport.</strong> A body whose feature history names its surfaces is written as those surfaces; one it does not is written as a tessellated shape, and the file and the message both name it.</p>
             <div className="exchange-export-grid">
               <article data-format="step">
                 <header><span><CommandIcon name="solid" /></span><em>exact where known</em></header>
                 <h4>STEP AP242</h4><p>Planes, cylinders, cones, spheres, tori, extrusions and revolutions as real surfaces, with assembly structure, part names and the unit.</p>
                 <footer><small>{`unit: ${exportUnit === "in" ? "inch" : "mm"}`}</small><button data-testid="export-step" disabled={props.busy} onClick={() => props.onStepExport(exportUnit === "in" ? "in" : "mm")}>Export <CommandIcon name="arrow-right" /></button></footer>
-              </article>
-              <article data-format="drawing-dxf">
-                <header><span><CommandIcon name="drawing" /></span><em>2D sheet</em></header>
-                <h4>Drawing sheet DXF</h4><p>The sheet as R2000 entities on drafting layers: views, hidden lines, centre marks, dimension geometry, datum symbols, control frames and the title block.</p>
-                <footer><small>dimensions as geometry and text</small><button data-testid="export-drawing-dxf" disabled={props.busy} onClick={() => props.onDrawingDxfExport()}>Export <CommandIcon name="arrow-right" /></button></footer>
-              </article>
-              <article data-format="flat-dxf">
-                <header><span><CommandIcon name="sheet" /></span><em>cutting file</em></header>
-                <h4>Flat pattern DXF</h4><p>Each outline as one closed polyline on OUTLINE, every bend line on BEND, so a laser cutter and a press brake each read their own layer.</p>
-                <footer><small>needs a sheet-metal body</small><button data-testid="export-flat-dxf" disabled={props.busy} onClick={() => props.onFlatPatternDxfExport()}>Export <CommandIcon name="arrow-right" /></button></footer>
               </article>
             </div>
           </section>
@@ -212,7 +200,6 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
 /** The glyph a format row carries. Exact CAD only gets the kernel glyph while it still needs one; STEP no longer does. */
 function formatGlyph(format: ExchangeFormatRecord): string {
   if (format.category === "pdf-payload") return "pdf-3d";
-  if (format.category === "drawing") return "drawing";
   if (format.category === "exact-cad") return format.support === "local" ? "solid" : "kernel";
   return "cube-file";
 }
