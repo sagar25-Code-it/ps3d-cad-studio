@@ -1,0 +1,102 @@
+/*
+ * The production drawing. The sheet is fitted inside whatever room the canvas column has, so it is always seen whole, and
+ * the toolbar and the notes take rows of their own: nothing floats over the preview. No text is set below 12 px, which is
+ * also what responsive.css holds every inspector panel to.
+ */
+.studio-app .drawing-production-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.studio-app .drawing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.8rem;
+  color: #dbe7ee;
+  font-size: 12px;
+}
+
+.studio-app .drawing-toolbar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.studio-app .drawing-toolbar button { padding: 0.2rem 0.5rem; font-size: 12px; }
+.studio-app .drawing-toolbar .drawing-facts { font-family: var(--mono); }
+
+/* The page takes the height that is left; the minimum keeps it usable where the workbench stacks and scrolls. */
+.studio-app .drawing-page {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 240px;
+  min-width: 0;
+}
+
+.studio-app .drawing-page .drawing-sheet {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The SVG keeps the sheet's own proportions inside this box (its viewBox), centred, with the paper drawn by the file. */
+.studio-app .drawing-page .drawing-sheet svg { display: block; width: 100%; height: 100%; }
+.studio-app .drawing-page.picking { cursor: crosshair; }
+
+.studio-app .drawing-notes {
+  flex: 0 0 auto;
+  max-height: 5.5rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.35rem 0.6rem 0.35rem 1.4rem;
+  border: 1px solid #8a6d3b;
+  border-radius: 6px;
+  color: #3d2f12;
+  background: #fff6de;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.studio-app .drawing-production-inspector .field-row { grid-template-columns: 88px minmax(0, 1fr); gap: 0.4rem; }
+.studio-app .drawing-production-inspector :where(select, input[type="number"]) { width: 100%; min-width: 0; font-size: 12px; }
+.studio-app .drawing-production-inspector .inspector-section > button { width: 100%; margin-top: 0.4rem; font-size: 12px; }
+
+.studio-app .drawing-refusal {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0.5rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #a2432f;
+  border-radius: 6px;
+  color: #5c1d10;
+  background: #fdeae5;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.studio-app .drawing-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.studio-app .drawing-choices legend { padding: 0; margin-bottom: 0.25rem; }
+.studio-app .drawing-choices label { display: flex; align-items: center; gap: 0.3rem; }
+
+.studio-app .drawing-list { list-style: none; margin: 0.35rem 0 0; padding: 0; }
+.studio-app .drawing-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.25rem 0; font-size: 12px; }
+.studio-app .drawing-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.studio-app .drawing-list li > button { flex: 0 0 auto; padding: 0.1rem 0.4rem; font-size: 12px; }
+
+.studio-app .drawing-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem; margin-top: 0.4rem; }
+.studio-app .drawing-add label { display: grid; gap: 0.15rem; font-size: 12px; }

@@ -19,6 +19,8 @@ import {
   createElectromechanicalAssembly,
   createBlankWorkbenchProject,
   createWorkbenchProject,
+  defaultProductionDrawing,
+  drawingSheetModeOf,
   defaultElectromechanicalMappings,
   ELECTROMECHANICAL_CATALOG_REVISION,
   axisAlignedPlanarFaces,
@@ -49,6 +51,7 @@ import {
   flangeEdgesOf,
   isFeatureActive,
   designOf,
+  type ProductionDrawing,
   nextFeatureName,
   evaluateTextInDesign,
   edgeBlendTitle,
@@ -92,6 +95,7 @@ import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
 import { buildDesignHealthReport } from "../../../packages/workbench-health/src/index.js";
 import { createDrawingSvg } from "../../../packages/workbench-drawing/src/index.js";
+import { buildProductionDrawing, drawingExportFiles, drawingSourceFromValue, drawingSourceOptions, PLATE_SHEET_VALUE, type DrawingExportKind } from "./drawing-production.js";
 import { createElectricalSchematic } from "../../../packages/workbench-electrical/src/index.js";
 import {
   buildInteractive3dPdf,
@@ -538,6 +542,24 @@ export function App(): React.JSX.Element {
   const interferences = useMemo(() => findAssemblyInterference(displayedAssembly), [displayedAssembly]);
   const surfacePreview = useMemo(() => { const base = buildSurfacePreview(project.surface); return { ...base, scene: withSurfaceBodies(base.scene, project) }; }, [project.surface, project.part.generalBodies]);
   const drawing = useMemo(() => createDrawingSvg(project.part, project.drawing), [project.part, project.drawing]);
+  // The production drawing is worked out from the model each time, so it is only built while its workspace is open.
+  const productionSpec = useMemo(
+    () => drawingSheetModeOf(project) === "production" ? project.drawing.production ?? defaultProductionDrawing(project, project.drawing) : undefined,
+    [project.part, project.assembly, project.drawing]
+  );
+  const templateMesh = useMemo(
+    () => project.part.templateVisible === false || model === undefined
+      ? undefined
+      : { id: "template-plate", positionsMm: Array.from(model.render.positions, (value) => value * 1000), indices: Array.from(model.render.indices) },
+    [model, project.part.templateVisible]
+  );
+  const producedDrawing = useMemo(
+    () => project.activeWorkspace !== "drawing" || productionSpec === undefined
+      ? undefined
+      : buildProductionDrawing({ project, drawing: productionSpec, ...(templateMesh === undefined ? {} : { templateMesh }) }),
+    [project.activeWorkspace, productionSpec, project.part, project.assembly, project.drawing, project.displayUnit, project.name, templateMesh]
+  );
+  const [drawingSheetIndex, setDrawingSheetIndex] = useState(0);
   const electrical = useMemo(() => createElectricalSchematic(project.electrical), [project.electrical]);
   const vehiclePreview = useMemo(() => buildVehiclePreview(project.vehicle), [project.vehicle]);
   const designHealth = useMemo(() => buildDesignHealthReport(project), [project]);
@@ -4511,7 +4533,27 @@ export function App(): React.JSX.Element {
   }, [isThreeDimensional, masterCartOpen]);
 
   const downloadProject = (): void => downloadBlob(new Blob([serializeWorkbenchProject(projectRef.current)], { type: "application/json" }), exportFileName(projectRef.current.name, "", "workbench.json"));
-  const downloadDrawing = (): void => downloadBlob(new Blob([drawing.svg], { type: "image/svg+xml" }), exportFileName(projectRef.current.name, "drawing", "svg"));
+  const exportDrawing = (kind: DrawingExportKind): void => {
+    if (producedDrawing === undefined) return;
+    const files = drawingExportFiles(producedDrawing, kind, drawingSheetIndex);
+    const names = files.map((file) => exportFileName(projectRef.current.name, file.suffix, file.extension));
+    files.forEach((file, index) => downloadBlob(new Blob([file.text], { type: file.mime }), names[index]!));
+    setStatusText(files.length === 1 ? `Saved ${names[0]}.` : `Saved ${files.length} files, one for each sheet.`);
+  };
+  const downloadDrawing = (): void => {
+    if (producedDrawing !== undefined) { exportDrawing("svg"); return; }
+    downloadBlob(new Blob([drawing.svg], { type: "image/svg+xml" }), exportFileName(projectRef.current.name, "drawing", "svg"));
+  };
+  const chooseDrawingSource = (value: string): void => {
+    const current = projectRef.current;
+    setDrawingSheetIndex(0);
+    if (value === PLATE_SHEET_VALUE) {
+      applyProjectOperation({ kind: "set-drawing-production", production: null, label: "Showing the built-in plate sheet." });
+      return;
+    }
+    const base = current.drawing.production ?? defaultProductionDrawing(current, current.drawing);
+    applyProjectOperation({ kind: "set-drawing-production", production: { ...base, source: drawingSourceFromValue(value) }, label: "Changed what the drawing shows." });
+  };
   useEffect(() => {
     const listener = (event: KeyboardEvent): void => {
       if (event.key === "Escape" && renderStudioOpen && globalThis.document.querySelector('[role="dialog"]') === null) {
@@ -5007,7 +5049,9 @@ export function App(): React.JSX.Element {
       {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} />}
       {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
-      {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}
+      {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} sources={drawingSourceOptions(project, productionSpec === undefined)} onSource={chooseDrawingSource}
+        {...(productionSpec === undefined || producedDrawing === undefined ? {} : { production: { drawing: productionSpec, built: producedDrawing, sheetIndex: drawingSheetIndex, onSheetIndex: setDrawingSheetIndex, onChange: (next: ProductionDrawing, label: string) => applyProjectOperation({ kind: "set-drawing-production", production: next, label }), onExport: exportDrawing } })}
+        onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}
       {project.activeWorkspace === "electrical" && <ElectricalWorkspace intent={project.electrical} artifact={electrical} selectedId={selectedId} onSelect={setSelectedId} onTemplate={requestElectricalTemplate} onStandard={(standard) => { if (standard !== project.electrical.standard) applyProjectOperation({ kind: "set-electrical-standard", standard }); else setStatusText(`Electrical symbol basis is already ${standard}.`); }} onInsertComponent={insertElectricalComponent} onMoveComponent={(componentId, position) => { const current = project.electrical.components.find((component) => component.id === componentId)?.position; if (current === undefined || current[0] !== position[0] || current[1] !== position[1]) applyProjectOperation({ kind: "set-electrical-component-position", componentId, position }); }} onDeleteComponent={(componentId) => { if (applyProjectOperation({ kind: "delete-electrical-component", componentId })) setSelectedId(null); }} onAddNet={addElectricalNet} onDeleteNet={(netId) => { if (applyProjectOperation({ kind: "delete-electrical-net", netId })) setSelectedId(null); }} onNotes={(notes) => { if (notes !== project.electrical.notes) applyProjectOperation({ kind: "set-electrical-notes", notes }); }} onPhysicalize={requestElectromechanicalAssembly} onDownload={() => downloadBlob(new Blob([electrical.svg], { type: "image/svg+xml" }), exportFileName(projectRef.current.name, "electrical", "svg"))} />}
       {project.activeWorkspace === "vehicle" && <VehicleWorkspace intent={project.vehicle} analysis={vehiclePreview.analysis} geometry={vehiclePreview.geometry} primitiveCountByLayer={vehiclePreview.primitiveCountByLayer} selectedId={selectedId} onSelect={setSelectedId} onTemplate={requestVehicleTemplate} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-vehicle-parameter", parameter, value })} onState={(state) => applyProjectOperation({ kind: "set-vehicle-simulation-state", state })} onLayer={(layer) => applyProjectOperation({ kind: "toggle-vehicle-layer", layer })} onFit={fitViewport} onMessage={setStatusText} onEvidenceStatus={(field, reviewed) => applyProjectOperation({ kind: "set-vehicle-evidence-status", field, reviewed })} />}
       {project.activeWorkspace === "automate" && <AutomateWorkspace project={project} selectedId={selectedId} remoteRevealRequest={automateRemoteReveal} onSelect={setSelectedId} onApplyProject={(next, message) => { const valid = validateWorkbenchProject(next); if (valid.ok) { pushProject(valid.value); setStatusText(message); return; } const first = valid.diagnostics[0]; setDiagnostic(first === undefined ? undefined : { code: first.code, message: first.message, recovery: first.recovery }); setStatus("error"); setStatusText(first?.message ?? "The confirmed preview failed project validation and was not applied."); }} onReviewElectromechanical={requestElectromechanicalAssembly} onMessage={setStatusText} />}

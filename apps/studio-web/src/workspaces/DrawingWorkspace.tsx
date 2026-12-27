@@ -4,13 +4,16 @@ import type {
   DrawingDisplayStyle,
   DrawingDraftingStandard,
   DrawingSettings,
-  DrawingViewPreset
+  DrawingViewPreset,
+  ProductionDrawing
 } from "../../../../packages/workbench-core/src/index.js";
 import type { DrawingArtifact, DrawingGdtFrameRecord } from "../../../../packages/workbench-drawing/src/index.js";
 import { CapabilityBadge } from "../ui/CapabilityBadge.js";
 import { CommandIcon } from "../ui/CommandIcon.js";
+import { PLATE_SHEET_VALUE, type BuiltDrawing, type DrawingExportKind, type DrawingSourceOption } from "../drawing-production.js";
+import { ProductionDrawingWorkspace } from "./ProductionDrawingWorkspace.js";
 
-interface DrawingWorkspaceProps {
+export interface DrawingWorkspaceProps {
   readonly settings: DrawingSettings;
   readonly artifact: DrawingArtifact;
   readonly onSheet: (sheet: DrawingSettings["sheet"]) => void;
@@ -26,43 +29,48 @@ interface DrawingWorkspaceProps {
   readonly onGdtSpecification: (positionMm: number, flatnessMm: number, perpendicularityMm: number) => void;
   readonly onGeneralTolerance: (linearMm: number, angularDeg: number) => void;
   readonly onNotes: (notes: string) => void;
-  readonly onTitleBlock: (fields: { drawingNumber: string; revisionTag: string; drawnBy: string; checkedBy: string; approvedBy: string; organization: string }) => void;
+  readonly onTitleBlock: (fields: TitleBlockFields) => void;
+  /** Everything the open project can be drawn from. */
+  readonly sources?: readonly DrawingSourceOption[];
+  readonly onSource?: (value: string) => void;
+  /** Present when the sheet is a production drawing of the model and not the built-in plate sheet. */
+  readonly production?: ProductionSheet;
+}
+
+export interface TitleBlockFields {
+  readonly drawingNumber: string;
+  readonly revisionTag: string;
+  readonly drawnBy: string;
+  readonly checkedBy: string;
+  readonly approvedBy: string;
+  readonly organization: string;
+}
+
+/** The production drawing on screen and the ways to change it. */
+export interface ProductionSheet {
+  readonly drawing: ProductionDrawing;
+  readonly built: BuiltDrawing;
+  readonly sheetIndex: number;
+  readonly onSheetIndex: (index: number) => void;
+  /** Saves a changed drawing; false when the project refused it. */
+  readonly onChange: (drawing: ProductionDrawing, label: string) => boolean;
+  readonly onExport: (kind: DrawingExportKind) => void;
 }
 
 export function DrawingWorkspace(props: DrawingWorkspaceProps): React.JSX.Element {
-  const [notes, setNotes] = useState(props.settings.notes);
-  const [titleBlock, setTitleBlock] = useState({
-    drawingNumber: props.settings.drawingNumber ?? "PS3D-CBP-001",
-    revisionTag: props.settings.revisionTag ?? "A",
-    drawnBy: props.settings.drawnBy ?? "PS3D",
-    checkedBy: props.settings.checkedBy ?? "",
-    approvedBy: props.settings.approvedBy ?? "",
-    organization: props.settings.organization ?? ""
-  });
-  const [linearTolerance, setLinearTolerance] = useState(String(props.artifact.generalTolerance.linearMm));
-  const [angularTolerance, setAngularTolerance] = useState(String(props.artifact.generalTolerance.angularDeg));
+  return props.production === undefined
+    ? <PlateDrawingWorkspace {...props} />
+    : <ProductionDrawingWorkspace {...props} production={props.production} />;
+}
+
+/** The sheet the centred-bore generator draws from the built-in plate's feature intent. */
+function PlateDrawingWorkspace(props: DrawingWorkspaceProps): React.JSX.Element {
   const [positionTolerance, setPositionTolerance] = useState(String(props.settings.gdtPositionToleranceMm ?? 0.2));
   const [flatnessTolerance, setFlatnessTolerance] = useState(String(props.settings.gdtFlatnessToleranceMm ?? 0.1));
   const [perpendicularityTolerance, setPerpendicularityTolerance] = useState(String(props.settings.gdtPerpendicularityToleranceMm ?? 0.1));
-  useEffect(() => setNotes(props.settings.notes), [props.settings.notes]);
-  useEffect(() => setTitleBlock({
-    drawingNumber: props.settings.drawingNumber ?? "PS3D-CBP-001",
-    revisionTag: props.settings.revisionTag ?? "A",
-    drawnBy: props.settings.drawnBy ?? "PS3D",
-    checkedBy: props.settings.checkedBy ?? "",
-    approvedBy: props.settings.approvedBy ?? "",
-    organization: props.settings.organization ?? ""
-  }), [props.settings.drawingNumber, props.settings.revisionTag, props.settings.drawnBy, props.settings.checkedBy, props.settings.approvedBy, props.settings.organization]);
-  useEffect(() => setLinearTolerance(String(props.artifact.generalTolerance.linearMm)), [props.artifact.generalTolerance.linearMm]);
-  useEffect(() => setAngularTolerance(String(props.artifact.generalTolerance.angularDeg)), [props.artifact.generalTolerance.angularDeg]);
   useEffect(() => setPositionTolerance(String(props.settings.gdtPositionToleranceMm ?? 0.2)), [props.settings.gdtPositionToleranceMm]);
   useEffect(() => setFlatnessTolerance(String(props.settings.gdtFlatnessToleranceMm ?? 0.1)), [props.settings.gdtFlatnessToleranceMm]);
   useEffect(() => setPerpendicularityTolerance(String(props.settings.gdtPerpendicularityToleranceMm ?? 0.1)), [props.settings.gdtPerpendicularityToleranceMm]);
-  const applyTolerance = (): void => {
-    const linear = Number(linearTolerance);
-    const angular = Number(angularTolerance);
-    if (linearTolerance.trim() !== "" && angularTolerance.trim() !== "" && Number.isFinite(linear) && Number.isFinite(angular)) props.onGeneralTolerance(linear, angular);
-  };
   const applyGdt = (): void => {
     const position = Number(positionTolerance);
     const flatness = Number(flatnessTolerance);
@@ -85,6 +93,11 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps): React.JSX.Elemen
     <aside className="inspector-panel drawing-inspector" aria-label="Drawing inspector">
       <div className="inspector-title"><div><p>Engineering drawing</p><h2>{props.settings.title}</h2></div><CapabilityBadge level="preview" /></div>
 
+      {props.sources !== undefined && <section className="inspector-section"><header><strong>Draw</strong><span>PLATE SHEET</span></header>
+        <label className="field-row"><span>Source</span><select aria-label="What to draw" value={PLATE_SHEET_VALUE} onChange={(event) => props.onSource?.(event.target.value)}>{props.sources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}</select></label>
+        <p className="tolerance-copy">This sheet draws the built-in centred-bore plate. Choose the part, a body or the assembly to make a drawing of your own model.</p>
+      </section>}
+
       <section className="drawing-generation-card" aria-label="Associative generation summary">
         <div className="drawing-generation-icon"><CommandIcon name="auto-view" /></div>
         <div><span>ASSOCIATIVE VIEW CHAIN</span><strong>Base → projected → section</strong><small>{props.artifact.viewCount} views · {props.artifact.dimensionCount} selected dimensions · {props.artifact.datumCount} authored datums</small></div>
@@ -102,15 +115,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps): React.JSX.Elemen
         <label className="check-row"><input type="checkbox" checked={props.settings.showDimensions} onChange={(event) => props.onDimensions(event.target.checked)} /><span><strong>Selected model dimensions</strong><small>Overall size, thickness, hole callout, and basic location only when position is specified</small></span></label>
       </section>
 
-      <section className="inspector-section tolerance-controller"><header><strong>General tolerance</strong><span>NON-GD&amp;T</span></header>
-        <p className="tolerance-copy">Applies only to dimensions without an individual tolerance. It never creates datums and never calculates feature-control-frame values.</p>
-        <div className="tolerance-grid">
-          <label><span>Linear ±</span><div><input aria-label="General linear tolerance in millimeters" type="number" min="0.001" max="10" step="0.01" value={linearTolerance} onChange={(event) => setLinearTolerance(event.target.value)} /><small>mm</small></div></label>
-          <label><span>Angular ±</span><div><input aria-label="General angular tolerance in degrees" type="number" min="0.01" max="10" step="0.1" value={angularTolerance} onChange={(event) => setAngularTolerance(event.target.value)} /><small>deg</small></div></label>
-        </div>
-        <button onClick={applyTolerance}>Apply general tolerance</button>
-        <div className="tolerance-note"><CommandIcon name="tolerance" /><span><strong>Unless otherwise specified</strong><small>LINEAR ±{formatTolerance(props.artifact.generalTolerance.linearMm)} mm · ANGULAR ±{formatTolerance(props.artifact.generalTolerance.angularDeg)}°</small></span></div>
-      </section>
+      <GeneralToleranceSection linearMm={props.artifact.generalTolerance.linearMm} angularDeg={props.artifact.generalTolerance.angularDeg} onGeneralTolerance={props.onGeneralTolerance} />
 
       <section className="inspector-section gdt-controller"><header><strong>GD&amp;T specification</strong><span>EXPLICIT INPUT</span></header>
         <p className="tolerance-copy">This seeded plate scheme is a reviewable drafting template, not automatic design intent. Confirm datums and values before release.</p>
@@ -129,16 +134,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps): React.JSX.Elemen
 
       <section className="view-list"><header><strong>Generated view chain</strong><span>{props.artifact.displayStyle.replaceAll("-", " ")}</span></header>{props.artifact.views.map((view) => <div key={view.id}><span className={`view-icon ${view.id}`} aria-hidden="true" /><strong>{view.label}</strong><small>{view.role}{view.parentId === undefined ? "" : ` from ${view.parentId}`} · {view.alignment} alignment</small></div>)}</section>
 
-      <section className="inspector-section title-block-controller"><header><strong>Title block</strong><span>IDENTITY &amp; SIGN-OFF</span></header>
-        <label className="field-row"><span>Drawing no.</span><input maxLength={40} value={titleBlock.drawingNumber} onChange={(event) => setTitleBlock((current) => ({ ...current, drawingNumber: event.target.value }))} /></label>
-        <label className="field-row"><span>Revision</span><input maxLength={12} value={titleBlock.revisionTag} onChange={(event) => setTitleBlock((current) => ({ ...current, revisionTag: event.target.value }))} /></label>
-        <label className="field-row"><span>Organization</span><input maxLength={60} value={titleBlock.organization} onChange={(event) => setTitleBlock((current) => ({ ...current, organization: event.target.value }))} /></label>
-        <label className="field-row"><span>Drawn by</span><input maxLength={40} value={titleBlock.drawnBy} onChange={(event) => setTitleBlock((current) => ({ ...current, drawnBy: event.target.value }))} /></label>
-        <label className="field-row"><span>Checked by</span><input maxLength={40} value={titleBlock.checkedBy} onChange={(event) => setTitleBlock((current) => ({ ...current, checkedBy: event.target.value }))} /></label>
-        <label className="field-row"><span>Approved by</span><input maxLength={40} value={titleBlock.approvedBy} onChange={(event) => setTitleBlock((current) => ({ ...current, approvedBy: event.target.value }))} /></label>
-        <button disabled={titleBlock.drawingNumber.trim().length === 0 || titleBlock.revisionTag.trim().length === 0} onClick={() => props.onTitleBlock({ drawingNumber: titleBlock.drawingNumber.trim(), revisionTag: titleBlock.revisionTag.trim(), drawnBy: titleBlock.drawnBy.trim(), checkedBy: titleBlock.checkedBy.trim(), approvedBy: titleBlock.approvedBy.trim(), organization: titleBlock.organization.trim() })}>Apply title block</button>
-      </section>
-      <section className="inspector-section"><header><strong>Sheet note</strong><span>{notes.length}/240</span></header><textarea maxLength={240} value={notes} onChange={(event) => setNotes(event.target.value)} /><button onClick={() => props.onNotes(notes)}>Apply note</button></section>
+      <TitleBlockSections settings={props.settings} drawingNumber="PS3D-CBP-001" drawnBy="PS3D" onNotes={props.onNotes} onTitleBlock={props.onTitleBlock} />
       <div className="scope-note"><strong>Release boundary</strong><p>The sheet is a deterministic drafting preview. A responsible engineer must approve view sufficiency, datum strategy, tolerance values, material, process, inspection method, checker identity, and release status.</p></div>
     </aside>
   </>;
@@ -159,4 +155,59 @@ function formatTolerance(value: number): string {
 
 function formatScale(value: number): string {
   return value.toFixed(2).replace(/0+$/u, "").replace(/\.$/u, "");
+}
+
+export function GeneralToleranceSection(props: { readonly linearMm: number; readonly angularDeg: number; readonly onGeneralTolerance: (linearMm: number, angularDeg: number) => void }): React.JSX.Element {
+  const [linearTolerance, setLinearTolerance] = useState(String(props.linearMm));
+  const [angularTolerance, setAngularTolerance] = useState(String(props.angularDeg));
+  useEffect(() => setLinearTolerance(String(props.linearMm)), [props.linearMm]);
+  useEffect(() => setAngularTolerance(String(props.angularDeg)), [props.angularDeg]);
+  const applyTolerance = (): void => {
+    const linear = Number(linearTolerance);
+    const angular = Number(angularTolerance);
+    if (linearTolerance.trim() !== "" && angularTolerance.trim() !== "" && Number.isFinite(linear) && Number.isFinite(angular)) props.onGeneralTolerance(linear, angular);
+  };
+  return <section className="inspector-section tolerance-controller"><header><strong>General tolerance</strong><span>NON-GD&amp;T</span></header>
+    <p className="tolerance-copy">Applies only to dimensions without an individual tolerance. It never creates datums and never calculates feature-control-frame values.</p>
+    <div className="tolerance-grid">
+      <label><span>Linear ±</span><div><input aria-label="General linear tolerance in millimeters" type="number" min="0.001" max="10" step="0.01" value={linearTolerance} onChange={(event) => setLinearTolerance(event.target.value)} /><small>mm</small></div></label>
+      <label><span>Angular ±</span><div><input aria-label="General angular tolerance in degrees" type="number" min="0.01" max="10" step="0.1" value={angularTolerance} onChange={(event) => setAngularTolerance(event.target.value)} /><small>deg</small></div></label>
+    </div>
+    <button onClick={applyTolerance}>Apply general tolerance</button>
+    <div className="tolerance-note"><CommandIcon name="tolerance" /><span><strong>Unless otherwise specified</strong><small>LINEAR ±{formatTolerance(props.linearMm)} mm · ANGULAR ±{formatTolerance(props.angularDeg)}°</small></span></div>
+  </section>;
+}
+
+export function TitleBlockSections(props: {
+  readonly settings: DrawingSettings;
+  /** What the sheet shows while the project has not set its own. */
+  readonly drawingNumber: string;
+  readonly drawnBy: string;
+  readonly onNotes: (notes: string) => void;
+  readonly onTitleBlock: (fields: TitleBlockFields) => void;
+}): React.JSX.Element {
+  const saved = (): TitleBlockFields => ({
+    drawingNumber: props.settings.drawingNumber ?? props.drawingNumber,
+    revisionTag: props.settings.revisionTag ?? "A",
+    drawnBy: props.settings.drawnBy ?? props.drawnBy,
+    checkedBy: props.settings.checkedBy ?? "",
+    approvedBy: props.settings.approvedBy ?? "",
+    organization: props.settings.organization ?? ""
+  });
+  const [notes, setNotes] = useState(props.settings.notes);
+  const [titleBlock, setTitleBlock] = useState(saved);
+  useEffect(() => setNotes(props.settings.notes), [props.settings.notes]);
+  useEffect(() => setTitleBlock(saved()), [props.settings.drawingNumber, props.settings.revisionTag, props.settings.drawnBy, props.settings.checkedBy, props.settings.approvedBy, props.settings.organization]);
+  return <>
+    <section className="inspector-section title-block-controller"><header><strong>Title block</strong><span>IDENTITY &amp; SIGN-OFF</span></header>
+      <label className="field-row"><span>Drawing no.</span><input maxLength={40} value={titleBlock.drawingNumber} onChange={(event) => setTitleBlock((current) => ({ ...current, drawingNumber: event.target.value }))} /></label>
+      <label className="field-row"><span>Revision</span><input maxLength={12} value={titleBlock.revisionTag} onChange={(event) => setTitleBlock((current) => ({ ...current, revisionTag: event.target.value }))} /></label>
+      <label className="field-row"><span>Organization</span><input maxLength={60} value={titleBlock.organization} onChange={(event) => setTitleBlock((current) => ({ ...current, organization: event.target.value }))} /></label>
+      <label className="field-row"><span>Drawn by</span><input maxLength={40} value={titleBlock.drawnBy} onChange={(event) => setTitleBlock((current) => ({ ...current, drawnBy: event.target.value }))} /></label>
+      <label className="field-row"><span>Checked by</span><input maxLength={40} value={titleBlock.checkedBy} onChange={(event) => setTitleBlock((current) => ({ ...current, checkedBy: event.target.value }))} /></label>
+      <label className="field-row"><span>Approved by</span><input maxLength={40} value={titleBlock.approvedBy} onChange={(event) => setTitleBlock((current) => ({ ...current, approvedBy: event.target.value }))} /></label>
+      <button disabled={titleBlock.drawingNumber.trim().length === 0 || titleBlock.revisionTag.trim().length === 0} onClick={() => props.onTitleBlock({ drawingNumber: titleBlock.drawingNumber.trim(), revisionTag: titleBlock.revisionTag.trim(), drawnBy: titleBlock.drawnBy.trim(), checkedBy: titleBlock.checkedBy.trim(), approvedBy: titleBlock.approvedBy.trim(), organization: titleBlock.organization.trim() })}>Apply title block</button>
+    </section>
+    <section className="inspector-section"><header><strong>Sheet note</strong><span>{notes.length}/240</span></header><textarea aria-label="Sheet note" maxLength={240} value={notes} onChange={(event) => setNotes(event.target.value)} /><button onClick={() => props.onNotes(notes)}>Apply note</button></section>
+  </>;
 }

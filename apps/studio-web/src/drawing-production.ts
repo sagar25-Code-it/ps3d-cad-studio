@@ -390,6 +390,18 @@ function fits(spec: SheetSpec, contents: readonly DrawingViewContent[], placemen
   });
 }
 
+/** A saved frame holds millimetres; an inch drawing writes its zone widths in inches, like every other number on it. */
+function frameAsWritten(frame: ProductionDrawing["frames"][number], unit: "mm" | "in"): ProductionDrawing["frames"][number] {
+  if (unit === "mm") return frame;
+  const inches = (valueMm: number): number => Number((valueMm / 25.4).toFixed(4));
+  return {
+    ...frame,
+    toleranceMm: inches(frame.toleranceMm),
+    ...(frame.projectedZoneMm === undefined ? {} : { projectedZoneMm: inches(frame.projectedZoneMm) }),
+    ...(frame.lowerSegment === undefined ? {} : { lowerSegment: { ...frame.lowerSegment, toleranceMm: inches(frame.lowerSegment.toleranceMm) } })
+  };
+}
+
 export function buildProductionDrawing(input: DrawingBuildInput): BuiltDrawing {
   const { project, drawing } = input;
   const settings = project.drawing;
@@ -623,7 +635,8 @@ export function buildProductionDrawing(input: DrawingBuildInput): BuiltDrawing {
         : `${what} is not drawn, because no view shows ${featureName(featureId)} suitably. Add a view that does.`);
     };
 
-    const placeFrame = (frame: ProductionDrawing["frames"][number]): void => {
+    const placeFrame = (saved: ProductionDrawing["frames"][number]): void => {
+      const frame = frameAsWritten(saved, unit);
       const what = `The ${frame.characteristic.replaceAll("-", " ")} control`;
       const feature = resolveFeature(resolved, frame.featureId);
       const width = frameWidthMm(frame, FRAME_HEIGHT_MM);
@@ -798,4 +811,64 @@ export function drawingPdfText(built: BuiltDrawing): string {
 
 export function drawingDxfFiles(built: BuiltDrawing): readonly { readonly fileName: string; readonly text: string }[] {
   return drawingToDxfSheets(built.sheets, built.drawingNumber);
+}
+
+/** One thing the Draw list offers. */
+export interface DrawingSourceOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** The value of the Draw list for the built-in plate sheet, which is drawn by the plate generator, not from meshes. */
+export const PLATE_SHEET_VALUE = "plate";
+
+export function drawingSourceValue(source: DrawingSource): string {
+  return source.kind === "body" ? `body:${source.bodyId}` : source.kind;
+}
+
+export function drawingSourceFromValue(value: string): DrawingSource {
+  if (value === "assembly") return { kind: "assembly" };
+  return value.startsWith("body:") ? { kind: "body", bodyId: value.slice("body:".length) } : { kind: "part" };
+}
+
+/** Everything the open project can be drawn from. `plateChosen` keeps the plate sheet listed while it is the one shown. */
+export function drawingSourceOptions(project: Pick<WorkbenchProject, "part" | "assembly">, plateChosen: boolean): readonly DrawingSourceOption[] {
+  const bodies = [...(project.part.previewBodies ?? []), ...(project.part.generalBodies ?? [])];
+  return [
+    ...(plateChosen || project.part.templateVisible !== false ? [{ value: PLATE_SHEET_VALUE, label: "Built-in plate sheet (centred bore)" }] : []),
+    { value: "part", label: "The part (all visible bodies)" },
+    ...bodies.map((body) => ({ value: `body:${body.id}`, label: `Body: ${body.name}` })),
+    ...(project.assembly.components.some((component) => component.visible) ? [{ value: "assembly", label: `Assembly: ${project.assembly.name} (parts list and balloons)` }] : [])
+  ];
+}
+
+/**
+ * A click on the shown sheet as sheet millimetres. The picture is scaled to fit its box and centred, as an SVG with a
+ * viewBox is, and the sheet measures up from its lower left corner while the screen measures down.
+ */
+export function sheetPointFromClient(box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }, clientX: number, clientY: number, sheetWidthMm: number, sheetHeightMm: number): Vec2 {
+  const scale = Math.min(box.width / sheetWidthMm, box.height / sheetHeightMm) || 1;
+  const left = box.left + (box.width - sheetWidthMm * scale) / 2;
+  const top = box.top + (box.height - sheetHeightMm * scale) / 2;
+  return [(clientX - left) / scale, sheetHeightMm - (clientY - top) / scale];
+}
+
+export type DrawingExportKind = "svg" | "pdf" | "dxf";
+
+export interface DrawingExportFile {
+  /** What the file name adds to the project's name, without the extension. */
+  readonly suffix: string;
+  readonly extension: "svg" | "pdf" | "dxf";
+  readonly text: string;
+  readonly mime: string;
+}
+
+/** The files an export writes: the shown sheet as SVG, every sheet as one PDF, or one DXF per sheet. */
+export function drawingExportFiles(built: BuiltDrawing, kind: DrawingExportKind, sheetIndex: number): readonly DrawingExportFile[] {
+  if (kind === "svg") {
+    const index = Math.min(Math.max(sheetIndex, 0), built.sheets.length - 1);
+    return [{ suffix: `drawing-sheet-${index + 1}`, extension: "svg", text: drawingSheetSvg(built, index), mime: "image/svg+xml" }];
+  }
+  if (kind === "pdf") return [{ suffix: "drawing", extension: "pdf", text: drawingPdfText(built), mime: "application/pdf" }];
+  return drawingDxfFiles(built).map((file, index) => ({ suffix: `drawing-sheet-${index + 1}`, extension: "dxf" as const, text: file.text, mime: "application/dxf" }));
 }
