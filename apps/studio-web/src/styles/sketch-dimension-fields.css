@@ -2,7 +2,7 @@
    Loaded after sketch-canvas-ux.css. */
 
 /* ---- a dimension bound to a parameter ---- */
-.studio-app .dimension-field small.dimension-bound { display: block; margin-top: 0.2rem; border-left: 0; color: #5c4400; font: 0.55rem var(--mono); text-align: left; overflow-wrap: anywhere; }
+.studio-app .dimension-field small.dimension-bound { display: block; margin-top: 0.2rem; border-left: 0; color: #5c4400; font: var(--ui-text-xs) var(--mono); text-align: left; overflow-wrap: anywhere; }
 .studio-app .dimension-field-group { display: grid; gap: 0.2rem; }
 
 /* ---- the centre of Rotate, Scale and a circular Pattern ---- */

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { read, block, tokensOf, contrast } from "./css-kit.js";
 import { assert, type TestCase } from "./test-kit.js";
 
 /**
@@ -7,11 +8,52 @@ import { assert, type TestCase } from "./test-kit.js";
  * window): the workbench row grew to the side panels' full content height, so the canvas was 2,326 px tall and Fit centred the sketch
  * below the fold; and the New Sketch dialog was taller than the window with its primary button out of reach.
  *
+ * The second half holds the design system to its own rules (docs/DESIGN_SYSTEM.md). The contrast ratios are computed here from the hex
+ * values in the token sheet with the WCAG 2.1 formula, so a colour edited below its role's ratio fails the suite.
+ *
  * These are static checks of the style sheets. The behaviour itself is checked in a real browser with `scripts/layout-probe.js` at the
  * window sizes listed in docs/RELEASE_CHECKLIST.md.
  */
 const RESPONSIVE = "apps/studio-web/src/styles/responsive.css";
 const FILE_STUDIO = "apps/studio-web/src/styles/file-studio.css";
+const STYLES = "apps/studio-web/src/styles";
+const TOKENS = `${STYLES}/design-system.css`;
+
+/**
+ * Every sheet whose text sizes are held to the floor. A list rather than a directory scan: a sheet added by other work has to be raised to
+ * the floor first and then named here, instead of failing this suite the moment the two are merged.
+ */
+const FLOORED_SHEETS = [
+  "analysis.css", "base.css", "brand-alignment.css", "cad-light.css", "chrome.css", "command-audit.css", "command-panel.css", "constraint-extras.css",
+  "curve3d.css", "design-health.css", "design-system.css", "edge-pick.css", "evidence.css", "exchange.css", "file-studio.css", "gesture.css",
+  "master-cart.css", "panels.css", "parameters.css", "part-preview.css", "public-pages.css", "responsive.css", "shell.css", "sketch-canvas-ux.css",
+  "sketch-dimension-fields.css", "sketch-text.css", "sketch.css", "theme-upgrade.css", "timeline.css", "vehicle.css", "workspaces.css"
+] as const;
+
+/** Text inside these SVG drawings is sized in the drawing's own viewBox units, which are not pixels. */
+const SVG_TEXT = new Set([".vehicle-side-sketch text", ".drawing-dimension-label", ".drawing-axis-label", ".drawing-state-label", ".viewcube-face text", ".wcs-axis text"]);
+
+/**
+ * The ratio each role must reach against every surface it is drawn on. 4.5 is WCAG AA for normal text (1.4.3); 3 is what WCAG 1.4.11 asks
+ * of a control boundary and of a fill that carries meaning. `--ui-border` is a hairline between two parts of the same panel, carries no
+ * information of its own, and is deliberately not in this list.
+ */
+const ROLE_RATIOS: readonly (readonly [string, number])[] = [
+  ["--ui-text", 4.5],
+  ["--ui-text-muted", 4.5],
+  ["--ui-accent-text", 4.5],
+  ["--ui-warning", 4.5],
+  ["--ui-danger", 4.5],
+  ["--ui-success", 4.5],
+  ["--ui-accent", 3],
+  ["--ui-border-strong", 3]
+];
+
+const SURFACES = ["--ui-surface", "--ui-surface-raised", "--ui-surface-sunken"] as const;
+
+function themeRoles(selector: string): ReadonlyMap<string, string> {
+  return tokensOf(block(read(TOKENS), selector));
+}
 
 function sourceFiles(directory: string, extension: string): string[] {
   const found: string[] = [];
@@ -150,6 +192,188 @@ export const layoutWindowSizeTests: readonly TestCase[] = [
       const status = /\.studio-app \{[^}]*grid-template-rows:[^;]*\s(\d+)px;/.exec(readFileSync("apps/studio-web/src/styles/cad-light.css", "utf8"))?.[1];
       assert(status !== undefined, "the status bar row has a definite height");
       assert(bottom >= Number(status), `the strip clears the status bar: it sits ${bottom} px up and the bar is ${status ?? "?"} px`);
+    }
+  },
+  {
+    name: "Both themes declare the whole set of colour roles, and every role is a plain hex colour the contrast check can read",
+    run: () => {
+      const dark = themeRoles(":root");
+      const light = themeRoles(".studio-app");
+      const roles = [...SURFACES, ...ROLE_RATIOS.map(([name]) => name), "--ui-border", "--ui-on-accent", "--ui-focus-color"];
+      for (const [theme, set] of [["dark (:root)", dark], ["studio light (.studio-app)", light]] as const) {
+        for (const role of roles) {
+          const value = set.get(role);
+          assert(value !== undefined, `${theme} declares ${role}`);
+          assert(/^#[0-9a-f]{6}$/.test(value ?? ""), `${theme} ${role} is a six-digit hex colour the test can compute with, not ${value ?? "(missing)"}`);
+        }
+      }
+    }
+  },
+  {
+    name: "Every colour role reaches the WCAG ratio its role requires, against all three surfaces of its own theme",
+    run: () => {
+      for (const [theme, selector] of [["dark", ":root"], ["studio light", ".studio-app"]] as const) {
+        const set = themeRoles(selector);
+        for (const [role, needed] of ROLE_RATIOS) {
+          const colour = set.get(role);
+          assert(colour !== undefined, `${theme} declares ${role}`);
+          for (const surface of SURFACES) {
+            const background = set.get(surface);
+            assert(background !== undefined, `${theme} declares ${surface}`);
+            const ratio = contrast(colour ?? "#000000", background ?? "#ffffff");
+            assert(ratio >= needed, `${theme} ${role} (${colour ?? "?"}) on ${surface} (${background ?? "?"}) is ${ratio.toFixed(2)}:1, under the ${needed}:1 its role needs`);
+          }
+        }
+        // Text drawn on an accent, danger or success fill is checked against that fill, not against the page.
+        for (const [ink, fill] of [["--ui-on-accent", "--ui-accent"], ["--ui-on-danger", "--ui-danger"], ["--ui-on-success", "--ui-success"]] as const) {
+          const ratio = contrast(set.get(ink) ?? "#000000", set.get(fill) ?? "#ffffff");
+          assert(ratio >= 4.5, `${theme} ${ink} on ${fill} is ${ratio.toFixed(2)}:1, under AA for the words it carries`);
+        }
+      }
+    }
+  },
+  {
+    name: "Surfaces drawn dark inside the light studio get the dark roles back, and those still reach AA on them",
+    run: () => {
+      const css = read(TOKENS);
+      const island = /\.studio-app :where\((svg\[data-sketch-canvas\][^{]*)\) \{([^}]*)\}/.exec(css);
+      assert(island !== null, "the dark surfaces are named in one rule");
+      for (const surface of ["svg[data-sketch-canvas]", ".palette-backdrop", ".design-health-backdrop", ".exchange-backdrop", ".engineering-confirmation-backdrop", ".shortcuts-overlay", ".status-health"]) {
+        assert((island?.[1] ?? "").includes(surface), `${surface} is one of them`);
+      }
+      const roles = tokensOf(island?.[2] ?? "");
+      const dark = themeRoles(":root");
+      for (const name of ["--ui-text", "--ui-text-muted", "--ui-warning", "--ui-danger", "--ui-success", "--ui-focus-color"]) {
+        assert(roles.get(name) === dark.get(name), `${name} on a dark surface is the dark theme's value: ${roles.get(name) ?? "(missing)"}`);
+      }
+      // The aliases older rules read are resolved where they are declared, so they have to be declared again beside the roles.
+      for (const [alias, role] of [["--text", "--ui-text"], ["--muted", "--ui-text-muted"], ["--amber", "--ui-warning"], ["--green", "--ui-success"], ["--red", "--ui-danger"]] as const) {
+        assert(roles.get(alias) === `var(${role})`, `${alias} follows ${role} on a dark surface`);
+      }
+      // The darkest and the lightest of the dark surfaces these words sit on.
+      for (const surface of ["#07101b", "#0d211e", "#102536"]) {
+        for (const name of ["--ui-text", "--ui-text-muted", "--ui-warning", "--ui-danger", "--ui-success"]) {
+          const ratio = contrast(roles.get(name) ?? "#000000", surface);
+          assert(ratio >= 4.5, `${name} on ${surface} is ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+  },
+  {
+    name: "The type scale is declared in pixels, rises step by step, and starts at the 12 px floor",
+    run: () => {
+      const scale = themeRoles(":root");
+      const sizes = ["--ui-text-xs", "--ui-text-sm", "--ui-text-md", "--ui-text-lg", "--ui-text-xl", "--ui-text-2xl"]
+        .map((name) => ({ name, px: Number(/^(\d+)px$/.exec(scale.get(name) ?? "")?.[1] ?? NaN) }));
+      for (const step of sizes) assert(Number.isFinite(step.px), `${step.name} is a pixel size: ${scale.get(step.name) ?? "(missing)"}`);
+      assert(sizes[0]?.px === 12, `the smallest step is the 12 px floor, not ${String(sizes[0]?.px)}`);
+      for (let index = 1; index < sizes.length; index += 1) {
+        const previous = sizes[index - 1];
+        const current = sizes[index];
+        assert((current?.px ?? 0) > (previous?.px ?? 0), `${current?.name ?? "?"} is larger than ${previous?.name ?? "?"}`);
+      }
+    }
+  },
+  {
+    name: "No sheet, shell or workspace, sets HTML text below 12 px",
+    run: () => {
+      const offenders: string[] = [];
+      for (const sheet of FLOORED_SHEETS) {
+        const css = read(`${STYLES}/${sheet}`).replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+          const selector = (rule[1] ?? "").trim();
+          if (SVG_TEXT.has(selector)) continue;
+          // `font-size` and the `font` shorthand, where the size is what stands before the line height.
+          for (const declaration of (rule[2] ?? "").matchAll(/(?:^|;)\s*(font(?:-size)?)\s*:\s*([^;]+)/g)) {
+            const value = declaration[1] === "font" ? (declaration[2] ?? "").split("/")[0] ?? "" : declaration[2] ?? "";
+            // `max(0.48rem, 12px)` floors itself: what is drawn is never under its fixed pixel size.
+            if (value.includes("max(") && [...value.matchAll(/(\d*\.?\d+)px/g)].some((match) => Number(match[1]) >= 12)) continue;
+            const size = /(?<![\w.-])(\d*\.?\d+)(px|rem|pt)\b/.exec(value);
+            if (size === null) continue;
+            const pixels = Number(size[1]) * (size[2] === "rem" ? 16 : size[2] === "pt" ? 4 / 3 : 1);
+            if (pixels < 12) offenders.push(`${sheet}: ${selector} ${declaration[0].replace(/^;/, "").trim()}`);
+          }
+        }
+      }
+      assert(offenders.length === 0, `text below the 12 px floor: ${offenders.slice(0, 8).join(" | ")}${offenders.length > 8 ? ` and ${offenders.length - 8} more` : ""}`);
+      assert(/:where\(small, sub, sup\) \{ font-size: var\(--ui-text-xs\); \}/.test(read(TOKENS)), "a small with no size of its own is not left at the browser's 'smaller'");
+    }
+  },
+  {
+    name: "A floor catches anything a later sheet sets smaller, and it is set to the token rather than to a number of its own",
+    run: () => {
+      const css = read(RESPONSIVE);
+      const floor = /([^{}]*)\{\s*font-size:\s*var\(--ui-text-xs\)\s*!important;\s*\}/.exec(css)?.[1] ?? "";
+      assert(floor !== "", "the shell's small-text selectors are pinned to the floor token");
+      for (const surface of [".cad-menu-popover > button", ".app-status :where(a, button, span, small)", ".panel-rail :where(button, span)", ".capability-badge", ".ribbon-panel-drop :where(button, strong, small)"]) {
+        assert(floor.includes(surface), `the floor covers ${surface}`);
+      }
+      /*
+       * The floor is an exact size, not a minimum, so a selector belongs on it only if its text really was under 12 px. These four would be
+       * pulled *down* by it: every h2 in the shell is 16 px, the palette's search field is 16 px, and the two panel titles are 16 px with a
+       * 12 px line of detail under them (which is on the list as `.panel-title p`).
+       */
+      for (const guard of ["\\bh2\\b", "\\.command-palette :where\\([^)]*\\binput\\b", "\\.panel-title :where\\(", "\\.inspector-title :where\\("]) {
+        assert(!new RegExp(guard).test(floor), `the 12 px floor does not pull a heading or a 16 px field down to 12 px (${guard})`);
+      }
+    }
+  },
+  {
+    name: "One focus ring covers everything a keyboard can reach, not only the four elements base.css knew about",
+    run: () => {
+      const css = read(TOKENS);
+      const rule = /:where\(([^)]*)\):focus-visible \{([^}]*)\}/.exec(css);
+      assert(rule !== null, "the shared :focus-visible rule exists in the token sheet");
+      const reached = rule?.[1] ?? "";
+      for (const kind of ["a", "button", "summary", "select", "input", "textarea", "[tabindex]", '[role="button"]', '[role="menuitem"]', '[role="tab"]', '[role="option"]']) {
+        assert(reached.split(",").map((part) => part.trim()).includes(kind), `the focus ring reaches ${kind}`);
+      }
+      const declarations = rule?.[2] ?? "";
+      assert(/outline: var\(--ui-focus-width\) solid var\(--ui-focus-color\)/.test(declarations), "the ring is drawn from the focus tokens");
+      assert(/outline-offset: var\(--ui-focus-offset\)/.test(declarations), "the ring is offset so it is not lost against the control's own border");
+      // A ring drawn outside a row inside a scrolling panel is clipped away by the panel's edge, so those get an inward ring and a halo.
+      assert(/outline-offset: calc\(var\(--ui-focus-offset\) \* -1\)/.test(css) && /var\(--ui-focus-halo\)/.test(css), "a focused row inside a scrolling panel still reads as focused");
+      assert(/summary:focus-visible/.test(css), "a disclosure row, whose marker this app hides, gets a ring of its own");
+    }
+  },
+  {
+    name: "Nothing that floats can leave the window, and a surface with its own tighter limit keeps it",
+    run: () => {
+      const css = read(RESPONSIVE);
+      const fence = /:where\(\.studio-app\) :where\(((?:[^()]|\([^()]*\))*\[role="dialog"\](?:[^()]|\([^()]*\))*)\) \{([^}]*)\}/.exec(css);
+      assert(fence !== null, "the shell has a last fence for floating surfaces");
+      assert(/max-height: calc\(100dvh/.test(fence?.[2] ?? "") && /max-width: calc\(100vw/.test(fence?.[2] ?? ""), "the fence bounds both directions by the window");
+      // Written with :where() on both sides the fence carries no specificity, so it never overrides a surface's own, better limit.
+      assert((fence?.[0] ?? "").startsWith(":where(.studio-app) :where("), "the fence carries no specificity of its own");
+      const names = (fence?.[1] ?? "").split(",").map((part) => part.trim());
+      for (const surface of [".cad-menu-popover", ".ribbon-panel-drop", ".ribbon-overflow-drop", ".display-popover", ".timeline-menu", '[role="dialog"]:not(.shortcuts-overlay)', '[role="menu"]']) {
+        assert(names.includes(surface), `the fence covers ${surface}`);
+      }
+      // The shortcuts overlay is itself a dialog, but it is the full-window backdrop: fencing it would leave a strip of live app around it.
+      assert(!names.includes('[role="dialog"]'), "the full-window shortcuts backdrop is left out of the fence");
+      // The display popover used to be the one unbounded surface: on a short window its lower half was off screen.
+      const popover = block(read(`${STYLES}/cad-light.css`), ".studio-app .display-popover");
+      assert(/max-height: min\(/.test(popover) && /100dvh/.test(popover), "the display popover is bounded by the window, not only by its parent");
+      assert(/overflow-y: auto/.test(popover), "a display popover longer than that scrolls inside itself");
+    }
+  },
+  {
+    name: "The written design system and the sheet agree on the values a reader would check",
+    run: () => {
+      const doc = read("docs/DESIGN_SYSTEM.md");
+      const documented = [...SURFACES, ...ROLE_RATIOS.map(([role]) => role), "--ui-border"];
+      for (const [theme, selector] of [["dark", ":root"], ["studio light", ".studio-app"]] as const) {
+        const set = themeRoles(selector);
+        for (const role of documented) {
+          const value = set.get(role) ?? "";
+          assert(doc.includes(`\`${value}\``), `the document lists the ${theme} ${role} value ${value}`);
+        }
+      }
+      for (const token of ["--ui-hit-min", "--ui-hit-touch", "--ui-rail-size", "--ui-ribbon-height", "--ui-menubar-height"]) {
+        assert(doc.includes(token), `the document explains ${token}`);
+      }
+      assert(doc.includes("1024x640") && doc.includes("2560x1300"), "the document names the window sizes the shell must hold");
+      assert(/prefers-reduced-motion/.test(doc) && /prefers-reduced-motion/.test(read(RESPONSIVE)), "reduced motion is both promised and implemented");
     }
   }
 ];

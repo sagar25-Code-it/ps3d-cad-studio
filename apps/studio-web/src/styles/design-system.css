@@ -131,6 +131,12 @@
 }
 
 /*
+ * A `small` with no size of its own is drawn by the browser as "smaller" than its parent, which under a 12 px parent is 10 px. This gives
+ * it the floor instead; any sheet that states a size for it still decides.
+ */
+:where(small, sub, sup) { font-size: var(--ui-text-xs); }
+
+/*
  * Surfaces that are still drawn dark inside the light studio: the sketch canvas, the command palette, Design Health, the Exchange centre and
  * the other overlays listed here. The light theme above points the roles and their aliases at dark inks, which on these surfaces would be
  * dark on dark (a selected sketch curve, a muted line of help, the focus ring), so each of them gets the dark roles back. Aliases are
