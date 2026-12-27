@@ -167,6 +167,7 @@ export const assemblyDragTests: readonly TestCase[] = [
       const added = marked.primitives.slice(scene.primitives.length);
       equal(added.map((primitive) => primitive.id).join(), "check:clash-0,check:gap,check:gap-first,check:gap-second", "one cross for the clash, the gap line and its ends");
       assert(added.every((primitive) => !primitive.selectable), "none of them can be picked");
+      assert(added.every((primitive) => primitive.kind === "line" && primitive.onTop === true), "each is drawn over the parts that would otherwise hide it");
       const gap = added[1]!;
       assert(gap.kind === "line" && gap.pointsMm[0] === 10 && gap.pointsMm[3] === 90, "the line crosses the 80 mm gap from face to face");
       equal(withAssemblyCheckMarks(scene, clash, clearance, 5), scene, "a result from before the last edit is not drawn");

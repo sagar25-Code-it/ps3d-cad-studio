@@ -63,6 +63,8 @@ export type PreviewPrimitive =
       readonly dashed: boolean;
       /** Visual-only conductor radius. Omitted for control nets and construction guides. */
       readonly radiusMm?: number;
+      /** A mark about the model rather than part of it: drawn over the solids and left out of mesh exports. */
+      readonly onTop?: boolean;
     };
 
 export interface PreviewBounds {

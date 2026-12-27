@@ -1765,6 +1765,13 @@ export class ThreeViewportAdapter {
           tube.userData["selectionKind"] = primitive.id.startsWith("component:") ? "component" : "body";
           tube.userData["baseColor"] = primitive.color;
           this.#addObject(tube, primitive.selectable);
+          if (primitive.onTop === true) {
+            material.depthTest = false;
+            material.transparent = true;
+            tube.renderOrder = 20;
+            tube.castShadow = false;
+            tube.userData["ps3dExchangeHelper"] = true;
+          }
           return;
         }
       }

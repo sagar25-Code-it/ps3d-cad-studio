@@ -14,7 +14,8 @@ const GAP_COLOR = "#1f8fe0";
 type LinePrimitive = Extract<PreviewPrimitive, { readonly kind: "line" }>;
 
 function line(id: string, name: string, color: string, radiusMm: number, pointsMm: readonly number[]): LinePrimitive {
-  return { id, name, color, opacity: 1, selectable: false, kind: "line", pointsMm, dashed: false, radiusMm };
+  // On top: a contact point lies inside or between the parts, where the parts themselves would hide its mark.
+  return { id, name, color, opacity: 1, selectable: false, kind: "line", pointsMm, dashed: false, radiusMm, onTop: true };
 }
 
 /** Three short strokes through a point, one along each axis. */
