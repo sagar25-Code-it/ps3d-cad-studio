@@ -9,8 +9,8 @@
  *   childPose = parentPose * firstFrame * motion * secondFrame⁻¹
  *
  * Every freedom the joint's kind does not name is therefore removed, which is the difference between a joint and the
- * translation-level mates in `assembly-solve.ts`: a revolute joint fixes the child's position and orientation apart
- * from one turn, a slider fixes everything apart from one travel, and a rigid joint fixes everything.
+ * mates in `assembly-solve.ts`: a revolute joint fixes the child's position and orientation apart from one turn, a
+ * slider fixes everything apart from one travel, and a rigid joint fixes everything.
  *
  * `motion` holds one number per freedom, in the order `jointFreedoms` lists them, in that freedom's unit. Limits are
  * in the same unit and are clamped, never wrapped: a hinge with a 0 to 95 degree limit stops at 95 degrees.
@@ -34,10 +34,13 @@ import {
   poseOfPlacement,
   roundPlacement,
   rotateVector,
+  rotationFromEulerDeg,
+  sameRotation,
+  transposeRotation,
   type Pose
 } from "./assembly-transform.js";
-import { mateFreedomCost } from "./assembly-mate-kinds.js";
-import { ASSEMBLY_JOINT_KINDS, type AssemblyIntent, type AssemblyJoint, type AssemblyJointKind, type AssemblyJointLimit, type ComponentInstance, type Vec3 } from "./types.js";
+import { mateFollowerIds, mateFreedomCost } from "./assembly-mate-kinds.js";
+import { ASSEMBLY_JOINT_KINDS, type AssemblyIntent, type AssemblyJoint, type AssemblyJointKind, type AssemblyJointLimit, type AssemblyJointOrigin, type ComponentInstance, type Vec3 } from "./types.js";
 
 /** Placements that differ by less than this are the same placement, in millimetres and in degrees. */
 const PLACEMENT_TOLERANCE = 1e-6;
@@ -130,14 +133,14 @@ export function jointMotionPose(kind: AssemblyJointKind, motion: readonly number
 }
 
 /** The joint-origin frame of one side, in that component's own local coordinates. */
-export function jointOriginPose(origin: { readonly pointMm: Vec3; readonly axisDirection: Vec3 }): Pose {
-  return { rotation: frameFromAxis(origin.axisDirection), translationMm: origin.pointMm };
+export function jointOriginPose(origin: AssemblyJointOrigin): Pose {
+  return { rotation: frameFromAxis(origin.axisDirection, origin.referenceDirection), translationMm: origin.pointMm };
 }
 
 /** The world axis a joint turns about or slides along, taken from the parent side. */
 export function jointWorldAxis(joint: AssemblyJoint, parent: ComponentInstance): Vec3 {
   const parentPose = poseOfPlacement({ translationMm: parent.translationMm, rotationDeg: parent.rotationDeg });
-  const frame = frameFromAxis(joint.first.axisDirection);
+  const frame = jointOriginPose(joint.first).rotation;
   return rotateVector(parentPose.rotation, [frame[2], frame[5], frame[8]]);
 }
 
@@ -162,6 +165,8 @@ export interface JointSolveResult {
   readonly movedIds: readonly string[];
   readonly notes: readonly string[];
   readonly problems: readonly JointProblem[];
+  /** For every component a joint actually placed, the id of that joint. A component missing here is free to be moved. */
+  readonly drivenBy: ReadonlyMap<string, string>;
 }
 
 /**
@@ -220,6 +225,7 @@ export function solveAssemblyJoints(assembly: AssemblyIntent): JointSolveResult 
   }
 
   const placed = new Map<string, Pose>();
+  const drivenBy = new Map<string, string>();
   const queue: string[] = [];
   for (const component of assembly.components) {
     if (component.grounded || !driver.has(component.id)) {
@@ -234,6 +240,7 @@ export function solveAssemblyJoints(assembly: AssemblyIntent): JointSolveResult 
       const childId = joint.componentIds[1]!;
       if (placed.has(childId)) continue;
       placed.set(childId, childPoseOf(parentPose, joint));
+      drivenBy.set(childId, joint.id);
       queue.push(childId);
     }
   }
@@ -268,12 +275,14 @@ export function solveAssemblyJoints(assembly: AssemblyIntent): JointSolveResult 
     const pose = placed.get(component.id);
     if (pose === undefined) return component;
     const placement = roundPlacement(placementOfPose(pose));
-    if (samePlacement(placement.translationMm, component.translationMm) && samePlacement(placement.rotationDeg, component.rotationDeg)) return component;
+    // The turn is compared as a turn, not as three angles: one orientation has several Euler triples, and rewriting a
+    // component to an equivalent one would report a move that never happened.
+    if (samePlacement(placement.translationMm, component.translationMm) && sameRotation(pose.rotation, rotationFromEulerDeg(component.rotationDeg))) return component;
     movedIds.push(component.id);
     notes.push(`Placed ${component.name} at ${placement.translationMm.map(short).join(", ")} mm, turned ${placement.rotationDeg.map(short).join(", ")} degrees`);
     return { ...component, translationMm: placement.translationMm, rotationDeg: placement.rotationDeg };
   });
-  return { components, joints, movedIds, notes, problems };
+  return { components, joints, movedIds, notes, problems, drivenBy };
 }
 
 /** Where a joint puts its child, given where its parent ended up. */
@@ -304,6 +313,98 @@ export function driveAssemblyJoint(assembly: AssemblyIntent, jointId: string, mo
   return { ...solved, stops: clamped.stops };
 }
 
+export interface JointPlacement {
+  readonly parent: ComponentInstance;
+  readonly child: ComponentInstance;
+  /** The joint axis as a world direction, for example [0, 0, 1] for world Z. */
+  readonly worldAxis: Vec3;
+  /** The joint point on the child, in the child's own local frame. */
+  readonly childPointMm: Vec3;
+  /**
+   * Where the child's joint point is to go, in the parent's local frame. Omitted keeps it exactly where it is now, so
+   * creating the joint moves nothing.
+   */
+  readonly parentPointMm?: Vec3;
+}
+
+/**
+ * The two joint origins that make a joint between two components as they are placed now.
+ *
+ * The child keeps its orientation: both sides are given the same world axis and the same world direction across it, so
+ * the joint's zero is the pose the child is already in. Without this, two parts turned differently would be twisted
+ * into line the moment a joint was made between them.
+ */
+export function jointOriginsFor(placement: JointPlacement): { readonly first: AssemblyJointOrigin; readonly second: AssemblyJointOrigin } {
+  const parentPose = poseOfPlacement({ translationMm: placement.parent.translationMm, rotationDeg: placement.parent.rotationDeg });
+  const childPose = poseOfPlacement({ translationMm: placement.child.translationMm, rotationDeg: placement.child.rotationDeg });
+  const world = frameFromAxis(placement.worldAxis);
+  const axis: Vec3 = [world[2], world[5], world[8]];
+  const across: Vec3 = [world[0], world[3], world[6]];
+  const intoParent = transposeRotation(parentPose.rotation);
+  const intoChild = transposeRotation(childPose.rotation);
+  const pointInWorld = applyPose(childPose, placement.childPointMm);
+  const clean = (value: Vec3): Vec3 => value.map((entry) => {
+    const rounded = Math.round(entry * 1e9) / 1e9;
+    return rounded === 0 ? 0 : rounded;
+  }) as unknown as Vec3;
+  return {
+    first: {
+      pointMm: clean(placement.parentPointMm ?? applyPose(invertPose(parentPose), pointInWorld)),
+      axisDirection: clean(rotateVector(intoParent, axis)),
+      referenceDirection: clean(rotateVector(intoParent, across))
+    },
+    second: {
+      pointMm: clean(placement.childPointMm),
+      axisDirection: clean(rotateVector(intoChild, axis)),
+      referenceDirection: clean(rotateVector(intoChild, across))
+    }
+  };
+}
+
+/**
+ * The motion that takes a joint's child as near as its freedoms allow to a requested position, before limits.
+ *
+ * A slider takes the part of the move that lies along its axis, a planar joint the part that lies in its plane, a
+ * revolute joint the turn that carries the child's origin towards the request, and a cylindrical joint both. A rigid
+ * joint has nothing to give and a ball joint cannot say from one point which way it should turn, so both answer
+ * undefined.
+ */
+export function jointMotionTowards(assembly: AssemblyIntent, jointId: string, requestedTranslationMm: Vec3): readonly number[] | undefined {
+  const joint = (assembly.joints ?? []).find((candidate) => candidate.id === jointId);
+  if (joint === undefined || joint.kind === "rigid" || joint.kind === "ball") return undefined;
+  const parent = assembly.components.find((component) => component.id === joint.componentIds[0]);
+  if (parent === undefined) return undefined;
+  const parentPose = poseOfPlacement({ translationMm: parent.translationMm, rotationDeg: parent.rotationDeg });
+  const frame = composePoses(parentPose, jointOriginPose(joint.first));
+  const column = (index: number): Vec3 => [frame.rotation[index]!, frame.rotation[3 + index]!, frame.rotation[6 + index]!];
+  const [u, v, axis] = [column(0), column(1), column(2)];
+  const now = childPoseOf(parentPose, joint).translationMm;
+  const dot = (left: Vec3, right: Vec3): number => left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+  const minus = (left: Vec3, right: Vec3): Vec3 => [left[0] - right[0], left[1] - right[1], left[2] - right[2]];
+  const delta = minus(requestedTranslationMm, now);
+  // The turn that carries the child's origin towards the request, seen down the axis. A child whose origin is on the
+  // axis has no such turn: every angle leaves it in the same place.
+  const turn = (): number => {
+    const radial = (point: Vec3): Vec3 => {
+      const arm = minus(point, frame.translationMm);
+      const along = dot(arm, axis);
+      return [arm[0] - axis[0] * along, arm[1] - axis[1] * along, arm[2] - axis[2] * along];
+    };
+    const from = radial(now);
+    const to = radial(requestedTranslationMm);
+    if (Math.hypot(...from) < 1e-6 || Math.hypot(...to) < 1e-6) return 0;
+    const sine = dot([from[1] * to[2] - from[2] * to[1], from[2] * to[0] - from[0] * to[2], from[0] * to[1] - from[1] * to[0]], axis);
+    return Math.atan2(sine, dot(from, to)) * 180 / Math.PI;
+  };
+  const wrap = (degrees: number): number => degrees > 360 ? degrees - 360 : degrees < -360 ? degrees + 360 : degrees;
+  const current = (index: number): number => joint.motion[index] ?? 0;
+  const round = (value: number): number => Math.round(value * 1e6) / 1e6;
+  if (joint.kind === "slider") return [round(current(0) + dot(delta, axis))];
+  if (joint.kind === "revolute") return [round(wrap(current(0) + turn()))];
+  if (joint.kind === "cylindrical") return [round(wrap(current(0) + turn())), round(current(1) + dot(delta, axis))];
+  return [round(current(0) + dot(delta, u)), round(current(1) + dot(delta, v)), current(2)];
+}
+
 /** What a component is still free to do, and what holds it. */
 export interface ComponentFreedomReport {
   readonly componentId: string;
@@ -321,85 +422,54 @@ export interface ComponentFreedomReport {
  * The nominal degrees of freedom of every component.
  *
  * A free component has six: three translations and three rotations. Grounding takes all six. A joint leaves exactly
- * the freedoms of its kind. Every mate removes the freedoms listed in `assembly-mate-kinds.ts`. The counts are added
- * up, not ranked: when the constraints on one component remove more freedoms than it has, or when a joint and a mate
- * both act on it, the component is reported over-constrained and the explanation names what acts on it, because this
- * file cannot tell a genuinely redundant constraint from a harmless repeat.
+ * the freedoms of its kind, measured relative to the joint's parent. Every mate removes the freedoms listed in
+ * `assembly-mate-kinds.ts` from the component it holds (its second one, unless that one cannot move); the other
+ * component is only the reference and loses nothing. The counts are added up, not ranked: when the constraints on one
+ * component remove more freedoms than it has, or when a joint and a mate both hold it, the component is reported
+ * over-constrained and the explanation names what acts on it, because this file cannot tell a genuinely redundant
+ * constraint from a harmless repeat.
  */
 export function assemblyFreedoms(assembly: AssemblyIntent): readonly ComponentFreedomReport[] {
   const joints = assembly.joints ?? [];
-  const driver = new Map<string, AssemblyJoint>();
-  const extraJoints = new Map<string, AssemblyJoint[]>();
-  for (const joint of joints) {
-    const childId = joint.componentIds[1];
-    if (childId === undefined || joint.componentIds[0] === childId) continue;
-    if (driver.has(childId)) {
-      const list = extraJoints.get(childId) ?? [];
-      list.push(joint);
-      extraJoints.set(childId, list);
-      continue;
-    }
-    driver.set(childId, joint);
-  }
+  const solved = solveAssemblyJoints(assembly);
+  const byId = new Map(assembly.components.map((component) => [component.id, component]));
+  const followers = assembly.mates.map((mate) => mateFollowerIds(mate, assembly));
   return assembly.components.map((component): ComponentFreedomReport => {
-    const mates = assembly.mates.filter((mate) => mate.componentIds.includes(component.id));
-    const mateCost = mates.reduce((total, mate) => {
+    const holding = assembly.mates.filter((_mate, index) => followers[index]!.includes(component.id));
+    const referenced = assembly.mates.filter((mate, index) => mate.componentIds.includes(component.id) && !followers[index]!.includes(component.id));
+    const mateCost = holding.reduce((total, mate) => {
       const cost = mateFreedomCost(mate);
       return { translation: total.translation + cost.translation, rotation: total.rotation + cost.rotation };
     }, { translation: 0, rotation: 0 });
-    const held = driver.get(component.id);
-    const extras = extraJoints.get(component.id) ?? [];
+    const own = joints.filter((joint) => joint.componentIds[1] === component.id && joint.componentIds[0] !== component.id && byId.has(joint.componentIds[0] ?? ""));
+    const report = (translation: number, rotation: number, state: ComponentFreedomReport["state"], explanation: string): ComponentFreedomReport =>
+      ({ componentId: component.id, componentName: component.name, translation, rotation, state, explanation });
     if (component.grounded) {
-      const extraText = held === undefined && mates.length === 0
-        ? ""
-        : ` ${[...(held === undefined ? [] : [held.name]), ...mates.map((mate) => mate.name)].join(" and ")} cannot move it while it is grounded.`;
-      return { componentId: component.id, componentName: component.name, translation: 0, rotation: 0, state: "grounded", explanation: `Grounded: it cannot move.${extraText}` };
+      return report(0, 0, "grounded", `Grounded: it cannot move.${own.length === 0 ? "" : ` The joint ${own.map((joint) => joint.name).join(" and ")} would move it, so that joint is not applied.`}`);
     }
-    if (held !== undefined) {
-      const count = jointFreedomCount(held.kind);
-      const conflicts = [...extras.map((joint) => joint.name), ...mates.map((mate) => mate.name)];
-      if (conflicts.length > 0) {
-        return {
-          componentId: component.id,
-          componentName: component.name,
-          translation: count.translation,
-          rotation: count.rotation,
-          state: "over-constrained",
-          explanation: `Held by the ${held.kind} joint ${held.name}, which leaves ${describeFreedoms(count.translation, count.rotation)}. ${conflicts.join(" and ")} also act${conflicts.length === 1 ? "s" : ""} on it, so it is over-constrained: remove all but one.`
-        };
-      }
-      return {
-        componentId: component.id,
-        componentName: component.name,
-        translation: count.translation,
-        rotation: count.rotation,
-        state: "constrained",
-        explanation: `Held by the ${held.kind} joint ${held.name}, which leaves ${describeFreedoms(count.translation, count.rotation)}.`
-      };
+    const driverId = solved.drivenBy.get(component.id);
+    const driver = joints.find((joint) => joint.id === driverId);
+    if (driver !== undefined) {
+      const count = jointFreedomCount(driver.kind);
+      const parentName = byId.get(driver.componentIds[0]!)?.name ?? "its parent";
+      const held = `Held by the ${driver.kind} joint ${driver.name}, which leaves ${describeFreedoms(count.translation, count.rotation)} relative to ${parentName}.`;
+      const conflicts = [...own.filter((joint) => joint.id !== driver.id).map((joint) => joint.name), ...holding.map((mate) => mate.name)];
+      return conflicts.length === 0
+        ? report(count.translation, count.rotation, "constrained", held)
+        : report(count.translation, count.rotation, "over-constrained", `${held} ${conflicts.join(" and ")} also act${conflicts.length === 1 ? "s" : ""} on it, so it is over-constrained: remove all but one.`);
     }
-    if (mates.length === 0) {
-      return { componentId: component.id, componentName: component.name, translation: 3, rotation: 3, state: "free", explanation: "Nothing holds it: free to move and turn in every direction." };
+    // A joint that names this component as its child but does not place it is part of a closed ring of joints.
+    const ring = own.length === 0 ? "" : ` The joint ${own.map((joint) => joint.name).join(" and ")} is in a ring with nothing grounded in it, so it is not applied.`;
+    const reference = referenced.length === 0 ? "" : ` It is the reference for ${referenced.map((mate) => mate.name).join(", ")}, which hold${referenced.length === 1 ? "s" : ""} another component to it.`;
+    if (holding.length === 0) {
+      return report(3, 3, "free", `Nothing holds it: free to move and turn in every direction.${reference}${ring}`);
     }
     const translation = 3 - mateCost.translation;
     const rotation = 3 - mateCost.rotation;
     if (translation < 0 || rotation < 0) {
-      return {
-        componentId: component.id,
-        componentName: component.name,
-        translation: Math.max(0, translation),
-        rotation: Math.max(0, rotation),
-        state: "over-constrained",
-        explanation: `${mates.length} mates act on it (${mates.map((mate) => mate.name).join(", ")}) and together they remove ${mateCost.translation} of its 3 directions and ${mateCost.rotation} of its 3 turns, which is more than it has. Delete the mates it does not need.`
-      };
+      return report(Math.max(0, translation), Math.max(0, rotation), "over-constrained", `${holding.length} mates act on it (${holding.map((mate) => mate.name).join(", ")}) and together they remove ${mateCost.translation} of its 3 directions and ${mateCost.rotation} of its 3 turns, which is more than it has. Delete the mates it does not need.${ring}`);
     }
-    return {
-      componentId: component.id,
-      componentName: component.name,
-      translation,
-      rotation,
-      state: translation + rotation === 6 ? "free" : "constrained",
-      explanation: `${mates.length === 1 ? "One mate holds" : `${mates.length} mates hold`} it (${mates.map((mate) => mate.name).join(", ")}), leaving ${describeFreedoms(translation, rotation)}.`
-    };
+    return report(translation, rotation, translation + rotation === 6 ? "free" : "constrained", `${holding.length === 1 ? "One mate holds" : `${holding.length} mates hold`} it (${holding.map((mate) => mate.name).join(", ")}), leaving ${describeFreedoms(translation, rotation)}.${reference}${ring}`);
   });
 }
 

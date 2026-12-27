@@ -33,8 +33,8 @@ export const IDENTITY_ROTATION: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 export const IDENTITY_POSE: Pose = { rotation: IDENTITY_ROTATION, translationMm: [0, 0, 0] };
 
 /**
- * The rotation matrix of a component's Euler angles, in the project's convention: the angles are applied about Y, then
- * X, then Z of the component's own frame, which is what the viewport's `rotationMatrix` builds.
+ * The rotation matrix of a component's Euler angles, in the project's convention: R = Rx * Ry * Rz, which is three.js's
+ * "XYZ" order and what the assembly preview's own `rotationMatrix` builds.
  */
 export function rotationFromEulerDeg(rotationDeg: Vec3): Mat3 {
   const x = rotationDeg[0] * Math.PI / 180;
@@ -171,20 +171,34 @@ export function normalizeDirection(vector: Vec3): Vec3 | undefined {
 }
 
 /**
- * A right-handed orthonormal frame whose third column is `axis`. The first column is built from whichever world axis
- * is least aligned with `axis`, so the same axis always yields the same frame: joints and mates that need a reference
- * direction across the axis (the two in-plane travels of a planar joint, the perpendicular of an angle mate) get a
- * repeatable one without the caller having to supply it.
+ * A right-handed orthonormal frame whose third column is `axis`.
+ *
+ * When `reference` is given, the first column is the part of it that lies across the axis, which fixes the roll about
+ * the axis. Without one (or when it runs along the axis and so says nothing about roll) the first column is built from
+ * whichever world axis is least aligned with `axis`, so the same axis always yields the same frame: joints and mates
+ * that need a direction across the axis get a repeatable one without the caller having to supply it.
  */
-export function frameFromAxis(axis: Vec3): Mat3 {
+export function frameFromAxis(axis: Vec3, reference?: Vec3): Mat3 {
   const w = normalizeDirection(axis) ?? [0, 0, 1];
-  const absolute: Vec3 = [Math.abs(w[0]), Math.abs(w[1]), Math.abs(w[2])];
-  const smallest = absolute[0] <= absolute[1] && absolute[0] <= absolute[2] ? 0 : absolute[1] <= absolute[2] ? 1 : 2;
-  const seed: Vec3 = [smallest === 0 ? 1 : 0, smallest === 1 ? 1 : 0, smallest === 2 ? 1 : 0];
-  const u = normalizeDirection(crossProduct(seed, w)) ?? [1, 0, 0];
+  let u: Vec3 | undefined;
+  if (reference !== undefined) {
+    const along = dotProduct(reference, w);
+    u = normalizeDirection([reference[0] - w[0] * along, reference[1] - w[1] * along, reference[2] - w[2] * along]);
+  }
+  if (u === undefined) {
+    const absolute: Vec3 = [Math.abs(w[0]), Math.abs(w[1]), Math.abs(w[2])];
+    const smallest = absolute[0] <= absolute[1] && absolute[0] <= absolute[2] ? 0 : absolute[1] <= absolute[2] ? 1 : 2;
+    const seed: Vec3 = [smallest === 0 ? 1 : 0, smallest === 1 ? 1 : 0, smallest === 2 ? 1 : 0];
+    u = normalizeDirection(crossProduct(seed, w)) ?? [1, 0, 0];
+  }
   const v = crossProduct(w, u);
   // Columns are u, v, w: the matrix maps frame coordinates into the coordinates the axis was given in.
   return [u[0], v[0], w[0], u[1], v[1], w[1], u[2], v[2], w[2]];
+}
+
+/** Whether two rotations are the same turn. Euler angles are not compared, because one turn has many triples. */
+export function sameRotation(left: Mat3, right: Mat3, tolerance = 1e-6): boolean {
+  return left.every((value, index) => Math.abs(value - right[index]!) <= tolerance);
 }
 
 /**

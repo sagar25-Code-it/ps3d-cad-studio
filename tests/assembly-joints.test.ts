@@ -4,6 +4,7 @@ import {
   createWorkbenchProject,
   driveAssemblyJoint,
   jointFreedoms,
+  jointOriginsFor,
   rotationFromEulerDeg,
   rotateVector,
   solveAssemblyJoints,
@@ -77,6 +78,25 @@ function worldPoint(component: ComponentInstance, localMm: Vec3): Vec3 {
 function must(result: ReturnType<typeof applyWorkbenchOperation>): WorkbenchProject {
   if (!result.ok) throw new Error(result.diagnostics[0]?.message ?? "the operation failed");
   return result.value.project;
+}
+
+let serial = 0;
+
+/** A project whose assembly is exactly these components, joints and mates. */
+function projectOf(components: readonly ComponentInstance[], joints: readonly AssemblyJoint[] = [], mates: readonly AssemblyMate[] = []): WorkbenchProject {
+  const base = createWorkbenchProject("project:test-joint-edits");
+  return { ...base, assembly: { ...assemblyOf(components, joints, mates) } };
+}
+
+type Edit = Parameters<typeof applyWorkbenchOperation>[1] extends infer Operation ? Operation extends { readonly operationId: string; readonly expectedRevision: number } ? Omit<Operation, "operationId" | "expectedRevision"> : never : never;
+
+function apply(project: WorkbenchProject, edit: Edit) {
+  serial += 1;
+  return applyWorkbenchOperation(project, { ...edit, operationId: `operation:joint-edit-${serial}`, expectedRevision: project.revision } as Parameters<typeof applyWorkbenchOperation>[1]);
+}
+
+function positionOf(project: WorkbenchProject, id: string): string {
+  return project.assembly.components.find((component) => component.id === `component:${id}`)!.translationMm.map((value) => Math.round(value * 1e6) / 1e6).join();
 }
 
 export const assemblyJointTests: readonly TestCase[] = [
@@ -421,6 +441,137 @@ export const assemblyJointTests: readonly TestCase[] = [
       const levelledAxis = rotateVector(rotationFromEulerDeg(levelled.rotationDeg), [0, 0, 1]);
       near(levelledAxis[2]!, 1, 1e-6, `with the two axes pointing the same way: ${levelledAxis.join(", ")}`);
       equal(flush.assembly.mates.find((mate) => mate.id === "mate:face")!.status, "satisfied", "and reports satisfied");
+    }
+  },
+  {
+    name: "deleting a jointed component takes its joints with it, and the project still validates",
+    run: () => {
+      const project = projectOf(
+        [part("base", [0, 0, 0], true), part("arm", [0, 0, 0]), part("spare", [90, 0, 0])],
+        [joint("hinge", "revolute", "base", "arm")]
+      );
+      const result = apply(project, { kind: "delete-assembly-component", componentId: "component:arm" });
+      assert(result.ok, result.ok ? "" : result.diagnostics[0]?.message ?? "");
+      equal(result.value.project.assembly.joints?.length, 0, "the joint went with its child");
+      assert(result.value.summary.includes("hinge"), result.value.summary);
+      assert(validateWorkbenchProject(result.value.project).ok, "and nothing dangles");
+    }
+  },
+  {
+    name: "a typed move carries jointed children, and a jointed child only goes where its joint lets it",
+    run: () => {
+      const slider = projectOf(
+        [part("rail", [0, 0, 0]), part("carriage", [0, 0, 0])],
+        [joint("travel", "slider", "rail", "carriage", { axis: [1, 0, 0], limits: [{ minimum: 0, maximum: 100, rest: 0 }] })]
+      );
+      const carried = apply(slider, { kind: "set-component-translation", componentId: "component:rail", translationMm: [0, 40, 5] });
+      assert(carried.ok, "moving the parent applies");
+      equal(positionOf(carried.value.project, "carriage"), "0,40,5", "the carriage went with the rail");
+
+      const pushed = apply(slider, { kind: "set-component-translation", componentId: "component:carriage", translationMm: [60, 70, 80] });
+      assert(pushed.ok, "a move with a part along the slide applies");
+      equal(positionOf(pushed.value.project, "carriage"), "60,0,0", "only the travel along the rail was taken");
+      equal(pushed.value.project.assembly.joints![0]!.motion.join(), "60", "and it is stored as the joint's travel");
+      assert(pushed.value.summary.includes("does not let it reach"), pushed.value.summary);
+
+      const past = apply(slider, { kind: "set-component-translation", componentId: "component:carriage", translationMm: [500, 0, 0] });
+      assert(past.ok, "a move past the stop applies");
+      equal(positionOf(past.value.project, "carriage"), "100,0,0", "and rests on the stop");
+
+      const sideways = apply(slider, { kind: "set-component-translation", componentId: "component:carriage", translationMm: [0, 70, 0] });
+      assert(!sideways.ok, "a move the slide cannot take is refused rather than silently dropped");
+
+      const locked = projectOf([part("frame", [0, 0, 0], true), part("panel", [0, 0, 0])], [joint("weld", "rigid", "frame", "panel")]);
+      const refused = apply(locked, { kind: "set-component-translation", componentId: "component:panel", translationMm: [10, 0, 0] });
+      assert(!refused.ok && refused.diagnostics[0]!.message.includes("rigid joint weld"), refused.ok ? "a rigid child moved" : refused.diagnostics[0]!.message);
+
+      // A hinge about world Z at the origin, with the door's own origin 100 mm out along +X: typing a point on +Y is a
+      // request for a quarter turn.
+      const hinge = projectOf(
+        [part("post", [0, 0, 0], true), part("leaf", [100, 0, 0])],
+        [joint("pivot", "revolute", "post", "leaf", { secondPointMm: [-100, 0, 0] })]
+      );
+      const swung = apply(hinge, { kind: "set-component-translation", componentId: "component:leaf", translationMm: [0, 100, 0] });
+      assert(swung.ok, swung.ok ? "" : swung.diagnostics[0]?.message ?? "");
+      near(swung.value.project.assembly.joints![0]!.motion[0]!, 90, 1e-6, "a quarter turn");
+      equal(positionOf(swung.value.project, "leaf"), "0,100,0", "with the door where it was asked to go");
+    }
+  },
+  {
+    name: "releasing a grounded child lets its joint take hold, and a mate cannot pull a jointed component away",
+    run: () => {
+      const waiting = projectOf([part("base", [0, 0, 0], true), part("pinned", [60, 0, 0], true)], [joint("lock", "rigid", "base", "pinned")]);
+      const released = apply(waiting, { kind: "toggle-component-grounded", componentId: "component:pinned" });
+      assert(released.ok, "releasing applies");
+      equal(positionOf(released.value.project, "pinned"), "0,0,0", "and the joint now holds it");
+
+      const held = projectOf([part("base", [0, 0, 0], true), part("arm", [0, 0, 0]), part("target", [200, 0, 0], true)], [joint("lock", "rigid", "base", "arm")]);
+      const mated = apply(held, { kind: "add-assembly-mate", mate: { id: "mate:pull", name: "pull", kind: "coincident-origin", componentIds: ["component:target", "component:arm"], status: "satisfied" } });
+      assert(mated.ok, mated.ok ? "" : mated.diagnostics[0]?.message ?? "");
+      equal(positionOf(mated.value.project, "arm"), "0,0,0", "the joint decides where the arm is");
+      equal(mated.value.project.assembly.mates[0]!.status, "conflict", "so the mate is reported as not holding");
+      assert(mated.value.summary.includes("conflicts with a joint"), mated.value.summary);
+    }
+  },
+  {
+    name: "concentric, flush and distance are measured along the reference component's own axis, not the world's",
+    run: () => {
+      // The reference is turned a quarter turn about Y, so its local Z runs along world +X.
+      const reference = { ...part("datum", [10, 20, 30], true), rotationDeg: [0, 90, 0] as Vec3 };
+      const run = (kind: "concentric" | "flush" | "distance") => {
+        const result = apply(projectOf([reference, part("moved", [100, 200, 300])]), {
+          kind: "add-assembly-mate",
+          mate: { id: "mate:m", name: "m", kind, componentIds: ["component:datum", "component:moved"], axis: "z", ...(kind === "distance" ? { valueMm: 45 } : {}), status: "satisfied" }
+        });
+        assert(result.ok, result.ok ? "" : result.diagnostics[0]?.message ?? "");
+        equal(result.value.project.assembly.mates[0]!.status, "satisfied", `${kind} reports satisfied`);
+        return positionOf(result.value.project, "moved");
+      };
+      equal(run("concentric"), "100,20,30", "concentric puts the origin on the reference's axis line, which runs along world X");
+      equal(run("flush"), "10,200,300", "flush levels it along world X");
+      equal(run("distance"), "55,200,300", "and distance holds 45 mm along world X");
+    }
+  },
+  {
+    name: "a mate holds only its follower, so the reference is not reported over-constrained by the mates that point at it",
+    run: () => {
+      const mates: readonly AssemblyMate[] = ["one", "two"].map((id, index): AssemblyMate => (
+        { id: `mate:${id}`, name: id, kind: "coincident-origin", componentIds: ["component:hub", `component:spoke-${index}`], status: "satisfied" }));
+      const rows = assemblyFreedoms(assemblyOf([part("hub", [0, 0, 0]), part("spoke-0", [0, 0, 0]), part("spoke-1", [0, 0, 0])], [], mates));
+      const hub = rows.find((row) => row.componentId === "component:hub")!;
+      equal(hub.state, "free", "the hub keeps all its freedoms");
+      assert(hub.explanation.includes("reference for one, two"), hub.explanation);
+      equal(rows.find((row) => row.componentId === "component:spoke-0")!.translation, 0, "while each spoke is held");
+    }
+  },
+  {
+    name: "a joint built from the parts as they stand moves nothing, then turns about the world axis it was given",
+    run: () => {
+      const frame = { ...part("frame", [500, 200, 100], true), rotationDeg: [0, 0, 30] as Vec3 };
+      const door = { ...part("door", [800, 200, 100]), rotationDeg: [90, 0, 0] as Vec3 };
+      // The hinge is on the door's own -X face, 10 mm from its centre, and runs along world Z.
+      const origins = jointOriginsFor({ parent: frame, child: door, worldAxis: [0, 0, 1], childPointMm: [-10, 0, 0] });
+      const hinge: AssemblyJoint = { id: "joint:h", name: "h", kind: "revolute", componentIds: [frame.id, door.id], ...origins, motion: [0] };
+      const still = solveAssemblyJoints(assemblyOf([frame, door], [hinge]));
+      equal(still.movedIds.length, 0, `nothing moves when the joint is made: ${still.notes.join("; ")}`);
+
+      const turned = solveAssemblyJoints(assemblyOf([frame, door], [{ ...hinge, motion: [90] }])).components[1]!;
+      const hingePoint = worldPoint(turned, [-10, 0, 0]);
+      near(hingePoint[0]!, 790, 1e-5, "the hinge point stays put");
+      near(hingePoint[1]!, 200, 1e-5, "the hinge point stays put");
+      near(turned.translationMm[0]!, 790, 1e-5, "and the door's centre has swung a quarter turn about world Z around it");
+      near(turned.translationMm[1]!, 210, 1e-5, "and the door's centre has swung a quarter turn about world Z around it");
+      near(turned.translationMm[2]!, 100, 1e-5, "without rising");
+
+      // Given a parent point instead, the child keeps its orientation and its joint point lands there.
+      const snapped = jointOriginsFor({ parent: frame, child: door, worldAxis: [0, 0, 1], childPointMm: [-10, 0, 0], parentPointMm: [0, 0, 0] });
+      const moved = solveAssemblyJoints(assemblyOf([frame, door], [{ ...hinge, ...snapped }])).components[1]!;
+      near(worldPoint(moved, [-10, 0, 0])[0]!, 500, 1e-5, "the hinge point is on the frame's origin");
+      near(worldPoint(moved, [-10, 0, 0])[1]!, 200, 1e-5, "the hinge point is on the frame's origin");
+      near(moved.translationMm[0]!, 510, 1e-5, "and the door was not turned on the way");
+      const project = apply(projectOf([frame, door]), { kind: "add-assembly-joint", joint: hinge });
+      assert(project.ok, project.ok ? "" : project.diagnostics[0]?.message ?? "");
+      assert(validateWorkbenchProject(JSON.parse(JSON.stringify(project.value.project))).ok, "a joint with reference directions saves and loads");
     }
   }
 ];

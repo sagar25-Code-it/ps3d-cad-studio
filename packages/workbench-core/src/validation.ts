@@ -806,11 +806,13 @@ function validateJoint(value: unknown, componentIds: ReadonlySet<string>): value
 }
 
 function validateJointOrigin(value: unknown): boolean {
-  if (!isRecord(value) || !exactKeys(value, ["pointMm", "axisDirection"]) || !vec3(value.pointMm) || !vec3(value.axisDirection)) return false;
+  if (!isRecord(value) || !exactKeys(value, ["pointMm", "axisDirection", ...(Object.hasOwn(value, "referenceDirection") ? ["referenceDirection"] : [])])
+    || !vec3(value.pointMm) || !vec3(value.axisDirection) || (Object.hasOwn(value, "referenceDirection") && !vec3(value.referenceDirection))) return false;
   // The axis only sets a direction, so any length inside the coordinate envelope is accepted, but it must have one:
-  // a zero vector names no axis at all and there would be nothing to turn about or slide along.
-  const axis = value.axisDirection as readonly number[];
-  return Math.abs(axis[0]!) + Math.abs(axis[1]!) + Math.abs(axis[2]!) > 1e-9;
+  // a zero vector names no axis at all and there would be nothing to turn about or slide along. The reference
+  // direction is the same: it only has to point somewhere.
+  return [value.axisDirection, ...(Object.hasOwn(value, "referenceDirection") ? [value.referenceDirection] : [])]
+    .every((direction) => (direction as readonly number[]).reduce((total, entry) => total + Math.abs(entry), 0) > 1e-9);
 }
 
 function validateSurface(value: unknown): WorkbenchResult<SurfaceIntent> {

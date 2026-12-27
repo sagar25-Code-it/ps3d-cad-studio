@@ -835,6 +835,11 @@ export interface AssemblyJointOrigin {
   readonly pointMm: Vec3;
   /** The joint's primary axis: rotation turns about it and sliding runs along it. Need not be a unit vector. */
   readonly axisDirection: Vec3;
+  /**
+   * The direction across the axis that the two sides line up at zero turn. It is what lets a joint be made between two
+   * parts that sit at different angles without turning either. Without it, one is derived from the axis alone.
+   */
+  readonly referenceDirection?: Vec3;
 }
 
 /**

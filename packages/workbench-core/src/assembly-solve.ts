@@ -1,7 +1,6 @@
 import {
   angleBetweenDeg,
   axisAngleRotation,
-  axisIndex,
   dotProduct,
   eulerDegFromRotation,
   frameFromAxis,
@@ -10,6 +9,7 @@ import {
   normalizeDirection,
   rotateVector,
   rotationFromEulerDeg,
+  sameRotation,
   shortestArcRotation,
   type Mat3
 } from "./assembly-transform.js";
@@ -27,6 +27,11 @@ export interface MateSolveResult {
 }
 
 const TOLERANCE_MM = 1e-6;
+/**
+ * How far a mate measured along a turned axis may be out and still hold. Angles are stored to a millionth of a degree,
+ * which over a container-sized lever arm is a few hundred-thousandths of a millimetre.
+ */
+const AXIS_TOLERANCE_MM = 1e-3;
 /** Two directions this far apart in degrees count as parallel. Euler angles round-trip to about 1e-11 degrees. */
 const TOLERANCE_DEG = 1e-4;
 
@@ -39,6 +44,10 @@ const TOLERANCE_DEG = 1e-4;
  * where it is. `concentric`, `flush`, `distance` and `angle` are the Fusion-style mates; `assembly-mate-kinds.ts`
  * states exactly what each one holds and which freedoms it removes.
  *
+ * The three original kinds keep their original meaning, which is in world coordinates. `concentric`, `flush` and
+ * `distance` are measured along the first component's own chosen axis, so a mate on a turned part is measured the way
+ * the part is turned.
+ *
  * Solving runs in three passes, in this order, which is what makes the result the same every time:
  *
  * 1. Turns: `concentric`, `flush` and `angle` are applied in list order, each turning whichever of its two components
@@ -48,7 +57,9 @@ const TOLERANCE_DEG = 1e-4;
  *    fixed components are anchors and never move; the other components in a connected group take the anchor's
  *    coordinate, or the first-listed component's when the group has no anchor. Two anchors that disagree make every
  *    mate in that group a conflict and nothing in the group moves.
- * 3. Gaps: each `distance` mate is applied in list order, moving its non-anchor component along the named axis.
+ * 3. Along an axis: `concentric`, `flush` and `distance` are applied in list order, each moving its non-anchor component
+ *    onto the reference's axis line, level with it, or the asked-for gap away. The pass repeats a few times so that
+ *    mates along directions that are not at right angles settle together.
  *
  * Statuses are then derived from the placements that came out, so a mate the three passes could not satisfy together
  * reports `conflict` instead of claiming to hold. This is not a kinematic solver: motion and limits live on joints,
@@ -103,7 +114,7 @@ export function solveAssemblyMates(assembly: AssemblyIntent, options: { readonly
     }
   }
 
-  if (options.move) applyDistanceMates(assembly, positions, anchored);
+  if (options.move) applyAxisMates(assembly, positions, rotations, anchored);
 
   const movedIds: string[] = [];
   const notes: string[] = [];
@@ -111,13 +122,13 @@ export function solveAssemblyMates(assembly: AssemblyIntent, options: { readonly
     const next = positions.get(component.id)!;
     const turnedTo = eulerDegFromRotation(rotations.get(component.id)!).map(round6) as unknown as Vec3;
     const moved = !next.every((value, axis) => Math.abs(value - component.translationMm[axis]!) <= TOLERANCE_MM);
-    const turned = !turnedTo.every((value, axis) => Math.abs(value - component.rotationDeg[axis]!) <= TOLERANCE_DEG);
+    const turned = !sameRotation(rotations.get(component.id)!, rotationFromEulerDeg(component.rotationDeg));
     if (!moved && !turned) return component;
     movedIds.push(component.id);
     if (moved && turned) notes.push(`Moved ${component.name} to ${next.map(short).join(", ")} mm and turned it to ${turnedTo.map(short).join(", ")} degrees`);
     else if (moved) notes.push(`Moved ${component.name} to ${next.map(short).join(", ")} mm`);
     else notes.push(`Turned ${component.name} to ${turnedTo.map(short).join(", ")} degrees`);
-    return { ...component, translationMm: next as unknown as Vec3, rotationDeg: turnedTo };
+    return { ...component, translationMm: next as unknown as Vec3, rotationDeg: turned ? turnedTo : component.rotationDeg };
   });
 
   const seen = new Set<string>();
@@ -152,17 +163,49 @@ function applyTurningMates(assembly: AssemblyIntent, rotations: Map<string, Mat3
   }
 }
 
-/** Moves the non-anchor component of each `distance` mate along its axis so the gap is exactly the one asked for. */
-function applyDistanceMates(assembly: AssemblyIntent, positions: ReadonlyMap<string, [number, number, number]>, anchored: ReadonlySet<string>): void {
-  for (const mate of assembly.mates) {
-    if (mate.kind !== "distance" || mate.axis === undefined || mate.valueMm === undefined || mate.componentIds.length !== 2) continue;
-    const [firstId, secondId] = mate.componentIds as readonly [string, string];
-    const first = positions.get(firstId);
-    const second = positions.get(secondId);
-    if (first === undefined || second === undefined) continue;
-    const index = axisIndex(mate.axis);
-    if (!anchored.has(secondId)) second[index] = first[index]! + mate.valueMm;
-    else if (!anchored.has(firstId)) first[index] = second[index]! - mate.valueMm;
+const AXIS_LINE_KINDS: readonly AssemblyMate["kind"][] = ["concentric", "flush", "distance"];
+
+/** The reference's chosen axis in world coordinates, and the offset of the second origin from the first. */
+function offsetAlongReference(mate: AssemblyMate, positions: ReadonlyMap<string, readonly number[]>, rotations: ReadonlyMap<string, Mat3>): { readonly axis: Vec3; readonly offset: Vec3; readonly along: number } | undefined {
+  if (mate.axis === undefined || mate.componentIds.length !== 2) return undefined;
+  const [firstId, secondId] = mate.componentIds as readonly [string, string];
+  const first = positions.get(firstId);
+  const second = positions.get(secondId);
+  const turn = rotations.get(firstId);
+  if (first === undefined || second === undefined || turn === undefined) return undefined;
+  const axis = rotateVector(turn, localAxisVector(mate.axis));
+  const offset: Vec3 = [second[0]! - first[0]!, second[1]! - first[1]!, second[2]! - first[2]!];
+  return { axis, offset, along: dotProduct(offset, axis) };
+}
+
+/** How far the second origin has to move for a mate measured along the reference's axis to hold. */
+function correctionFor(mate: AssemblyMate, measured: { readonly axis: Vec3; readonly offset: Vec3; readonly along: number }): Vec3 | undefined {
+  const { axis, offset, along } = measured;
+  if (mate.kind === "concentric") return [axis[0] * along - offset[0], axis[1] * along - offset[1], axis[2] * along - offset[2]];
+  const wanted = mate.kind === "flush" ? 0 : mate.valueMm;
+  if (wanted === undefined) return undefined;
+  return [axis[0] * (wanted - along), axis[1] * (wanted - along), axis[2] * (wanted - along)];
+}
+
+/** Moves the follower of each `concentric`, `flush` or `distance` mate along or onto the reference's axis. */
+function applyAxisMates(assembly: AssemblyIntent, positions: ReadonlyMap<string, [number, number, number]>, rotations: ReadonlyMap<string, Mat3>, anchored: ReadonlySet<string>): void {
+  const mates = assembly.mates.filter((mate) => AXIS_LINE_KINDS.includes(mate.kind));
+  for (let pass = 0; pass < 8; pass += 1) {
+    let settled = true;
+    for (const mate of mates) {
+      const measured = offsetAlongReference(mate, positions, rotations);
+      const correction = measured === undefined ? undefined : correctionFor(mate, measured);
+      if (correction === undefined || correction.every((value) => Math.abs(value) <= TOLERANCE_MM)) continue;
+      const [firstId, secondId] = mate.componentIds as readonly [string, string];
+      // Moving the first component by the opposite amount changes the offset between the two by exactly the same.
+      const followerId = !anchored.has(secondId) ? secondId : !anchored.has(firstId) ? firstId : undefined;
+      if (followerId === undefined) continue;
+      const sign = followerId === secondId ? 1 : -1;
+      const position = positions.get(followerId)!;
+      for (let axis = 0; axis < 3; axis += 1) position[axis] = position[axis]! + sign * correction[axis]!;
+      settled = false;
+    }
+    if (settled) return;
   }
 }
 
@@ -204,9 +247,10 @@ function mateHolds(mate: AssemblyMate, positions: ReadonlyMap<string, readonly n
   const second = positions.get(secondId);
   if (first === undefined || second === undefined) return false;
   if (!mateAxes(mate).every((axis) => Math.abs(first[axis]! - second[axis]!) <= TOLERANCE_MM)) return false;
-  if (mate.kind === "distance") {
-    if (mate.axis === undefined || mate.valueMm === undefined) return false;
-    return Math.abs(second[axisIndex(mate.axis)]! - first[axisIndex(mate.axis)]! - mate.valueMm) <= TOLERANCE_MM;
+  if (AXIS_LINE_KINDS.includes(mate.kind)) {
+    const measured = offsetAlongReference(mate, positions, rotations);
+    const correction = measured === undefined ? undefined : correctionFor(mate, measured);
+    if (correction === undefined || Math.hypot(...correction) > AXIS_TOLERANCE_MM) return false;
   }
   if (!ROTATING_MATE_KINDS.includes(mate.kind)) return true;
   if (mate.axis === undefined) return false;
@@ -220,12 +264,11 @@ function mateHolds(mate: AssemblyMate, positions: ReadonlyMap<string, readonly n
   return angle <= TOLERANCE_DEG || angle >= 180 - TOLERANCE_DEG;
 }
 
-/** The coordinate indices a mate forces to be equal between its two components. */
+/** The world coordinate indices an original mate kind forces to be equal between its two components. */
 export function mateAxes(mate: AssemblyMate): readonly number[] {
   if (mate.kind === "coincident-origin") return [0, 1, 2];
-  if (mate.kind === "fixed" || mate.kind === "angle" || mate.kind === "distance") return [];
-  if (mate.kind === "flush") return mate.axis === undefined ? [] : [axisIndex(mate.axis)];
-  // Aligned axis and concentric both put the two origins on one line parallel to the axis, so the other two match.
+  if (mate.kind !== "aligned-axis") return [];
+  // An aligned axis puts the two origins on one line parallel to a world axis, so the other two coordinates match.
   return mate.axis === "x" ? [1, 2] : mate.axis === "y" ? [0, 2] : [0, 1];
 }
 

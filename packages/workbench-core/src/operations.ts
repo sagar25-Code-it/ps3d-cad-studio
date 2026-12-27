@@ -10,6 +10,7 @@ import type {
   AssemblyJointKind,
   AssemblyJointLimit,
   AssemblyMate,
+  AssemblyIntent,
   ComponentInstance,
   ElectricalComponent,
   ElectricalIntent,
@@ -39,9 +40,9 @@ import { resizeSketchEntity, setSketchDimension, solveSummary } from "./sketch-d
 import { checkNewConstraint } from "./sketch-constraint-check.js";
 import { anchorsForConstraint, preserveForConstraint } from "./sketch-anchors.js";
 import { isSketchDatumEntityId } from "./types.js";
-import { solveAssemblyMates } from "./assembly-solve.js";
+import { solveAssemblyMates, type MateSolveResult } from "./assembly-solve.js";
 import { ASSEMBLY_MATE_KINDS, AXIS_MATE_KINDS } from "./assembly-mate-kinds.js";
-import { driveAssemblyJoint, isAssemblyJointKind, jointFreedoms, restJointMotion, solveAssemblyJoints, validJointLimit } from "./assembly-joints.js";
+import { driveAssemblyJoint, isAssemblyJointKind, jointFreedoms, jointMotionTowards, restJointMotion, solveAssemblyJoints, validJointLimit } from "./assembly-joints.js";
 import { componentLinkState, linkedComponent, rebuiltComponent } from "./assembly-link.js";
 import { friendlySketchText, sketchEntityName } from "./sketch-names.js";
 import {
@@ -233,6 +234,20 @@ const MATE_STATUS_REFRESH_KINDS: readonly WorkbenchOperation["kind"][] = [
   "add-assembly-joint", "delete-assembly-joint", "set-assembly-joint-motion", "set-assembly-joint-limits", "rest-assembly-joints",
   "rebuild-assembly-components"
 ];
+
+/**
+ * Solves the mates, then lets the joints have the last word on the components they hold, and reports mate statuses
+ * against where everything actually ended up.
+ */
+function solveMatesThenJoints(assembly: AssemblyIntent): MateSolveResult {
+  const mated = solveAssemblyMates(assembly, { move: true });
+  if ((assembly.joints ?? []).length === 0) return mated;
+  const jointed = solveAssemblyJoints({ ...assembly, components: mated.components });
+  const judged = solveAssemblyMates({ ...assembly, components: jointed.components }, { move: false });
+  const movedIds = jointed.components.filter((component, index) => component.translationMm.some((value, axis) => Math.abs(value - assembly.components[index]!.translationMm[axis]!) > 1e-6)
+    || component.rotationDeg.some((value, axis) => Math.abs(value - assembly.components[index]!.rotationDeg[axis]!) > 1e-6)).map((component) => component.id);
+  return { components: jointed.components, mates: judged.mates, movedIds, notes: movedIds.length === 0 ? [] : [...mated.notes, ...jointed.notes] };
+}
 
 /** Mate statuses are derived from the current positions, so they are refreshed after anything that can change them. */
 function refreshMateStatuses(project: WorkbenchProject, kind: WorkbenchOperation["kind"]): WorkbenchProject {
@@ -1369,14 +1384,18 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
         : project.assembly.components.filter((component) => component.masterCart?.instanceId === target.masterCart?.instanceId).map((component) => component.id));
       if (project.assembly.components.length - removedIds.size < 1) return invalidOperation("An assembly must retain at least one component.");
       const removedMates = project.assembly.mates.filter((mate) => mate.componentIds.some((componentId) => removedIds.has(componentId)));
+      // A joint cannot outlive either of its components, so it goes with them.
+      const removedJoints = (project.assembly.joints ?? []).filter((joint) => joint.componentIds.some((componentId) => removedIds.has(componentId)));
+      const removedJointIds = new Set(removedJoints.map((joint) => joint.id));
       return changed({
         ...project,
         assembly: {
           ...project.assembly,
           components: project.assembly.components.filter((component) => !removedIds.has(component.id)),
-          mates: project.assembly.mates.filter((mate) => !mate.componentIds.some((componentId) => removedIds.has(componentId)))
+          mates: project.assembly.mates.filter((mate) => !mate.componentIds.some((componentId) => removedIds.has(componentId))),
+          ...(project.assembly.joints === undefined ? {} : { joints: project.assembly.joints.filter((joint) => !removedJointIds.has(joint.id)) })
         }
-      }, [...removedIds, ...removedMates.map((mate) => mate.id)], `Deleted ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item (${removedIds.size} bodies)`} and ${removedMates.length} dependent mate(s).`);
+      }, [...removedIds, ...removedMates.map((mate) => mate.id), ...removedJointIds], `Deleted ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item (${removedIds.size} bodies)`} and ${removedMates.length} dependent mate(s).${removedJoints.length === 0 ? "" : ` Deleted the joint${removedJoints.length === 1 ? "" : "s"} ${removedJoints.map((joint) => joint.name).join(", ")} with it.`}`);
     }
     case "set-component-translation": {
       const target = project.assembly.components.find((component) => component.id === operation.componentId);
@@ -1384,28 +1403,54 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       const source = project.assembly.electromechanicalSource;
       const delta: readonly [number, number, number] = [operation.translationMm[0] - target.translationMm[0], operation.translationMm[1] - target.translationMm[1], operation.translationMm[2] - target.translationMm[2]];
       const movedIds = project.assembly.components.filter((component) => target.masterCart === undefined ? component.id === target.id : component.masterCart?.instanceId === target.masterCart.instanceId).map((component) => component.id);
+      const before = solveAssemblyJoints(project.assembly);
+      const holding = (project.assembly.joints ?? []).find((joint) => joint.id === before.drivenBy.get(target.id));
+      if (holding !== undefined && target.masterCart === undefined) {
+        // A jointed component moves only as its joint allows, so the typed position is read as "go as near to here as
+        // the joint lets you" rather than as a placement that the next solve would silently throw away.
+        const motion = jointMotionTowards(project.assembly, holding.id, operation.translationMm);
+        const parentName = project.assembly.components.find((component) => component.id === holding.componentIds[0])?.name ?? "its parent";
+        if (motion === undefined) return invalidOperation(`${target.name} is held to ${parentName} by the ${holding.kind} joint ${holding.name}, so its position cannot be typed. Move ${parentName}, turn the joint in the Joints panel, or delete the joint.`);
+        const driven = driveAssemblyJoint(project.assembly, holding.id, motion);
+        if (driven.movedIds.length === 0) return invalidOperation(`${target.name} is held by the ${holding.kind} joint ${holding.name}, which does not let it move that way${driven.stops.length === 0 ? "" : " past its limit"}.`);
+        const reached = driven.components.find((component) => component.id === target.id)!.translationMm;
+        const short = reached.some((value, axis) => Math.abs(value - operation.translationMm[axis]!) > 1e-3);
+        return changed({
+          ...project,
+          assembly: { ...project.assembly, components: driven.components, joints: driven.joints, ...(source === undefined ? {} : { electromechanicalSource: { ...source, status: "stale" as const } }) }
+        }, [holding.id, ...driven.movedIds], `Moved ${target.name} along the joint ${holding.name} to ${reached.map(formatNumber).join(", ")} mm.${short ? ` The joint does not let it reach ${operation.translationMm.map(formatNumber).join(", ")} mm.` : ""}`);
+      }
+      const heldMember = project.assembly.components.find((component) => movedIds.includes(component.id) && before.drivenBy.has(component.id)
+        && !movedIds.includes((project.assembly.joints ?? []).find((joint) => joint.id === before.drivenBy.get(component.id))?.componentIds[0] ?? ""));
+      if (heldMember !== undefined) return invalidOperation(`${heldMember.name} in this grouped item is held by a joint to something outside the group, so the group cannot be moved as one. Delete that joint or move its parent.`);
+      const shifted = project.assembly.components.map((component): ComponentInstance => movedIds.includes(component.id) ? { ...component, translationMm: [component.translationMm[0] + delta[0], component.translationMm[1] + delta[1], component.translationMm[2] + delta[2]] } : component);
+      // Whatever is jointed to the moved component goes with it.
+      const carried = solveAssemblyJoints({ ...project.assembly, components: shifted });
+      const alsoMoved = carried.movedIds.filter((id) => !movedIds.includes(id));
       return changed({
         ...project,
         assembly: {
           ...project.assembly,
-          components: project.assembly.components.map((component) => movedIds.includes(component.id) ? { ...component, translationMm: [component.translationMm[0] + delta[0], component.translationMm[1] + delta[1], component.translationMm[2] + delta[2]] } : component),
+          components: carried.components,
           ...(source === undefined ? {} : { electromechanicalSource: { ...source, status: "stale" as const } })
         }
-      }, movedIds, `Moved ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item`} to ${operation.translationMm.map(formatNumber).join(", ")} mm.`);
+      }, [...movedIds, ...alsoMoved], `Moved ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item`} to ${operation.translationMm.map(formatNumber).join(", ")} mm.${alsoMoved.length === 0 ? "" : ` ${alsoMoved.length} jointed component${alsoMoved.length === 1 ? "" : "s"} moved with it.`}`);
     }
     case "toggle-component-grounded": {
       const target = project.assembly.components.find((component) => component.id === operation.componentId);
       if (target === undefined) return broken(operation.componentId, "The assembly component does not exist.");
       const source = project.assembly.electromechanicalSource;
       const groupedIds = project.assembly.components.filter((component) => target.masterCart === undefined ? component.id === target.id : component.masterCart?.instanceId === target.masterCart.instanceId).map((component) => component.id);
+      // Releasing a component lets a joint that was waiting on it take hold, so the joints are solved again.
+      const settled = solveAssemblyJoints({ ...project.assembly, components: project.assembly.components.map((component) => groupedIds.includes(component.id) ? { ...component, grounded: !target.grounded } : component) });
       return changed({
         ...project,
         assembly: {
           ...project.assembly,
-          components: project.assembly.components.map((component) => groupedIds.includes(component.id) ? { ...component, grounded: !target.grounded } : component),
+          components: settled.components,
           ...(source === undefined ? {} : { electromechanicalSource: { ...source, status: "stale" as const } })
         }
-      }, groupedIds, `${target.grounded ? "Released" : "Grounded"} ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item`}.`);
+      }, [...groupedIds, ...settled.movedIds.filter((id) => !groupedIds.includes(id))], `${target.grounded ? "Released" : "Grounded"} ${target.masterCart === undefined ? target.name : `${target.masterCart.templateId.replaceAll("-", " ")} grouped item`}.${settled.movedIds.length === 0 ? "" : ` ${settled.notes.join("; ")}.`}`);
     }
     case "toggle-component-visibility": {
       const target = project.assembly.components.find((component) => component.id === operation.componentId);
@@ -1429,7 +1474,10 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       if (new Set(operation.mate.componentIds).size !== operation.mate.componentIds.length) return invalidOperation("A mate cannot reference the same component twice.");
       const addMateSource = project.assembly.electromechanicalSource;
       // The mate is enforced when it is created: the second component moves onto the first (grounded parts never move).
-      const solved = solveAssemblyMates({ ...project.assembly, mates: [...project.assembly.mates, operation.mate] }, { move: true });
+      const solved = solveMatesThenJoints({ ...project.assembly, mates: [...project.assembly.mates, operation.mate] });
+      const conflicting = solved.mates.find((mate) => mate.id === operation.mate.id)?.status === "conflict";
+      const jointed = solveAssemblyJoints(project.assembly).drivenBy;
+      const jointHeld = operation.mate.componentIds.some((componentId) => jointed.has(componentId));
       return changed({
         ...project,
         assembly: {
@@ -1438,11 +1486,11 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
           mates: solved.mates,
           ...(addMateSource === undefined || solved.movedIds.length === 0 ? {} : { electromechanicalSource: { ...addMateSource, status: "stale" as const } })
         }
-      }, [operation.mate.id, ...operation.mate.componentIds, ...solved.movedIds], `Created ${operation.mate.name}.${solved.notes.length === 0 ? "" : ` ${solved.notes.join("; ")}.`}${solved.mates.find((mate) => mate.id === operation.mate.id)?.status === "conflict" ? " It conflicts with another mate or a grounded part, so nothing was moved." : ""}`);
+      }, [operation.mate.id, ...operation.mate.componentIds, ...solved.movedIds], `Created ${operation.mate.name}.${solved.notes.length === 0 ? "" : ` ${solved.notes.join("; ")}.`}${conflicting ? jointHeld ? " It conflicts with a joint, which decides where its component goes, so the mate does not hold." : " It conflicts with another mate or a grounded part, so it does not hold." : ""}`);
     }
     case "solve-assembly-mates": {
       const solveSource = project.assembly.electromechanicalSource;
-      const solved = solveAssemblyMates(project.assembly, { move: true });
+      const solved = solveMatesThenJoints(project.assembly);
       return changed({
         ...project,
         assembly: {
@@ -2198,9 +2246,13 @@ function jointBound(unit: "deg" | "mm"): number {
 }
 
 function validJointOriginPayload(value: unknown): boolean {
-  if (!isRecord(value) || !keys(value, ["pointMm", "axisDirection"]) || !vec3(value.pointMm, WORKBENCH_LIMITS.maxCoordinateMm) || !vec3(value.axisDirection, WORKBENCH_LIMITS.maxCoordinateMm)) return false;
-  const axis = value.axisDirection as readonly number[];
-  return Math.abs(axis[0]!) + Math.abs(axis[1]!) + Math.abs(axis[2]!) > 1e-9;
+  if (!isRecord(value)) return false;
+  const optional = Object.hasOwn(value, "referenceDirection") ? ["referenceDirection"] : [];
+  if (!keys(value, ["pointMm", "axisDirection", ...optional]) || !vec3(value.pointMm, WORKBENCH_LIMITS.maxCoordinateMm)) return false;
+  return ["axisDirection", ...optional].every((key) => {
+    const direction = value[key];
+    return vec3(direction, WORKBENCH_LIMITS.maxCoordinateMm) && (direction as readonly number[]).reduce((total, entry) => total + Math.abs(entry), 0) > 1e-9;
+  });
 }
 
 function validMasterCartTrace(value: unknown): boolean {
