@@ -109,11 +109,11 @@ export function createPs3dMcpServer(): McpServer {
 
   server.registerTool("ps3d_inspect_project", {
     title: "Inspect PS3D project",
-    description: "Validate and summarize a supplied project without reading a file or modifying state.",
-    inputSchema: z.object({ project: projectSchema }).strict(),
+    description: "Validate and summarize a supplied project without reading a file or modifying state. assemblyCheck also runs the exact assembly clash and measures a clearance.",
+    inputSchema: z.object({ project: projectSchema, assemblyCheck: z.object({ clash: z.boolean().optional(), clearanceBetween: z.array(z.string()).length(2).optional() }).strict().optional() }).strict(),
     outputSchema: structuredOutputSchema,
     annotations: { title: "Inspect PS3D project", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-  }, async ({ project }) => toSdkResult(await handleWorkbenchMcpTool("ps3d_inspect_project", { project })));
+  }, async ({ project, assemblyCheck }) => toSdkResult(await handleWorkbenchMcpTool("ps3d_inspect_project", { project, ...(assemblyCheck === undefined ? {} : { assemblyCheck }) })));
 
   server.registerTool("ps3d_design_health", {
     title: "PS3D design health",

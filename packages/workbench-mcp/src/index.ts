@@ -26,6 +26,7 @@ import { analyzeDesignHealth } from "../../workbench-health/src/index.js";
 import { buildDesignSolidOperation } from "./design-solid.js";
 import { buildCurve3dOperation, CURVE3D_SPEC_SCHEMA } from "./curve3d-operation.js";
 import { timelineSummary } from "./timeline-summary.js";
+import { ASSEMBLY_CHECK_SCHEMA, assemblyChecks, assemblyState, readAssemblyCheck } from "./assembly-state.js";
 import { packMeshes } from "../../workbench-core/src/index.js";
 
 export interface McpToolDefinition {
@@ -236,8 +237,8 @@ export const WORKBENCH_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "ps3d_inspect_project",
     title: "Inspect PS3D project",
-    description: "Validate and summarize a supplied PS3D workbench project without modifying it or reading any file.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["project"], properties: { project: PROJECT_SCHEMA } },
+    description: "Validate and summarize a supplied PS3D workbench project without modifying it or reading any file. The assembly is listed component by component with its part-link state, joints, mates and remaining freedom; assemblyCheck also runs the exact clash and measures a clearance.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["project"], properties: { project: PROJECT_SCHEMA, assemblyCheck: ASSEMBLY_CHECK_SCHEMA } },
     outputSchema: STRUCTURED_OUTPUT_SCHEMA,
     annotations: { title: "Inspect PS3D project", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
@@ -485,10 +486,13 @@ async function handleWorkbenchMcpToolChecked(name: string, args: unknown): Promi
   }
   if (!isRecord(args)) return error("INVALID_PARAMS", "Tool arguments must be an object.");
   if (name === "ps3d_inspect_project") {
-    if (!exactKeys(args, ["project"])) return error("INVALID_PARAMS", "Expected only the project argument.");
+    const asked = Object.hasOwn(args, "assemblyCheck");
+    if (!exactKeys(args, asked ? ["project", "assemblyCheck"] : ["project"])) return error("INVALID_PARAMS", "Expected the project argument and optionally assemblyCheck.");
+    const check = asked ? readAssemblyCheck(args.assemblyCheck) : undefined;
+    if (asked && check === undefined) return error("INVALID_PARAMS", "assemblyCheck takes clash (true or false) and clearanceBetween (two different component IDs).");
     const project = validateWorkbenchProject(args.project);
     if (!project.ok) return diagnostics(project.diagnostics);
-    const summary = projectSummary(project.value);
+    const summary = { ...projectSummary(project.value), assemblyState: assemblyState(project.value), ...(check === undefined ? {} : { assemblyChecks: assemblyChecks(project.value, check) }) };
     return success(`Validated ${project.value.name} at revision ${project.value.revision}.`, summary);
   }
   if (name === "ps3d_design_health") {

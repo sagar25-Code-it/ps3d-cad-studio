@@ -95,6 +95,7 @@ import { assemblyJointTests } from "./assembly-joints.test.js";
 import { assemblyAssociativityTests } from "./assembly-associativity.test.js";
 import { assemblyPanelTests } from "./assembly-panel.test.js";
 import { assemblyDragTests } from "./assembly-drag.test.js";
+import { assemblyMcpTests } from "./assembly-mcp.test.js";
 import { workbenchCoreTests } from "./workbench-core.test.js";
 import { workbenchDrawingTests } from "./workbench-drawing.test.js";
 import { workbenchGeometryTests } from "./workbench-geometry.test.js";
@@ -353,6 +354,7 @@ const tests: readonly TestCase[] = [
   ...assemblyAssociativityTests,
   ...assemblyPanelTests,
   ...assemblyDragTests,
+  ...assemblyMcpTests,
   ...evidenceAndSolidTests,
   ...exchange3dTests,
   ...revisionBoundaryTests,
