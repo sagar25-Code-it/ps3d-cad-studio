@@ -259,7 +259,11 @@ export function explodedPosition(component: ComponentInstance, explodeMm: number
   ];
 }
 
-function componentPrimitive(component: ComponentInstance, explodeMm: number): PreviewPrimitive {
+/**
+ * The one world-space primitive a component renders as. Exported so the exact clash check in `assembly-clash.ts`
+ * works on the very geometry the viewport draws, instead of a second, possibly different idea of the same component.
+ */
+export function componentPrimitive(component: ComponentInstance, explodeMm: number): PreviewPrimitive {
   const base = { id: component.id, name: component.name, color: component.color, opacity: 1, selectable: true } as const;
   const positionMm = explodedPosition(component, explodeMm);
   if (component.shape === "mesh" && component.mesh !== undefined) {

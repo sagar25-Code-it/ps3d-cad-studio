@@ -429,7 +429,7 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
         <RibbonButton icon="units-mm" label="Millimeter" hint="mm" active={props.displayUnit === "mm"} onClick={() => props.onDisplayUnit("mm")} />
         <RibbonButton icon="units-in" label="Inch" hint="in" active={props.displayUnit === "in"} onClick={() => props.onDisplayUnit("in")} />
       </>}>
-        <RibbonButton icon="assemble" label="Insert to assembly" hint="snapshot" onClick={props.onInsertPartIntoAssembly} />
+        <RibbonButton icon="assemble" label="Insert to assembly" hint="linked" onClick={props.onInsertPartIntoAssembly} />
         <RibbonButton icon="exchange" label="3D Exchange" hint="14 in · 6 out" onClick={props.onExchange} />
       </RibbonPanel>
     </>}
@@ -457,7 +457,9 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
       <RibbonGroup label="Inspect & relationships">
         <RibbonButton icon="mate" label="Mates" hint={`${props.project.assembly.mates.length}`} onClick={() => { const firstMate = props.project.assembly.mates[0]; if (firstMate !== undefined) props.onSelect(firstMate.id); }} />
         <RibbonButton icon="mate" label="Solve mates" hint="move into place" disabled={props.project.assembly.mates.length === 0} onClick={props.onSolveMates} />
-        <RibbonButton icon="interference" label="Interference" hint="AABB" onClick={() => props.onSelect("analysis:interference")} />
+        <RibbonButton icon="mate" label="Joints" hint={`${props.project.assembly.joints?.length ?? 0}`} onClick={() => props.onSelect("assembly-action:joints")} />
+        <RibbonButton icon="interference" label="Interference" hint="exact" onClick={() => props.onSelect("analysis:exact-clash")} />
+        <RibbonButton icon="interference" label="Clearance" hint="two bodies" onClick={() => props.onSelect("analysis:clearance")} />
         <RibbonButton icon="exchange" label="3D Exchange" hint="scene out" onClick={props.onExchange} />
       </RibbonGroup>
     </>}

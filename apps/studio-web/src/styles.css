@@ -26,5 +26,6 @@
 @import "./styles/part-preview.css";
 @import "./styles/gesture.css";
 @import "./styles/curve3d.css";
+@import "./styles/assembly.css";
 /* Responsive policy must load last so workspace-specific fixed dimensions cannot override it. */
 @import "./styles/responsive.css";

@@ -1,5 +1,7 @@
 export * from "./types.js";
 export * from "./assembly.js";
+export * from "./surface-bvh.js";
+export * from "./assembly-clash.js";
 export * from "./part.js";
 export * from "./primitive-bodies.js";
 export * from "./surface.js";

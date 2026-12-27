@@ -27,10 +27,14 @@ function rectProfile(): SketchProfile {
 
 export const bigPushTests: readonly TestCase[] = [
   {
-    name: "WORKBENCH_OPERATION_KINDS now includes the four UCS operations and the dimension label placement (count 116, with rename-general-body, move-design-feature, set-design-sketch-visibility and the three construction-step operations)",
+    name: "WORKBENCH_OPERATION_KINDS now includes the four UCS operations, the dimension label placement and the eight assembly joint and part-link operations (count 127)",
     run: () => {
-      assert(WORKBENCH_OPERATION_KINDS.length === 119, `expected 119, got ${WORKBENCH_OPERATION_KINDS.length}`);
-      for (const op of ["add-construction-ucs", "delete-construction-ucs", "toggle-construction-ucs-visibility", "rename-construction-ucs"]) {
+      assert(WORKBENCH_OPERATION_KINDS.length === 127, `expected 127, got ${WORKBENCH_OPERATION_KINDS.length}`);
+      for (const op of [
+        "add-construction-ucs", "delete-construction-ucs", "toggle-construction-ucs-visibility", "rename-construction-ucs",
+        "add-assembly-joint", "delete-assembly-joint", "set-assembly-joint-motion", "set-assembly-joint-limits", "rest-assembly-joints",
+        "link-assembly-component", "unlink-assembly-component", "rebuild-assembly-components"
+      ]) {
         assert((WORKBENCH_OPERATION_KINDS as readonly string[]).includes(op), `missing ${op}`);
       }
     }

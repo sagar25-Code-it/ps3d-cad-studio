@@ -1,0 +1,59 @@
+/* The Assembly inspector's joint, part-link and freedom panels. Colours come from the panel they sit in, so both themes read. */
+.joint-list,
+.part-link-list,
+.freedom-list { display: grid; gap: 0.3rem; max-height: 340px; overflow-y: auto; }
+.joint-record { display: grid; gap: 0.35rem; padding: 0.4rem; border: 1px solid #8a9aa855; border-radius: 6px; }
+.joint-record-head { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 0.22rem; }
+.joint-record-head > button:first-child,
+.part-link-row,
+.freedom-row > button { display: flex; align-items: center; gap: 0.4rem; width: 100%; min-width: 0; padding: 0.3rem 0.45rem; border: 1px solid #8a9aa855; border-radius: 5px; background: transparent; color: inherit; text-align: left; }
+.joint-record-head button span,
+.part-link-row > span:last-child,
+.freedom-row button span { display: grid; gap: 0.1rem; min-width: 0; }
+.joint-record strong,
+.part-link-row strong,
+.freedom-row strong { font-size: 0.59rem; overflow-wrap: anywhere; }
+.joint-record small,
+.part-link-row small,
+.freedom-row small { font-size: 0.51rem; opacity: 0.75; }
+.joint-record-head > button.selected,
+.part-link-row.selected,
+.freedom-row > button.selected { border-color: #c62836; }
+.joint-record-head .mate-delete { display: grid; place-items: center; border: 1px solid #a3464e; border-radius: 5px; background: transparent; color: inherit; }
+.joint-drive { display: grid; gap: 0.22rem; font-size: 0.5rem; }
+.joint-drive > input[type="range"] { width: 100%; min-width: 0; }
+.joint-drive output { font: 0.5rem var(--mono); }
+.joint-drive-head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.joint-drive-head button.active { border-color: #c62836; color: #c62836; }
+.joint-exact { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem; align-items: end; }
+.joint-exact label,
+.joint-limits label,
+.joint-limit-fields > div label,
+.joint-offset-fields label { display: grid; gap: 0.1rem; min-width: 0; font-size: 0.48rem; }
+.joint-exact input,
+.joint-limits input,
+.joint-limit-fields input[type="number"],
+.joint-offset-fields input { width: 100%; min-width: 0; height: 26px; padding: 0 0.3rem; border: 1px solid #8a9aa877; border-radius: 4px; background: transparent; color: inherit; font: 0.5rem var(--mono); }
+.joint-limits > div,
+.joint-limit-fields > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 0.3rem; margin: 0.25rem 0; }
+.joint-limits summary { cursor: pointer; }
+.joint-limits button { margin-right: 0.3rem; }
+.joint-offset-fields { display: grid; grid-template-columns: 54px repeat(3, minmax(0, 1fr)); gap: 0.3rem; align-items: end; font-size: 0.5rem; }
+.mate-builder > .joint-limit-fields { display: grid; gap: 0.2rem; }
+.mate-builder .joint-check { grid-template-columns: auto minmax(0, 1fr); }
+.joint-problem,
+.stale-note { color: #b4651b; font-size: 0.5rem; line-height: 1.4; }
+.part-link-explanation,
+.freedom-explanation { font-size: 0.52rem; line-height: 1.45; }
+.link-status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #8a9aa8; }
+.link-status.up-to-date { background: #2f9e73; }
+.link-status.out-of-date { background: #d28a1c; }
+.link-status.missing { background: #c62836; }
+.freedom-row.over-constrained > button { border-color: #c62836; }
+.clash-pair { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.inspector-panel section.palette-reveal { animation: ps3d-assembly-reveal 1.2s ease-out; }
+@keyframes ps3d-assembly-reveal {
+  0%, 100% { box-shadow: none; }
+  20% { box-shadow: 0 0 0 2px #2a88c4; }
+}
+@media (prefers-reduced-motion: reduce) { .inspector-panel section.palette-reveal { animation: none; outline: 2px solid #2a88c4; } }

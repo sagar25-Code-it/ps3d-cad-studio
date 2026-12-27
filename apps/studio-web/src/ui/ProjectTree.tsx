@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { WORKBENCH_MCP_TOOLS } from "../../../../packages/workbench-mcp/src/index.js";
-import { dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, sketchEyeShown, vehicleHardPoints, type DesignFeature, type DesignSketchFeature, type WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
+import { componentLinkState, linkableBodies, dependentsOf, describeBodyFailure, describeFeature, designOf, failedBodies, featureOfBody, featureStatus, featureStatusText, isHealthNote, isSketchShown, jointFreedoms, sketchEyeShown, vehicleHardPoints, type AssemblyJoint, type ComponentInstance, type DesignFeature, type DesignSketchFeature, type WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
 import type { DesignHealthReport } from "../../../../packages/workbench-health/src/index.js";
 import { analyzeWorkbenchSketch, detectSketchProfiles } from "../../../../packages/workbench-sketch/src/index.js";
 import { friendlySketchText, sketchConstraintNames, sketchEntityNames, type WorkbenchSketch } from "../../../../packages/workbench-core/src/index.js";
@@ -251,15 +251,18 @@ export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep,
         {project.assembly.electricalRoutes.map((route) => <TreeItem key={route.id} kind="route" id={route.id} label={route.name} meta={`${route.class} · unsized visualization`} selectedId={selectedId} onSelect={onSelect} />)}
       </TreeSection>}
       <TreeSection title={`Components · ${project.assembly.components.length}`} badge="preview">
-        {project.assembly.components.map((component) => <TreeItem key={component.id} kind="component" id={component.id} label={component.name} meta={`${component.grounded ? "grounded" : component.shape} · ${component.visible ? "shown" : "hidden"}`} selectedId={selectedId} onSelect={onSelect} />)}
+        {project.assembly.components.map((component) => <TreeItem key={component.id} kind="component" id={component.id} label={component.name} meta={`${component.grounded ? "grounded" : component.shape} · ${component.visible ? "shown" : "hidden"}${componentLinkMeta(component, project)}`} selectedId={selectedId} onSelect={onSelect} />)}
       </TreeSection>
       <TreeSection title={`Mates · ${project.assembly.mates.length}`} badge="preview">
         {project.assembly.mates.map((mate) => <TreeItem key={mate.id} kind="mate" id={mate.id} label={mate.name} meta={mate.status} selectedId={selectedId} onSelect={onSelect} />)}
       </TreeSection>
+      <TreeSection title={`Joints · ${project.assembly.joints?.length ?? 0}`} badge="preview">
+        {(project.assembly.joints ?? []).map((joint) => <TreeItem key={joint.id} kind="mate" id={joint.id} label={joint.name} meta={`${joint.kind} · ${jointMotionMeta(joint)}`} selectedId={selectedId} onSelect={onSelect} />)}
+      </TreeSection>
     </>}
     {project.activeWorkspace !== "assembly" && <>
       <TreeSection title={`Components · ${project.assembly.components.length}`} badge="preview" initiallyOpen={false}>
-        {project.assembly.components.map((component) => <TreeItem key={component.id} kind="component" id={component.id} label={component.name} meta={`${component.grounded ? "grounded" : component.shape} · ${component.visible ? "shown" : "hidden"}`} selectedId={selectedId} onSelect={onSelect} />)}
+        {project.assembly.components.map((component) => <TreeItem key={component.id} kind="component" id={component.id} label={component.name} meta={`${component.grounded ? "grounded" : component.shape} · ${component.visible ? "shown" : "hidden"}${componentLinkMeta(component, project)}`} selectedId={selectedId} onSelect={onSelect} />)}
       </TreeSection>
       <TreeSection title={`Mates · ${project.assembly.mates.length}`} badge="preview" initiallyOpen={false}>
         {project.assembly.mates.map((mate) => <TreeItem key={mate.id} kind="mate" id={mate.id} label={mate.name} meta={`${mate.kind} · ${mate.status}`} selectedId={selectedId} onSelect={onSelect} />)}
@@ -435,6 +438,22 @@ function treeIcon(kind: TreeKind, label: string, id: string): string {
 
 function entityLabel(kind: WorkbenchProject["sketch"]["entities"][number]["kind"]): string {
   return kind === "arc" ? "Three-point arc" : `${kind[0]!.toUpperCase()}${kind.slice(1)}`;
+}
+
+/** The part-link state of a component, for the browser row: a snapshot or a primitive says nothing extra. */
+function componentLinkMeta(component: ComponentInstance, project: WorkbenchProject): string {
+  const state = componentLinkState(component, linkableBodies(project.part));
+  if (state === "unlinked") return "";
+  if (state === "up-to-date") return " · up to date";
+  if (state === "missing") return " · part body missing";
+  return " · out of date";
+}
+
+/** Where a joint currently stands, for the browser row. */
+function jointMotionMeta(joint: AssemblyJoint): string {
+  const freedoms = jointFreedoms(joint.kind);
+  if (freedoms.length === 0) return "no freedom";
+  return freedoms.map((freedom, index) => `${(joint.motion[index] ?? 0).toFixed(1)} ${freedom.unit}`).join(", ");
 }
 
 function assemblyTemplateLabel(template: NonNullable<WorkbenchProject["assembly"]["template"]>): string {
