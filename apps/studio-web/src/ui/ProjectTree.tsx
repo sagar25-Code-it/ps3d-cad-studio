@@ -444,7 +444,7 @@ function entityLabel(kind: WorkbenchProject["sketch"]["entities"][number]["kind"
 function componentLinkMeta(component: ComponentInstance, project: WorkbenchProject): string {
   const state = componentLinkState(component, linkableBodies(project.part));
   if (state === "unlinked") return "";
-  if (state === "up-to-date") return " · follows its part";
+  if (state === "up-to-date") return " · up to date";
   if (state === "missing") return " · part body missing";
   return " · out of date";
 }
