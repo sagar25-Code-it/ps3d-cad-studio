@@ -36,9 +36,9 @@
 .studio-app .sketch-plane-chip:hover { border-color: #1877b3; background: #ffffff; }
 .studio-app .sketch-plane-chip .command-icon { width: 19px; height: 19px; }
 .studio-app .sketch-plane-chip-text { display: grid; min-width: 0; gap: 1px; }
-.studio-app .sketch-plane-chip-text small { color: #4d6f86; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
+.studio-app .sketch-plane-chip-text small { color: #4d6f86; font-size: var(--ui-text-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .studio-app .sketch-plane-chip-text strong { overflow: hidden; color: #1b3a52; font-size: 12px; line-height: 14px; text-overflow: ellipsis; }
-.studio-app .sketch-plane-chip em { color: #155ead; font-size: 11px; font-style: normal; font-weight: 700; text-decoration: underline; }
+.studio-app .sketch-plane-chip em { color: #155ead; font-size: var(--ui-text-xs); font-style: normal; font-weight: 700; text-decoration: underline; }
 .studio-app .sketch-plane-chip.canvas {
   position: absolute;
   z-index: 7;
@@ -53,7 +53,7 @@
 /* ---- Sketch palette: docked beside the canvas, floating, or folded ---- */
 .studio-app .sketch-stage { --sketch-palette-width: 204px; }
 .studio-app .sketch-palette .palette-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.25rem; }
-.studio-app .sketch-stage .sketch-palette .palette-header-actions button { padding: 0.25rem 0.45rem; font-size: 0.74rem; }
+.studio-app .sketch-stage .sketch-palette .palette-header-actions button { padding: 0.25rem 0.45rem; font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .sketch-palette.docked {
   /* Below the Cancel / OK confirmation corner, which sits in the top-right of the canvas. */
   top: 3.6rem;
@@ -87,10 +87,10 @@
 .sketch-plane-diagram polygon { fill: #1877b320; stroke: #1877b3; stroke-width: 1.4; cursor: pointer; }
 .sketch-plane-diagram g:hover polygon { fill: #1877b340; }
 .sketch-plane-diagram g.chosen polygon { fill: #c6283655; stroke: #c62836; stroke-width: 2.2; }
-.sketch-plane-diagram text { fill: #34505f; font-size: 11px; pointer-events: none; }
+.sketch-plane-diagram text { fill: #34505f; font-size: var(--ui-text-xs); pointer-events: none; }
 .sketch-plane-diagram g.chosen text { fill: #9f1c27; font-weight: 700; }
 .sketch-plane-diagram .origin { fill: #34505f; }
-.sketch-plane-current { margin: 0 0 0.5rem; padding: 0.4rem 0.6rem; border: 1px solid #b9d6e7; border-radius: 5px; color: #1b3a52; background: #eaf5fb; font-size: 0.82rem; }
+.sketch-plane-current { margin: 0 0 0.5rem; padding: 0.4rem 0.6rem; border: 1px solid #b9d6e7; border-radius: 5px; color: #1b3a52; background: #eaf5fb; font-size: var(--ui-text-sm); }
 .sketch-plane-points > summary { cursor: pointer; }
 
 /* ---- Newer-version banner ---- */
@@ -106,11 +106,11 @@
   border-bottom: 1px solid #1877b3;
   color: #0f2f45;
   background: #dff0fb;
-  font-size: 0.86rem;
+  font-size: var(--ui-text-md);
 }
 .update-banner button { padding: 0.25rem 0.7rem; border: 1px solid #1877b3; border-radius: 4px; color: #0f2f45; background: #ffffff; cursor: pointer; }
 .update-banner .update-banner-reload { color: #ffffff; background: #1877b3; font-weight: 700; }
-.update-banner .update-banner-dismiss { margin-left: auto; padding: 0.1rem 0.5rem; border-color: transparent; background: transparent; font-size: 1.1rem; line-height: 1; }
+.update-banner .update-banner-dismiss { margin-left: auto; padding: 0.1rem 0.5rem; border-color: transparent; background: transparent; font-size: var(--ui-text-lg); line-height: 1; }
 .update-banner-warning { color: #8a1c26; font-weight: 600; }
 
 /* ---- Status bar build label ---- */
@@ -129,15 +129,15 @@
 /* ---- About dialog ---- */
 .about-build { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; }
 .about-build > div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.5rem; }
-.about-build dt { color: #5b6a74; font-size: 0.82rem; }
-.about-build dd { margin: 0; overflow-wrap: anywhere; font-size: 0.86rem; }
+.about-build dt { color: #5b6a74; font-size: var(--ui-text-sm); }
+.about-build dd { margin: 0; overflow-wrap: anywhere; font-size: var(--ui-text-md); }
 .about-commit { font-family: var(--mono); }
-.about-verdict { margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; border: 1px solid #9ccbb0; border-radius: 5px; color: #1d4a33; background: #e9f6ee; font-size: 0.84rem; }
+.about-verdict { margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; border: 1px solid #9ccbb0; border-radius: 5px; color: #1d4a33; background: #e9f6ee; font-size: var(--ui-text-sm); }
 .about-verdict.stale { border-color: #1877b3; color: #0f2f45; background: #dff0fb; }
 .about-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
 
 /* ---- Smart Brain scope note ---- */
-.fault-brain-scope { margin: 0.3rem 0; font-size: 0.8rem; }
+.fault-brain-scope { margin: 0.3rem 0; font-size: var(--ui-text-sm); }
 .fault-brain-scope button { margin-left: 0.4rem; }
 
 @media (max-width: 720px) {

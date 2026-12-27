@@ -5,7 +5,6 @@
   .header-icon-button span { display: none; }
   .cad-menu > button { padding-inline: 0.42rem; }
   .quick-command-strip > button > span { display: none; }
-  .status-facts span:nth-child(2) { display: none; }
 }
 
 @media (max-width: 980px) {
@@ -113,6 +112,7 @@
 .ribbon-button > strong,
 .ribbon-button > small,
 .ribbon-project-facts,
+.ribbon-overflow-menu > summary,
 .tree-section > summary > strong,
 .tree-item strong,
 .tree-item small,
@@ -127,12 +127,17 @@
 .axis-viewer > span,
 .navigation-bar button,
 .navigation-bar > span {
-  font-size: 12px;
+  font-size: var(--ui-text-xs);
 }
 
-/* Essential navigation, editing, disclosure, and safety text never drops below 12 px. */
+/*
+ * Essential navigation, editing, disclosure, and safety text never drops below 12 px. This is the floor the design system names
+ * (docs/DESIGN_SYSTEM.md): everything a user has to read to drive the app is at least --ui-text-xs, whatever a workspace sheet asked for.
+ */
 .cad-menu > button,
 .cad-menu > button > span,
+.cad-menu-popover > button,
+.cad-menu-popover kbd,
 .workspace-tabs > button,
 .workspace-tabs > button span,
 .header-actions button,
@@ -141,12 +146,29 @@
 .project-button strong,
 .project-button small,
 .project-button kbd,
+.brand-block small,
+.capability-badge,
+.panel-title p,
+.inspector-title p,
+.model-browser-title :where(div, strong),
+.tree-empty,
+.tree-footer :where(span, strong),
+.timeline-empty,
+.app-status :where(a, button, span, small),
+.diagnostic-toast :where(strong, span, small),
+.command-palette :where(button, label, small, em, p, kbd),
+.command-results :where(strong, small, em),
+.shortcuts-panel :where(button, dt, dd, h4, kbd),
+.shortcuts-grid dd,
+.display-popover :where(button, label, small, legend, code, p),
+.panel-rail :where(button, span),
+.ribbon-panel-drop :where(button, strong, small),
 .inspector-panel :where(button, label, input, select, textarea, small, p, span, strong, dt, dd),
 .exchange-center :where(button, label, input, select, small, p, span, strong, em, dt, dd) {
-  font-size: 12px !important;
+  font-size: var(--ui-text-xs) !important;
 }
 
-.ribbon-context > strong { font-size: 13px; }
+.ribbon-context > strong { font-size: var(--ui-text-sm); }
 .ribbon-group { grid-template-rows: 66px 16px; row-gap: 4px; }
 .ribbon-group > div { align-items: start; }
 .ribbon-group > small { min-height: 16px; overflow: hidden; line-height: 16px; white-space: nowrap; }
@@ -313,7 +335,7 @@
   .studio-app {
     height: auto;
     min-height: 100dvh;
-    grid-template-rows: auto 32px 40px 108px auto 34px;
+    grid-template-rows: auto var(--ui-menubar-height) 40px var(--ui-ribbon-height) auto 34px;
     overflow-x: hidden;
     overflow-y: visible;
   }
@@ -350,8 +372,8 @@
   }
 
   .studio-app .command-ribbon {
-    height: 108px;
-    min-height: 108px;
+    height: var(--ui-ribbon-height);
+    min-height: var(--ui-ribbon-height);
     padding-block: 4px 8px;
   }
 
@@ -427,7 +449,7 @@
 
 @media (max-width: 700px) {
   .studio-app {
-    grid-template-rows: auto 32px 40px 104px auto 34px;
+    grid-template-rows: auto var(--ui-menubar-height) 40px var(--ui-ribbon-height) auto 34px;
   }
 
   .studio-app .app-header {
@@ -456,8 +478,8 @@
   }
 
   .studio-app .command-ribbon {
-    height: 104px;
-    min-height: 104px;
+    height: var(--ui-ribbon-height);
+    min-height: var(--ui-ribbon-height);
   }
 
   .studio-app .ribbon-context {
@@ -466,15 +488,9 @@
     padding-inline: 0.55rem;
   }
 
-  .studio-app .ribbon-group {
-    grid-template-rows: 66px 16px;
-  }
-
   .studio-app .ribbon-button {
     width: 78px;
     min-width: 78px;
-    height: 66px;
-    grid-template-rows: 24px 28px 11px;
     padding-inline: 4px;
   }
 
@@ -648,7 +664,7 @@
   }
 
   .studio-app .brand-block small { display: none; }
-  .studio-app .project-button small { font-size: 10px; }
+  .studio-app .project-button small { font-size: var(--ui-text-xs); }
 
   .studio-app .ribbon-context {
     width: 112px;
@@ -708,7 +724,7 @@
   .master-cart-axis { top: 3.25rem; }
 
   .public-page-header { padding-inline: 1rem; }
-  .public-brand small { font-size: 0.62rem; }
+  .public-brand small { font-size: var(--ui-text-xs); }
   .hero-actions > * { width: 100%; justify-content: center; }
   .auth-tabs { grid-template-columns: 1fr; }
   .account-console,
@@ -737,7 +753,7 @@
   .studio-app {
     height: auto;
     min-height: 100dvh;
-    grid-template-rows: auto 30px 38px 92px auto 32px;
+    grid-template-rows: auto var(--ui-menubar-height) 38px var(--ui-ribbon-height) auto 32px;
     overflow-x: hidden;
     overflow-y: visible;
   }
@@ -748,11 +764,8 @@
   .studio-app .brand-block small,
   .studio-app .project-button small { display: none; }
   .studio-app .project-button { height: 34px; }
-  .studio-app .command-ribbon { height: 92px; min-height: 92px; }
+  .studio-app .command-ribbon { height: var(--ui-ribbon-height); min-height: var(--ui-ribbon-height); }
   .studio-app .ribbon-context { padding-block: 0.2rem; }
-  .studio-app .ribbon-group { grid-template-rows: 58px 14px; }
-  .studio-app .ribbon-button { height: 58px; grid-template-rows: 22px 23px 10px; }
-  .studio-app .ribbon-button > span { height: 22px; }
 }
 
 /*
@@ -765,10 +778,307 @@
   .studio-app .workbench-grid { height: 520px; }
 }
 
+/*
+ * ============================================================================
+ * Shell policy added with the design system (docs/DESIGN_SYSTEM.md).
+ * This section is deliberately the last word in the sheet: every rule here competes with a breakpoint block above at the same specificity
+ * and wins by coming later. Keep it at the end.
+ * ============================================================================
+ */
+
+/*
+ * The ribbon row follows the ribbon button, in three steps. A tall window shows the icon, a two-line label and the hint. From 820 px of
+ * window height the same three parts are packed tighter. Below 701 px of height, or 701 px of width, the hint line is dropped: at the 12 px
+ * floor it cannot be set at all without stealing the label's second line, and it is still on the button's tooltip and in the panel's
+ * drop-down. No command is removed at any step.
+ */
+@media (max-height: 820px) {
+  .studio-app { --ui-ribbon-height: 102px; }
+  .studio-app .ribbon-group { grid-template-rows: 66px 15px; }
+  .studio-app .ribbon-button { height: 66px; grid-template-rows: 22px 26px 16px; }
+  .studio-app .ribbon-button > span { height: 22px; }
+
+  /* The Drawing ribbon packs two short rows into the same row, so it has to come down with it; its two label lines both stay. */
+  .studio-app[data-workspace="drawing"] .ribbon-group { grid-template-rows: 66px 15px; }
+  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: repeat(2, 31px); }
+  .studio-app[data-workspace="drawing"] .ribbon-button { height: 31px; grid-template-rows: 15px 16px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > span { height: 26px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > strong { line-height: 15px; }
+}
+
+@media (max-height: 700px), (max-width: 700px) {
+  .studio-app { --ui-ribbon-height: 86px; }
+  .studio-app .ribbon-group { grid-template-rows: 52px 16px; }
+  .studio-app .ribbon-button { height: 52px; grid-template-rows: 24px 26px; }
+  .studio-app .ribbon-button > span { height: 24px; }
+  .studio-app .ribbon-button > strong { align-self: center; line-height: 13px; }
+  .studio-app .ribbon-button > small { display: none; }
+
+  /* The Drawing ribbon loses the same hint line, and its two short rows become two one-line rows. */
+  .studio-app[data-workspace="drawing"] .ribbon-group { grid-template-rows: 52px 16px; }
+  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: repeat(2, 24px); }
+  .studio-app[data-workspace="drawing"] .ribbon-button { height: 24px; grid-template-rows: 24px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > span { grid-row: 1; height: 20px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > strong { align-self: center; line-height: 16px; }
+}
+
+/*
+ * The overflow control at the right end of the ribbon. It is sticky inside the ribbon's own sideways scroller, so it stays on screen while
+ * the groups scroll past it, and its menu is fixed to the window because the ribbon clips whatever sticks out of it.
+ */
+.studio-app .ribbon-overflow-menu {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding-left: var(--ui-space-1);
+  background: linear-gradient(90deg, transparent, var(--ui-surface) 35%);
+}
+
+.studio-app .ribbon-overflow-menu[hidden] { display: none; }
+
+/*
+ * The ribbon is its own stacking context at level 9, under the timeline strip at 30, so an open menu inside it was painted over from below.
+ * Lift the ribbon while the menu is open, to the same level the panel drop-downs use (command-panel.css).
+ */
+.studio-app .command-ribbon:has(.ribbon-overflow-menu[open]) { z-index: 170; }
+
+.studio-app .ribbon-overflow-menu > summary {
+  min-width: var(--ui-hit-min);
+  min-height: var(--ui-hit-min);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-2);
+  color: var(--ui-text);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-1);
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.studio-app .ribbon-overflow-menu > summary::-webkit-details-marker { display: none; }
+.studio-app .ribbon-overflow-menu[open] > summary { border-color: var(--ui-accent); color: var(--ui-accent-text); }
+
+/* `right` and `top` are measured by the component (WorkbenchRibbon.tsx); these are the fallback for the first paint. */
+.studio-app .ribbon-overflow-drop {
+  position: fixed;
+  right: var(--ui-space-2);
+  top: calc(96px + var(--ui-ribbon-height));
+  z-index: var(--ui-z-popover);
+  width: min(280px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--ui-ribbon-height) - 120px);
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ui-space-1);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-3);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-3);
+}
+
+.studio-app .ribbon-overflow-drop > button {
+  min-height: var(--ui-hit-min);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  border-color: transparent;
+  border-radius: var(--ui-radius-2);
+  color: var(--ui-text);
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+}
+
+.studio-app .ribbon-overflow-drop > button:hover:not(:disabled) { border-color: var(--ui-border); background: var(--ui-surface); }
+.studio-app .ribbon-overflow-drop em { flex: 0 0 auto; color: var(--ui-warning); font-style: normal; }
+
+/*
+ * The side panels and their rails, three-column layout only. Below 981 px the panels stack into rows of their own and are reached by
+ * scrolling the page, so a rail there would be a control with nothing to do.
+ *
+ * One column template, two variables: collapsing a panel swaps its width for the rail width and nothing else moves. The rails are
+ * positioned against the grid's own column lines, which makes each one's containing block exactly its panel's area; being out of flow they
+ * take no cell, so the browser, the canvas and the inspector keep their places.
+ */
+@media (min-width: 981px) {
+  .studio-app .workbench-grid,
+  .studio-app[data-workspace] .workbench-grid {
+    position: relative;
+    --ui-browser-w: clamp(200px, 19vw, 238px);
+    --ui-inspector-w: clamp(285px, 26vw, 310px);
+    grid-template-columns: var(--ui-browser-w) minmax(0, 1fr) var(--ui-inspector-w);
+  }
+
+  .studio-app[data-browser="rail"] .workbench-grid { --ui-browser-w: var(--ui-rail-size); }
+  .studio-app[data-inspector="rail"] .workbench-grid { --ui-inspector-w: var(--ui-rail-size); }
+
+  /* A collapsed panel keeps its place in the grid but paints nothing and holds no focus stop: `visibility` takes it out of the tab order. */
+  .studio-app[data-browser="rail"] .project-tree,
+  .studio-app[data-inspector="rail"] .inspector-panel {
+    visibility: hidden;
+    padding: 0;
+    overflow: hidden;
+    border-inline: 0;
+  }
+
+  /* Each open panel reserves a strip at its top for the handle, so the handle covers none of the panel's own content. */
+  .studio-app[data-browser="open"] .project-tree { padding-top: calc(var(--ui-panel-pad) + var(--ui-hit-min)); }
+  .studio-app[data-inspector="open"] .inspector-panel { padding-top: calc(var(--ui-panel-pad) + var(--ui-hit-min)); }
+
+  .studio-app .panel-rail {
+    position: absolute;
+    z-index: 4;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+  }
+
+  .studio-app[data-browser="open"] .panel-rail-browser,
+  .studio-app[data-inspector="open"] .panel-rail-inspector {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--ui-hit-min);
+    padding-inline: var(--ui-space-1);
+    border-bottom: 1px solid var(--ui-border);
+    background: var(--ui-surface);
+  }
+
+  .studio-app[data-browser="open"] .panel-rail-browser { grid-column: 1; justify-content: flex-end; }
+  .studio-app[data-inspector="open"] .panel-rail-inspector { grid-column: 3; justify-content: flex-start; }
+
+  .studio-app[data-browser="rail"] .panel-rail-browser,
+  .studio-app[data-inspector="rail"] .panel-rail-inspector {
+    inset: 0;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: var(--ui-space-2);
+    background: var(--ui-surface);
+  }
+
+  .studio-app[data-browser="rail"] .panel-rail-browser { grid-column: 1; border-right: 1px solid var(--ui-border); }
+  .studio-app[data-inspector="rail"] .panel-rail-inspector { grid-column: 3; border-left: 1px solid var(--ui-border); }
+
+  .studio-app .panel-rail-button {
+    min-width: var(--ui-hit-min);
+    min-height: var(--ui-hit-min);
+    display: grid;
+    place-items: center;
+    gap: var(--ui-space-1);
+    border-color: transparent;
+    border-radius: var(--ui-radius-2);
+    color: var(--ui-text-muted);
+    background: transparent;
+    box-shadow: none;
+    padding: 0 var(--ui-space-1);
+  }
+
+  .studio-app .panel-rail-button:hover:not(:disabled) { border-color: var(--ui-border); color: var(--ui-text); background: var(--ui-surface-raised); }
+  .studio-app .panel-rail-button .command-icon { width: 15px; height: 15px; }
+
+  /* Open: the icon alone; the button's own label says which panel it closes. Collapsed: the panel's name runs down the rail. */
+  .studio-app[data-browser="open"] .panel-rail-browser .panel-rail-name,
+  .studio-app[data-inspector="open"] .panel-rail-inspector .panel-rail-name { display: none; }
+
+  .studio-app[data-browser="rail"] .panel-rail-browser .panel-rail-button,
+  .studio-app[data-inspector="rail"] .panel-rail-inspector .panel-rail-button {
+    min-height: 118px;
+    align-content: start;
+    padding-block: var(--ui-space-2);
+    border-color: var(--ui-border);
+    background: var(--ui-surface-raised);
+  }
+
+  .studio-app .panel-rail-name {
+    writing-mode: vertical-rl;
+    letter-spacing: var(--ui-tracking-caps);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+}
+
+/* Narrower than the three-column layout the panels are rows, so the rails have nothing to collapse. */
+@media (max-width: 980px) {
+  .studio-app .panel-rail { display: none; }
+}
+
+/*
+ * Hit targets. 32 px is the floor for the shell's own controls; `pointer: coarse` raises the ones a finger would reach for to 44 px below.
+ * The rows that are already taller (a 44 px browser row, a 52 px ribbon button) are left alone.
+ */
+.studio-app :where(
+  .header-icon-button,
+  .project-button,
+  .cad-menu > button,
+  .cad-menu-popover > button,
+  .quick-command-strip > button,
+  .workspace-tabs > button,
+  .ribbon-panel-menu > summary,
+  .ribbon-overflow-menu > summary,
+  .ribbon-overflow-drop > button,
+  .panel-rail-button,
+  .sketch-navigator-tab,
+  .timeline-controls button,
+  .timeline-chip,
+  .app-status button,
+  .command-results > button,
+  .shortcuts-panel > header button
+) {
+  min-height: var(--ui-hit-min);
+}
+
+.studio-app :where(.header-icon-button, .panel-rail-button, .timeline-controls button, .app-status button) { min-width: var(--ui-hit-min); }
+
+/*
+ * What the two densities actually change. Comfortable is the default; compact comes on below 821 px of window height or 1367 px of width
+ * (design-system.css), and can also be pinned with data-density. Nothing is hidden between them: a row loses four pixels, a panel loses a
+ * step of padding, and every one of them stays above the 32 px hit floor.
+ */
+.studio-app .project-tree { padding-inline: var(--ui-panel-pad); }
+.studio-app .inspector-panel { padding: var(--ui-panel-pad); }
+.studio-app .tree-item { min-height: max(var(--ui-hit-min), calc(var(--ui-row-height) + 12px)); }
+.studio-app .parameter-control > div { min-height: var(--ui-control-height); }
+.studio-app :where(.inspector-section, .selection-card, .tool-detail, .explode-card, .view-list, .security-list) { margin-top: calc(var(--ui-gap) + var(--ui-space-1)); }
+
+/*
+ * The status facts give way from the right as the window narrows. The workspace, the selection filter and the selection count are all shown
+ * elsewhere in the shell (the tabs, the viewport controller, the browser), so dropping them loses nothing; the unit, the build and the
+ * health score stay to the end.
+ */
+@media (max-width: 1500px) { .studio-app .status-facts > span:nth-of-type(4) { display: none; } }
+@media (max-width: 1320px) { .studio-app .status-facts > span:nth-of-type(3) { display: none; } }
+@media (max-width: 1180px) { .studio-app .status-facts > span:nth-of-type(2) { display: none; } }
+
+/*
+ * A last fence for anything that floats: no popover, menu or dialog of the shell may be taller or wider than the window. Written with
+ * `:where()` on both sides so it carries no specificity at all: every surface that states its own, tighter limit keeps it, and this only
+ * decides the case of a new floating surface that states none.
+ */
+:where(.studio-app) :where(.cad-menu-popover, .ribbon-panel-drop, .ribbon-overflow-drop, .display-popover, .timeline-menu, .workbench-context-menu, [role="dialog"], [role="menu"]) {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+}
+
 @media (pointer: coarse) {
   .studio-app :where(.cad-menu > button, .workspace-tabs > button, .controller-group button, .navigation-bar button),
   .public-page :where(button, a, input, select) {
-    min-height: 40px;
+    min-height: var(--ui-hit-touch);
+  }
+
+  /* A finger needs the width too, not only the height. */
+  .studio-app :where(.panel-rail-button, .timeline-controls button, .header-icon-button, .ribbon-overflow-menu > summary) {
+    min-width: var(--ui-hit-touch);
+    min-height: var(--ui-hit-touch);
   }
 }
 

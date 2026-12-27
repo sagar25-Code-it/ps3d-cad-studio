@@ -4,15 +4,15 @@
  * bottom padding while the strip is shown so nothing is covered.
  */
 .studio-app[data-timeline="on"] .workbench-grid { padding-bottom: 46px; box-sizing: border-box; }
-.timeline-bar { position: fixed; left: 0; right: 0; bottom: 34px; z-index: 30; display: flex; align-items: center; gap: 0.6rem; min-width: 0; height: 46px; padding: 0 0.7rem; border-top: 1px solid #aeb5bb; color: #2f353a; background: #eef0f2; box-shadow: 0 -4px 14px #15191d1f; font-size: 0.78rem; }
+.timeline-bar { position: fixed; left: 0; right: 0; bottom: 34px; z-index: 30; display: flex; align-items: center; gap: 0.6rem; min-width: 0; height: 46px; padding: 0 0.7rem; border-top: 1px solid #aeb5bb; color: #2f353a; background: #eef0f2; box-shadow: 0 -4px 14px #15191d1f; font-size: var(--ui-text-xs); }
 .timeline-controls { display: flex; gap: 0.2rem; }
-.timeline-controls button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid #c5ccd2; border-radius: 4px; color: #2f353a; background: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.timeline-controls button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid #c5ccd2; border-radius: 4px; color: #2f353a; background: #fff; font-size: var(--ui-text-lg); line-height: 1; cursor: pointer; }
 .timeline-controls button:disabled { opacity: 0.4; cursor: default; }
 .timeline-controls button:not(:disabled):hover { background: #e4eef7; }
 .timeline-controls .command-icon { width: 14px; height: 14px; }
 .timeline-track { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; scrollbar-width: thin; }
 .timeline-slot { display: inline-flex; align-items: center; }
-.timeline-empty { margin: 0; color: #5d6a73; font-size: 0.74rem; white-space: nowrap; }
+.timeline-empty { margin: 0; color: #5d6a73; font-size: var(--ui-text-xs); white-space: nowrap; }
 .timeline-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 12rem; height: 30px; padding: 0 0.55rem; border: 1px solid #b9c1c8; border-radius: 5px; color: #2c3237; background: #fff; font: inherit; cursor: pointer; }
 .timeline-chip .command-icon { flex: none; width: 15px; height: 15px; color: #1f6fb6; }
 .timeline-chip .timeline-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,7 +106,7 @@
 .remote-recipe-grid article small { display: block; margin: 0.35rem 0; color: #5d6a73; font-size: 12px; line-height: 1.45; }
 .remote-recipe-grid pre.recipe-steps { white-space: pre-wrap; }
 .remote-recipe-note { display: block; margin-top: 0.5rem; color: #5d6a73; font-size: 12px; }
-.remote-recipe-note code { font-size: 11.5px; }
+.remote-recipe-note code { font-size: var(--ui-text-xs); }
 
 /* Padlock trailing icon on a fully-constrained sketch in the model browser. */
 .tree-item .tree-trailing { display: inline-flex; align-items: center; margin-left: auto; padding-left: 0.3rem; color: #2e7d4f; }
@@ -120,17 +120,17 @@
 /* Delete-step confirmation (HS-02): the steps and solids that go with the one being deleted. The dialog frame is the dark shell one. */
 .studio-app .delete-step-list { display: grid; gap: 0.3rem; max-height: 14rem; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 .studio-app .delete-step-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.7rem; padding: 0.4rem 0.6rem; border: 1px solid #315063; border-radius: 6px; background: #0d1e2b; }
-.studio-app .delete-step-list li strong { color: #edf6f8; font-size: 0.8rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-list li span { color: #afc0c8; font-size: 0.76rem; overflow-wrap: anywhere; }
+.studio-app .delete-step-list li strong { color: #edf6f8; font-size: var(--ui-text-sm); overflow-wrap: anywhere; }
+.studio-app .delete-step-list li span { color: #afc0c8; font-size: var(--ui-text-xs); overflow-wrap: anywhere; }
 .studio-app .delete-step-choices { display: grid; gap: 0.35rem; min-width: 0; margin: 0.4rem 0; padding: 0; border: 0; }
-.studio-app .delete-step-choices legend { padding: 0; margin-bottom: 0.25rem; color: #afc0c8; font-size: 0.8rem; }
+.studio-app .delete-step-choices legend { padding: 0; margin-bottom: 0.25rem; color: #afc0c8; font-size: var(--ui-text-sm); }
 .studio-app .delete-step-choices label { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.5rem 0.6rem; border: 1px solid #315063; border-radius: 6px; background: #0d1e2b; cursor: pointer; }
 .studio-app .delete-step-choices label.selected { border-color: #5aa7d6; background: #12293a; }
 .studio-app .delete-step-choices input { flex: none; width: 1rem; height: 1rem; margin: 0.15rem 0 0; }
 .studio-app .delete-step-choices label span { display: grid; gap: 0.15rem; min-width: 0; }
-.studio-app .delete-step-choices label strong { color: #edf6f8; font-size: 0.85rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-choices label small { color: #afc0c8; font-size: 0.8rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-heading { margin: 0.5rem 0 0.25rem; color: #afc0c8; font-size: 0.8rem; }
+.studio-app .delete-step-choices label strong { color: #edf6f8; font-size: var(--ui-text-md); overflow-wrap: anywhere; }
+.studio-app .delete-step-choices label small { color: #afc0c8; font-size: var(--ui-text-sm); overflow-wrap: anywhere; }
+.studio-app .delete-step-heading { margin: 0.5rem 0 0.25rem; color: #afc0c8; font-size: var(--ui-text-sm); }
 .studio-app .engineering-confirmation-dialog > footer > button.primary.danger { border-color: #b8453a; color: #fff; background: #a93a30; }
 
 /* Browser rows (HS-10): the eye on a body row and the inline rename field. The row is a flex pair so the eye never overlaps the label. */
@@ -160,5 +160,5 @@
 /* A run of pattern copies folded into one item (HS-19): the folded chip carries a plus, an open group has a small fold button before it. */
 .timeline-chip.group { border-style: dashed; }
 .timeline-chip .timeline-badge.group-count { color: #1f6fb6; background: #dcecfa; }
-.timeline-group-toggle { flex: none; width: 22px; height: 30px; margin-right: 0.25rem; padding: 0; border: 1px dashed #b9c1c8; border-radius: 5px; color: #1f6fb6; background: #fff; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+.timeline-group-toggle { flex: none; width: 22px; height: 30px; margin-right: 0.25rem; padding: 0; border: 1px dashed #b9c1c8; border-radius: 5px; color: #1f6fb6; background: #fff; font: inherit; font-size: var(--ui-text-lg); line-height: 1; cursor: pointer; }
 .timeline-group-toggle:hover { border-color: #5a9fd4; background: #f0f7fd; }

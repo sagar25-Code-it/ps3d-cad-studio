@@ -109,5 +109,47 @@ export const layoutWindowSizeTests: readonly TestCase[] = [
       assert(dialogs >= 8, `the scan found the app's dialogs: ${dialogs}`);
       assert(offenders.length === 0, `a dialog inside .dialog-backdrop must use .save-project-dialog so it is bounded by the window: ${offenders.join(", ")}`);
     }
+  },
+  {
+    name: "The three columns always fit the window: the canvas has no width of its own and each side panel scrolls inside itself",
+    run: () => {
+      const shell = readFileSync("apps/studio-web/src/styles/shell.css", "utf8");
+      const panels = declarations(shell, ".project-tree,\n.inspector-panel");
+      assert(/overflow: auto/.test(panels) && /min-height: 0/.test(panels), "a side panel scrolls inside itself rather than growing the row");
+      const css = readFileSync(RESPONSIVE, "utf8");
+      const template = /@media \(min-width: 981px\) \{[\s\S]*?\.workbench-grid \{([\s\S]*?)\}/.exec(css)?.[1] ?? "";
+      assert(/grid-template-columns: var\(--ui-browser-w\) minmax\(0, 1fr\) var\(--ui-inspector-w\);/.test(template), `the canvas column may shrink to nothing before the page scrolls sideways: ${template}`);
+      // 1024 px is the narrowest window on the release list. The two clamps' lower bounds are what is left for the canvas there.
+      const lower = [...template.matchAll(/--ui-\w+-w: clamp\((\d+)px/g)].map((match) => Number(match[1]));
+      assert(lower.length === 2, `both panel widths are clamped: ${template}`);
+      const canvas = 1024 - lower.reduce((total, width) => total + width, 0);
+      assert(canvas >= 480, `at a 1024 px window the canvas column still has ${canvas} px, which the layout probe needs to be at least 480`);
+      // Collapsing a panel has to give that width to the canvas and leave something to press to get the panel back.
+      assert(/--ui-browser-w: var\(--ui-rail-size\)/.test(css) && /--ui-inspector-w: var\(--ui-rail-size\)/.test(css), "collapsing a panel narrows its column to the rail width");
+      assert(/\.studio-app \.panel-rail \{/.test(css), "the rail that brings the panel back is styled");
+      assert(readFileSync("apps/studio-web/src/ui/PanelRails.tsx", "utf8").includes("aria-expanded"), "the rail button reports whether its panel is open");
+    }
+  },
+  {
+    name: "The timeline strip stays reachable: it sits above the status bar and the workbench reserves its height",
+    run: () => {
+      const css = readFileSync("apps/studio-web/src/styles/timeline.css", "utf8");
+      const bar = declarations(css, ".timeline-bar");
+      const bottom = Number(/bottom: (\d+)px/.exec(bar)?.[1] ?? NaN);
+      const height = Number(/height: (\d+)px/.exec(bar)?.[1] ?? NaN);
+      assert(Number.isFinite(bottom) && Number.isFinite(height), "the strip has a definite offset and height");
+      assert(/position: fixed/.test(bar), "the strip is fixed to the window, because the app grid has a different row template at every breakpoint");
+      const reserved = Number(/\.studio-app\[data-timeline="on"\] \.workbench-grid \{ padding-bottom: (\d+)px/.exec(css)?.[1] ?? NaN);
+      assert(reserved >= height, `the workbench reserves at least the strip's height so the strip covers no content: ${reserved} against ${height}`);
+      // The strip has to hold the taller controls the hit-target floor gives it.
+      const floor = Number(/--ui-hit-min: (\d+)px/.exec(readFileSync("apps/studio-web/src/styles/design-system.css", "utf8"))?.[1] ?? NaN);
+      assert(height >= floor, `the strip is tall enough for a ${floor} px control: ${height}`);
+      const responsive = readFileSync(RESPONSIVE, "utf8");
+      assert(/\.timeline-controls button/.test(responsive) && /\.timeline-chip/.test(responsive), "the strip's controls are on the hit-target floor");
+      // The status bar sits below the strip; raising either would hide a row of the other.
+      const status = /\.studio-app \{[^}]*grid-template-rows:[^;]*\s(\d+)px;/.exec(readFileSync("apps/studio-web/src/styles/cad-light.css", "utf8"))?.[1];
+      assert(status !== undefined, "the status bar row has a definite height");
+      assert(bottom >= Number(status), `the strip clears the status bar: it sits ${bottom} px up and the bar is ${status ?? "?"} px`);
+    }
   }
 ];

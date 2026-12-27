@@ -1,0 +1,180 @@
+/*
+ * PS3D design system: the tokens every shell surface is built from.
+ *
+ * The values are not new invention. They are the colours, sizes and spacings the app already used, collected into named roles so that the
+ * same decision is not re-made (and re-mistyped) in thirty places. Where a value had to move it moved for one reason only: the old one did
+ * not reach the WCAG AA contrast ratio for its role, and the new one does. Those moves are listed in docs/DESIGN_SYSTEM.md.
+ *
+ * Two themes live here. The public pages and the blank page keep the dark palette on `:root`; the studio itself is the neutral CAD light
+ * theme and gets its roles on `.studio-app`, which is where cad-light.css already switches the app over. Custom properties resolve at use
+ * time, so a sheet loaded before this one can still read a token defined here.
+ */
+:root {
+  /*
+   * Type scale. Pixels, not rem: the dense CAD chrome is laid out against fixed row heights, and a drifting root font size used to split
+   * a ribbon label from its key chip. Browser zoom still scales all of it. Nothing a user has to read is below --ui-text-xs.
+   */
+  --ui-text-xs: 12px;
+  --ui-text-sm: 13px;
+  --ui-text-md: 14px;
+  --ui-text-lg: 16px;
+  --ui-text-xl: 20px;
+  --ui-text-2xl: 26px;
+  --ui-leading-tight: 1.25;
+  --ui-leading-normal: 1.45;
+  /* Letter spacing for the small upper-case eyebrow labels ("ACTIVE WORKSPACE"), which are unreadable when set solid. */
+  --ui-tracking-caps: 0.08em;
+
+  /* Spacing scale, 4 px base. Every gap, padding and inset in the shell is one of these six steps. */
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-space-6: 32px;
+
+  /* Radii: 1 for chips and glyph tiles, 2 for controls, 3 for panels and dialogs. */
+  --ui-radius-1: 3px;
+  --ui-radius-2: 5px;
+  --ui-radius-3: 8px;
+  --ui-radius-pill: 999px;
+
+  /*
+   * Hit targets. 32 px is the floor for a mouse-driven CAD control; 44 px is used wherever a finger is plausible, which this app detects
+   * with `pointer: coarse` rather than by guessing from the window width.
+   */
+  --ui-hit-min: 32px;
+  --ui-hit-touch: 44px;
+
+  /* Focus. One ring, drawn the same way on every interactive thing, visible against both themes. */
+  --ui-focus-width: 2px;
+  --ui-focus-offset: 2px;
+
+  /* Colour roles, dark theme (public pages, auth, the learning centre, the audit page). */
+  --ui-surface: #07111c;
+  --ui-surface-raised: #0a1725;
+  --ui-surface-sunken: #050a12;
+  --ui-border: #263d54;
+  --ui-border-strong: #4a7194;
+  --ui-text: #edf5fb;
+  --ui-text-muted: #7f94a8;
+  --ui-accent: #42d7ff;
+  --ui-accent-text: #42d7ff;
+  --ui-on-accent: #03141f;
+  --ui-warning: #f7c35f;
+  --ui-danger: #ff6f7d;
+  --ui-on-danger: #1a0407;
+  --ui-success: #5ee6b4;
+  --ui-on-success: #05140f;
+  --ui-focus-color: #f7c35f;
+  --ui-focus-halo: #f7c35f3d;
+
+  /* Elevation: 1 lifts a chip off its panel, 2 a popover off the page, 3 a modal off everything. */
+  --ui-elevation-1: 0 1px 2px #01050a66;
+  --ui-elevation-2: 0 12px 32px #01050a99;
+  --ui-elevation-3: 0 28px 80px #000000cc;
+
+  /* Density, comfortable. The compact set is below; both are listed in docs/DESIGN_SYSTEM.md. */
+  --ui-density: comfortable;
+  --ui-row-height: 32px;
+  --ui-control-height: 32px;
+  --ui-panel-pad: var(--ui-space-3);
+  --ui-gap: var(--ui-space-2);
+  /* The width of a collapsed side panel: wide enough for a 32 px button with a pixel of air on each side. */
+  --ui-rail-size: 36px;
+  /*
+   * The menu-bar row. It never shrinks with density, because a 32 px hit target has to fit inside it.
+   * The ribbon row is not a density token either: it follows the ribbon button, which responsive.css shortens to one label line only where
+   * the window is genuinely short or narrow, not everywhere the rest of the chrome tightens up.
+   */
+  --ui-menubar-height: 34px;
+  --ui-ribbon-height: 112px;
+
+  /*
+   * The stacking ladder, written down once. Existing rules still carry their literal numbers (tests read them), so these are the values a
+   * new layer must be fitted between, not a rename: chrome 15, timeline strip 30, ribbon drop-down 170, dialog backdrop 200, step menu 240.
+   */
+  --ui-z-chrome: 15;
+  --ui-z-timeline: 30;
+  --ui-z-popover: 170;
+  --ui-z-dialog: 200;
+  --ui-z-menu: 240;
+}
+
+/*
+ * Colour roles, studio light theme. cad-light.css switches `.studio-app` to the neutral CAD chrome with the restrained red accent; these are
+ * the same colours expressed as roles. `--ui-accent` is the fill and border value (3:1 against its surfaces, enough for a control edge);
+ * `--ui-accent-text` is the darker one used when the accent carries words (4.5:1 against all three surfaces).
+ */
+.studio-app {
+  --ui-surface: #f4f5f6;
+  --ui-surface-raised: #ffffff;
+  --ui-surface-sunken: #dfe2e5;
+  --ui-border: #c6cbd0;
+  --ui-border-strong: #747b82;
+  --ui-text: #20252a;
+  --ui-text-muted: #5a6268;
+  --ui-accent: #c62836;
+  --ui-accent-text: #a91926;
+  --ui-on-accent: #ffffff;
+  --ui-warning: #8a5a0d;
+  --ui-danger: #b81f2c;
+  --ui-on-danger: #ffffff;
+  --ui-success: #186a4b;
+  --ui-on-success: #ffffff;
+  --ui-focus-color: #a91926;
+  --ui-focus-halo: #a9192633;
+  --ui-elevation-1: 0 1px 2px #30363b1f;
+  --ui-elevation-2: 0 10px 28px #15191d33;
+  --ui-elevation-3: 0 24px 64px #15191d4d;
+}
+
+/*
+ * Compact density. A CAD window loses its usable height first: at 768 px of window the chrome above the canvas is already a third of the
+ * screen. Compact takes a step out of every padding and a few pixels off every row rather than hiding commands.
+ */
+@media (max-height: 820px), (max-width: 1366px) {
+  :root {
+    --ui-density: compact;
+    --ui-row-height: 28px;
+    --ui-control-height: 28px;
+    --ui-panel-pad: var(--ui-space-2);
+    --ui-gap: var(--ui-space-1);
+  }
+}
+
+/* The same set, asked for directly. A test harness and the layout probe can pin a density without resizing the window. */
+[data-density="compact"] {
+  --ui-density: compact;
+  --ui-row-height: 28px;
+  --ui-control-height: 28px;
+  --ui-panel-pad: var(--ui-space-2);
+  --ui-gap: var(--ui-space-1);
+}
+
+[data-density="comfortable"] {
+  --ui-density: comfortable;
+  --ui-row-height: 32px;
+  --ui-control-height: 32px;
+  --ui-panel-pad: var(--ui-space-3);
+  --ui-gap: var(--ui-space-2);
+}
+
+/*
+ * One focus ring for everything a keyboard can reach. base.css only covered button, input, select and textarea, so a link, a disclosure
+ * triangle, a menu item or anything carrying tabindex was focused invisibly. `:focus-visible` keeps the ring off a plain mouse click.
+ */
+:where(a, button, summary, select, input, textarea, [tabindex], [role="button"], [role="menuitem"], [role="tab"], [role="option"]):focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
+  border-radius: inherit;
+}
+
+/* A focused row inside a scrolling panel must still read as focused where the ring is clipped by the panel edge. */
+:where(.project-tree, .inspector-panel, .cad-menu-popover, .ribbon-panel-drop, .ribbon-overflow-drop, .timeline-menu) :where(button, a, summary):focus-visible {
+  outline-offset: calc(var(--ui-focus-offset) * -1);
+  box-shadow: 0 0 0 var(--ui-focus-width) var(--ui-focus-halo);
+}
+
+/* Summary markers are hidden all over this app; without this a disclosure row has no focus ring of its own. */
+summary:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus-color); outline-offset: var(--ui-focus-offset); }

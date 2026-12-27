@@ -1,9 +1,14 @@
+/*
+ * The named colours below are the original aliases (--ink-*, --line, --cyan and the rest). They are kept because hundreds of rules read
+ * them, but they are now defined in terms of the design-system roles (apps/studio-web/src/styles/design-system.css) rather than repeating
+ * their own hex, so a role and its alias cannot drift apart. theme-upgrade.css restates the dark set and cad-light.css the studio set.
+ */
 :root {
   color-scheme: dark;
   font-family: Inter, Aptos, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
-  color: #dfeaf4;
-  background: #07101b;
+  color: var(--ui-text);
+  background: var(--ui-surface);
   --ink-0: #050b13;
   --ink-1: #08121e;
   --ink-2: #0b1726;
@@ -51,7 +56,7 @@ textarea { font: inherit; }
 button {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-2);
   color: #cbd9e6;
   background: #101d2c;
   padding: 0.5rem 0.68rem;
@@ -88,7 +93,7 @@ input,
 select,
 textarea {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-2);
   color: var(--text);
   background: #08131f;
 }
@@ -105,8 +110,8 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
 }
 
 ::selection { color: #04131d; background: #72ddea; }

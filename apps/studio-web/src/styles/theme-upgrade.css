@@ -1,21 +1,25 @@
+/*
+ * The dark palette. Every alias that has a design-system role now reads that role (see design-system.css and docs/DESIGN_SYSTEM.md), so the
+ * roles and the aliases cannot drift: change --ui-text-muted once and every `var(--muted)` in the app follows.
+ */
 :root {
-  --ink-0: #050a12;
-  --ink-1: #07111c;
-  --ink-2: #0a1725;
+  --ink-0: var(--ui-surface-sunken);
+  --ink-1: var(--ui-surface);
+  --ink-2: var(--ui-surface-raised);
   --ink-3: #102235;
   --ink-4: #183049;
-  --line: #263d54;
-  --line-strong: #3e607e;
-  --muted: #7f94a8;
+  --line: var(--ui-border);
+  --line-strong: var(--ui-border-strong);
+  --muted: var(--ui-text-muted);
   --soft: #b3c3d1;
-  --text: #edf5fb;
-  --cyan: #42d7ff;
+  --text: var(--ui-text);
+  --cyan: var(--ui-accent);
   --cyan-strong: #21bde9;
   --cyan-faint: #42d7ff20;
-  --amber: #f7c35f;
+  --amber: var(--ui-warning);
   --amber-faint: #f7c35f20;
-  --green: #5ee6b4;
-  --red: #ff6f7d;
+  --green: var(--ui-success);
+  --red: var(--ui-danger);
   --violet: #a78bfa;
   --magenta: #f178d2;
   --orange: #ff9d66;
@@ -112,7 +116,7 @@ button.primary:hover:not(:disabled) {
   background: linear-gradient(90deg, var(--workspace-accent), transparent 36%);
 }
 
-.brand-block strong { color: #f4f9fd; font-size: 0.9rem; }
+.brand-block strong { color: #f4f9fd; font-size: var(--ui-text-md); }
 .brand-block small { color: #7f94a8; }
 
 .brand-mark {
@@ -208,11 +212,11 @@ button.primary:hover:not(:disabled) {
   color: #9eb1c1;
   background: transparent;
   box-shadow: none;
-  font-size: 0.61rem;
+  font-size: var(--ui-text-xs);
   font-weight: 650;
 }
 .cad-menu > button .command-icon { width: 13px; height: 13px; color: #657f94; }
-.cad-menu > button > span { margin-left: 0.1rem; color: #526a7e; font-size: 0.55rem; }
+.cad-menu > button > span { margin-left: 0.1rem; color: #526a7e; font-size: var(--ui-text-xs); }
 .cad-menu > button:hover:not(:disabled),
 .cad-menu > button.active { color: #f0f7fb; background: var(--workspace-faint); }
 .cad-menu > button.active .command-icon { color: var(--workspace-accent); }
@@ -244,7 +248,7 @@ button.primary:hover:not(:disabled) {
   text-align: left;
   background: transparent;
   box-shadow: none;
-  font-size: 0.65rem;
+  font-size: var(--ui-text-xs);
 }
 .cad-menu-popover > button:hover:not(:disabled) { border-color: #35536b; background: var(--workspace-faint); }
 .menu-item-icon { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #355068; border-radius: 6px; color: var(--workspace-accent); background: #102337; }
@@ -265,12 +269,12 @@ button.primary:hover:not(:disabled) {
   color: #8ea4b7;
   background: transparent;
   box-shadow: none;
-  font-size: 0.56rem;
+  font-size: var(--ui-text-xs);
 }
 .quick-command-strip > button .command-icon { width: 13px; height: 13px; color: var(--workspace-accent); }
 .quick-command-strip > button:hover:not(:disabled) { border-color: #334e65; }
 .quick-command-strip .command-search-button { border-color: #304a60; background: #0d1c2b; }
-.quick-command-strip kbd { padding: 0.13rem 0.25rem; font-size: 0.46rem; }
+.quick-command-strip kbd { padding: 0.13rem 0.25rem; font-size: var(--ui-text-xs); }
 .color-wheel {
   width: 18px;
   height: 18px;
@@ -290,7 +294,7 @@ button.primary:hover:not(:disabled) {
   min-width: 88px;
   gap: 0.42rem;
   color: #879cad;
-  font-size: 0.65rem;
+  font-size: var(--ui-text-xs);
 }
 .workspace-tabs > button span {
   width: 23px;
@@ -320,12 +324,12 @@ button.primary:hover:not(:disabled) {
 }
 .ribbon-context { border-right-color: #365269; box-shadow: inset 3px 0 0 var(--workspace-accent); padding-left: 0.62rem; }
 .ribbon-context > small { color: #6c8397; }
-.ribbon-context > strong { color: #f0f6fa; font-size: 0.78rem; }
+.ribbon-context > strong { color: #f0f6fa; font-size: var(--ui-text-xs); }
 .ribbon-group { grid-template-rows: minmax(0, 1fr) 13px; border-right-color: #314c63; }
 .ribbon-group > small {
   overflow: hidden;
   color: #70879a;
-  font-size: 0.45rem;
+  font-size: var(--ui-text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -355,8 +359,8 @@ button.primary:hover:not(:disabled) {
   box-shadow: inset 0 1px 0 #ffffff0a;
 }
 .ribbon-button > span .command-icon { width: 17px; height: 17px; }
-.ribbon-button > strong { color: #d8e2e8; font-size: 0.6rem; }
-.ribbon-button > small { color: #7890a3; font-size: 0.48rem; }
+.ribbon-button > strong { color: #d8e2e8; font-size: var(--ui-text-xs); }
+.ribbon-button > small { color: #7890a3; font-size: var(--ui-text-xs); }
 .ribbon-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--tool-color) 55%, #35546b); background: color-mix(in srgb, var(--tool-color) 9%, #13283a); }
 .ribbon-button.active { border-color: var(--tool-color); background: color-mix(in srgb, var(--tool-color) 16%, #102536); box-shadow: inset 0 -3px 0 var(--tool-color), 0 0 16px color-mix(in srgb, var(--tool-color) 14%, transparent); }
 .ribbon-button.active > span { border-color: var(--tool-color); color: #06111b; background: var(--tool-color); }
@@ -443,11 +447,11 @@ button.primary:hover:not(:disabled) {
 .palette-symbol { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--workspace-accent); border-radius: 9px; color: var(--workspace-accent); background: var(--workspace-faint); }
 .palette-symbol .command-icon { width: 21px; height: 21px; }
 .palette-header label { display: grid; gap: 0.2rem; }
-.palette-header label > span { color: var(--workspace-accent); font: 700 0.52rem var(--mono); text-transform: uppercase; letter-spacing: 0.12em; }
-.palette-header input { border: 0; outline: 0; padding: 0.2rem 0; background: transparent; font-size: 1.03rem; }
+.palette-header label > span { color: var(--workspace-accent); font: 700 var(--ui-text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.12em; }
+.palette-header input { border: 0; outline: 0; padding: 0.2rem 0; background: transparent; font-size: var(--ui-text-lg); }
 .palette-header > kbd { align-self: center; }
 .command-filter-row { display: flex; align-items: center; gap: 0.28rem; overflow-x: auto; padding: 0.55rem 0.7rem; border-bottom: 1px solid #263e53; background: #0b1927; }
-.command-filter-row > button { min-height: 30px; display: inline-flex; align-items: center; gap: 0.34rem; border-color: #2b455b; padding: 0.35rem 0.55rem; white-space: nowrap; font-size: 0.58rem; }
+.command-filter-row > button { min-height: 30px; display: inline-flex; align-items: center; gap: 0.34rem; border-color: #2b455b; padding: 0.35rem 0.55rem; white-space: nowrap; font-size: var(--ui-text-xs); }
 .command-filter-row > button .command-icon { width: 13px; height: 13px; color: var(--item-accent, #8399ab); }
 .command-filter-row > button.active { border-color: var(--item-accent, var(--workspace-accent)); color: #f4f8fb; background: color-mix(in srgb, var(--item-accent, var(--workspace-accent)) 16%, #102234); }
 .command-results { max-height: min(52vh, 440px); padding: 0.55rem; }
@@ -455,8 +459,8 @@ button.primary:hover:not(:disabled) {
 .command-results > button.active { border-color: color-mix(in srgb, var(--item-accent) 55%, #35536a); background: color-mix(in srgb, var(--item-accent) 10%, #102033); box-shadow: inset 3px 0 0 var(--item-accent); }
 .command-code { width: 38px; height: 38px; border-color: color-mix(in srgb, var(--item-accent) 55%, #3d6079); border-radius: 8px; color: var(--item-accent); background: color-mix(in srgb, var(--item-accent) 10%, #0c1b29); }
 .command-code .command-icon { width: 20px; height: 20px; }
-.command-results strong { color: #e9f1f7; font-size: 0.75rem; }
-.command-results small { color: #8297a9; font-size: 0.62rem; }
+.command-results strong { color: #e9f1f7; font-size: var(--ui-text-xs); }
+.command-results small { color: #8297a9; font-size: var(--ui-text-xs); }
 .command-results em { color: #678095; }
 .command-results p { display: flex; align-items: center; gap: 0.6rem; }
 .command-palette > footer { min-height: 40px; color: #71889a; }
@@ -469,11 +473,11 @@ button.primary:hover:not(:disabled) {
 .command-guide-icon { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--item-accent, var(--workspace-accent)); border-radius: 8px; color: var(--item-accent, var(--workspace-accent)); background: color-mix(in srgb, var(--item-accent, var(--workspace-accent)) 11%, #0c1b29); }
 .command-guide-icon .command-icon { width: 21px; height: 21px; }
 .command-guide > header > div { min-width: 0; display: grid; gap: 0.18rem; }
-.command-guide > header small { overflow: hidden; color: #6f8799; font: 700 0.49rem var(--mono); text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.command-guide > header strong { color: #edf4f8; font-size: 0.92rem; }
+.command-guide > header small { overflow: hidden; color: #6f8799; font: 700 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.command-guide > header strong { color: #edf4f8; font-size: var(--ui-text-md); }
 .command-guide section { display: grid; gap: 0.3rem; padding: 0.65rem; border: 1px solid #263e53; border-radius: 7px; background: #0c1b29; }
-.command-guide h3 { margin: 0; color: var(--item-accent, var(--workspace-accent)); font: 700 0.52rem var(--mono); letter-spacing: 0.09em; text-transform: uppercase; }
-.command-guide p, .command-guide li { margin: 0; color: #9cafbd; font-size: 0.65rem; line-height: 1.5; }
+.command-guide h3 { margin: 0; color: var(--item-accent, var(--workspace-accent)); font: 700 var(--ui-text-xs) var(--mono); letter-spacing: 0.09em; text-transform: uppercase; }
+.command-guide p, .command-guide li { margin: 0; color: #9cafbd; font-size: var(--ui-text-xs); line-height: 1.5; }
 .command-guide ol { display: grid; gap: 0.35rem; margin: 0; padding-left: 1.15rem; }
 .command-guide .command-boundary.preview { border-color: #705e37; background: #211b10; }
 .command-guide .command-boundary.unavailable { border-color: #67434c; background: #211218; }
@@ -484,7 +488,7 @@ button.primary:hover:not(:disabled) {
 .command-guide.empty { place-content: center; justify-items: center; color: #6e8596; text-align: center; }
 .command-guide.empty .command-icon { width: 30px; height: 30px; }
 .command-guide.empty strong { color: #b8c7d2; }
-.command-guide.empty span { font-size: 0.64rem; }
+.command-guide.empty span { font-size: var(--ui-text-xs); }
 
 @media (max-width: 840px) {
   .command-browser-main { grid-template-columns: 1fr; }
@@ -493,7 +497,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .app-status { border-top-color: #294258; background: #07121df7; }
-.status-copy > span { background: var(--workspace-accent); box-shadow: 0 0 9px var(--workspace-accent); }
+.status-copy > span:first-child { background: var(--workspace-accent); box-shadow: 0 0 9px var(--workspace-accent); }
 
 @supports not (background: color-mix(in srgb, white, black)) {
   .workspace-tabs > button.active,

@@ -562,7 +562,84 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
     </>}
     <div className="ribbon-spacer" />
     <div className="ribbon-project-facts"><span>Revision</span><strong>{props.project.revision}</strong><span>Selection</span><strong>{props.selectedId?.split(":").at(-1) ?? "none"}</strong></div>
+    <RibbonOverflow />
   </section>;
+}
+
+/**
+ * The overflow menu at the right end of the ribbon. A workspace can carry more command groups than fit the window (Sketch has eleven), and
+ * until now the only way to reach the ones past the edge was the ribbon's thin sideways scrollbar, which most people never notice. The
+ * control appears when the ribbon really does overflow — measured, not guessed from the window width — and lists every group in the ribbon,
+ * marking the ones that are off the edge right now. Choosing one scrolls it into view and moves focus to its first command.
+ *
+ * The list is read from the ribbon itself (`.ribbon-group[aria-label]`) rather than from a second copy of the group names, so it cannot
+ * fall out of step with the workspace that is on.
+ */
+function RibbonOverflow(): React.JSX.Element {
+  const hostRef = useRef<HTMLDetailsElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  const [placed, setPlaced] = useState<{ readonly right: number; readonly top: number; readonly maxHeight: number } | undefined>(undefined);
+  const [groups, setGroups] = useState<readonly { readonly label: string; readonly offScreen: boolean }[]>([]);
+
+  const ribbonOf = (): HTMLElement | null => hostRef.current?.closest<HTMLElement>(".command-ribbon") ?? null;
+
+  useEffect(() => {
+    const ribbon = ribbonOf();
+    if (ribbon === null) return undefined;
+    // One pixel of slack: a fractional layout width must not read as overflow.
+    const measure = (): void => setOverflowing(ribbon.scrollWidth > ribbon.clientWidth + 1);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(ribbon);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+
+  /** Which groups the window is cutting off, read when the menu opens so the marks describe what the user is looking at. */
+  const readGroups = (): void => {
+    const ribbon = ribbonOf();
+    if (ribbon === null) return;
+    const view = ribbon.getBoundingClientRect();
+    setGroups([...ribbon.querySelectorAll<HTMLElement>(".ribbon-group[aria-label]")].map((group) => {
+      const box = group.getBoundingClientRect();
+      return { label: group.getAttribute("aria-label") ?? "", offScreen: box.left < view.left - 1 || box.right > view.right + 1 };
+    }));
+    // The menu is fixed to the window, so the ribbon's sideways scroller cannot clip it; where it starts has to be measured, because the
+    // chrome above the ribbon is a different height at every breakpoint. It ends above the bottom of the window and scrolls inside.
+    const top = Math.round(view.bottom) + 2;
+    setPlaced({ right: Math.max(8, Math.round(window.innerWidth - view.right) + 8), top, maxHeight: Math.max(140, window.innerHeight - top - 12) });
+  };
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (host === null) return undefined;
+    const close = (): void => { host.open = false; };
+    const outside = (event: PointerEvent): void => { if (!host.contains(event.target as Node)) close(); };
+    const escape = (event: KeyboardEvent): void => { if (event.key === "Escape" && host.open) { event.stopPropagation(); close(); } };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", escape, true);
+    return () => { window.removeEventListener("pointerdown", outside, true); window.removeEventListener("keydown", escape, true); };
+  }, []);
+
+  const reveal = (label: string): void => {
+    const ribbon = ribbonOf();
+    // Matched in script rather than with an attribute selector: a group label is free text and does not have to be a safe CSS string.
+    const group = [...(ribbon?.querySelectorAll<HTMLElement>(".ribbon-group[aria-label]") ?? [])].find((candidate) => candidate.getAttribute("aria-label") === label) ?? null;
+    if (hostRef.current !== null) hostRef.current.open = false;
+    if (group === null) return;
+    group.scrollIntoView({ block: "nearest", inline: "center" });
+    group.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  };
+
+  return <details ref={hostRef} className="ribbon-overflow-menu" hidden={!overflowing} onToggle={(event) => { if (event.currentTarget.open) readGroups(); }}>
+    <summary aria-label="Command groups that do not fit the window">More ▾</summary>
+    <div className="ribbon-overflow-drop" role="menu" aria-label="Ribbon command groups" style={placed === undefined ? undefined : { right: placed.right, top: placed.top, maxHeight: placed.maxHeight }}>
+      {groups.map((group) => <button key={group.label} role="menuitem" onClick={() => reveal(group.label)}>
+        <span>{group.label}</span>
+        {group.offScreen && <em>off the edge</em>}
+      </button>)}
+    </div>
+  </details>;
 }
 
 function RibbonGroup({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
