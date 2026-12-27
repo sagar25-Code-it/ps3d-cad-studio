@@ -16,6 +16,7 @@ import {
   assemblyFreedoms,
   assemblyLinkReport,
   componentFromBody,
+  driveAssemblyJoint,
   linkableBodies,
   templatePlateBody,
   solveAssemblyJoints,
@@ -135,6 +136,7 @@ import { usePartCreateSession } from "./ui/use-part-create.js";
 import { createSketchChoices, openPartCreate, parseCreateValue, partCreateReduce, partCreateReopenPlan, partCreateTitle, partCreateWithError, planPartCreate, probeTouchingIds, type PartCreateKind, type PartCreateState } from "./part-create-panel.js";
 import { anotherSurfaceOpen, type EscapeAppFlags } from "./esc-order.js";
 import { usePartPreview } from "./usePartPreview.js";
+import { useAssemblyDrag } from "./useAssemblyDrag.js";
 import { createValueBridge, dockPreviewFor, type DockPreview } from "./part-preview-bridge.js";
 import { explicitBody, matchingSketches, profilesByAnswer, sketchByAnswer } from "./explicit-pick.js";
 import { shouldRefit } from "./view-fit.js";
@@ -504,6 +506,10 @@ export function App(): React.JSX.Element {
   const [measurePoints, setMeasurePoints] = useState<readonly ViewportMeasurePoint[]>([]);
   const [assemblyExplodePreviewMm, setAssemblyExplodePreviewMm] = useState<number | null>(null);
   const assemblyExplodeRef = useRef(initialProject.assembly.explodeMm);
+  // A joint being dragged is shown where it would go and written to the project once, when the drag is let go.
+  const [assemblyJointPreview, setAssemblyJointPreview] = useState<{ readonly jointId: string; readonly motion: readonly number[] } | null>(null);
+  const assemblyJointPreviewRef = useRef(assemblyJointPreview);
+  const [assemblyDragFreedom, setAssemblyDragFreedom] = useState(0);
   const [contextMenu, setContextMenu] = useState<OpenContextMenu>();
   const [analysisRequest, setAnalysisRequest] = useState<{ readonly mode: AnalysisMode; readonly nonce: number } | null>(null);
   const onView = useOnViewInput();
@@ -532,9 +538,14 @@ export function App(): React.JSX.Element {
   const projectTransitionQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const assemblyExplodeMaxMm = useMemo(() => assemblyExplodeLimitMm(project.assembly), [project.assembly]);
-  const displayedAssembly = useMemo(() => assemblyExplodePreviewMm === null
-    ? project.assembly
-    : { ...project.assembly, explodeMm: assemblyExplodePreviewMm }, [assemblyExplodePreviewMm, project.assembly]);
+  const displayedAssembly = useMemo(() => {
+    let shown = project.assembly;
+    if (assemblyJointPreview !== null) {
+      const driven = driveAssemblyJoint(shown, assemblyJointPreview.jointId, assemblyJointPreview.motion);
+      shown = { ...shown, components: driven.components, joints: driven.joints };
+    }
+    return assemblyExplodePreviewMm === null ? shown : { ...shown, explodeMm: assemblyExplodePreviewMm };
+  }, [assemblyExplodePreviewMm, assemblyJointPreview, project.assembly]);
   const assemblyExplodePercent = Math.round(Math.min(100, displayedAssembly.explodeMm / assemblyExplodeMaxMm * 100));
   // The clash and clearance buttons read the assembly as it is drawn, exploded distance included, at the moment they
   // are pressed, so the measurement matches what the user is looking at rather than a render-time copy.
@@ -729,6 +740,28 @@ export function App(): React.JSX.Element {
     if (Math.abs(projectRef.current.assembly.explodeMm - bounded) <= 0.05) return;
     applyProjectOperation({ kind: "set-assembly-explode", valueMm: bounded });
   }, [applyProjectOperation, assemblyExplodeMaxMm]);
+
+  const previewAssemblyJoint = useCallback((jointId: string, motion: readonly number[]): void => {
+    assemblyJointPreviewRef.current = { jointId, motion };
+    setAssemblyJointPreview({ jointId, motion });
+  }, []);
+
+  const cancelAssemblyJoint = useCallback((): void => {
+    assemblyJointPreviewRef.current = null;
+    setAssemblyJointPreview(null);
+  }, []);
+
+  /** Writes the dragged position as one edit. Without arguments it writes whatever is being previewed, if anything. */
+  const commitAssemblyJoint = useCallback((jointId?: string, motion?: readonly number[]): void => {
+    const pending = jointId !== undefined && motion !== undefined ? { jointId, motion } : assemblyJointPreviewRef.current;
+    cancelAssemblyJoint();
+    if (pending === null) return;
+    const joint = (projectRef.current.assembly.joints ?? []).find((candidate) => candidate.id === pending.jointId);
+    if (joint === undefined || pending.motion.every((value, index) => Math.abs(value - (joint.motion[index] ?? 0)) < 1e-6)) return;
+    applyProjectOperation({ kind: "set-assembly-joint-motion", jointId: pending.jointId, motion: pending.motion });
+  }, [applyProjectOperation, cancelAssemblyJoint]);
+
+  useEffect(() => { cancelAssemblyJoint(); }, [cancelAssemblyJoint, project.id, project.assembly]);
 
   const updateCameraCursor = useCallback((cursor: CameraCursorState): void => {
     const element = cameraCursorRef.current;
@@ -1082,10 +1115,17 @@ export function App(): React.JSX.Element {
     }
     viewport.setGuideSegments([]);
   }, [commandPanel, partPickCandidates]);
+  useEffect(() => { setAssemblyDragFreedom(0); }, [selectedId]);
   // Live preview: the open command panel or Edit Feature dock shows the result of its current values as a ghost, with a drag arrow (usePartPreview.ts).
   const partPreview = usePartPreview({
     viewportRef, project, commandPanel, dock: dockPreviewFor(featureEdit, dockPreview), dockBridge,
     onPanelValue: (fieldId, text) => setCommandPanel((current) => current === null ? current : panelWithValue(current, fieldId, text))
+  });
+  // Declared after the part preview, which takes the arrow down whenever the project changes, so this puts it back.
+  useAssemblyDrag({
+    viewportRef, enabled: project.activeWorkspace === "assembly" && displayedAssembly.explodeMm === 0 && !masterCartOpen && !renderStudioOpen,
+    assembly: displayedAssembly, selectedId, freedomIndex: assemblyDragFreedom, resetOn: [project, commandPanel, dockPreviewFor(featureEdit, dockPreview)],
+    onPreview: previewAssemblyJoint, onCommit: commitAssemblyJoint, onCancel: cancelAssemblyJoint
   });
   useEffect(() => { setSelectedEdges((current) => current.length === 0 ? current : []); }, [project.part.generalBodies]);
   useEffect(() => { setSelectedEdges((current) => (current.length === 0 || current[0]!.bodyId === selectedId ? current : [])); }, [selectedId]);
@@ -5081,7 +5121,7 @@ export function App(): React.JSX.Element {
       {!masterCartOpen && <>
       {project.activeWorkspace === "part" && activeImport === undefined && <PartInspector onGeneralBodyToAssembly={createComponentFromGeneralBody} onGeneralBodyVisibility={(bodyId) => { applyProjectOperation({ kind: "toggle-general-body-visibility", bodyId }); }} onGeneralBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-general-body", bodyId })) setSelectedId(null); }} design={designOf(project)} onEditFeature={editTimelineFeature} part={project.part} model={model} working={status === "working"} bodyColor={viewportState.bodyColor} shadingMode={viewportState.shadingMode} selectedId={selectedId} selectedFace={selectedFace !== null && selectedFace.bodyId === selectedId ? selectedFace.faceIndex : null} onSelectFace={(bodyId, faceIndex) => setSelectedFace(faceIndex === null ? null : { bodyId, faceIndex })} onSelect={setSelectedId} onBodyColor={(color) => viewportRef.current?.setBodyColor(color)} onShadingMode={(mode) => viewportRef.current?.setShadingMode(mode)} onCommit={(parameter, value) => void commitPartParameter(parameter, value)} onInsertIntoAssembly={insertCurrentPartIntoAssembly} onCreatePreviewBody={createPartPreviewBody} onPreviewBodyTransform={(bodyId, translationMm, rotationDeg) => applyProjectOperation({ kind: "set-part-preview-body-transform", bodyId, translationMm, rotationDeg })} onPreviewBodySize={(bodyId, sizeMm, primitiveParams) => applyProjectOperation({ kind: "set-part-preview-body-size", bodyId, sizeMm, ...(primitiveParams === undefined ? {} : { primitiveParams }) })} onPreviewBodyColor={(bodyId, color) => applyProjectOperation({ kind: "set-part-preview-body-color", bodyId, color })} onPreviewBodyVisibility={(bodyId) => applyProjectOperation({ kind: "toggle-part-preview-body-visibility", bodyId })} onPreviewBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-part-preview-body", bodyId })) setSelectedId(null); }} onConstructionReference={handleConstructionReference} />}
       {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} />}
-      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} linkReports={assemblyLinkRows} bodyChoices={assemblyBodyChoices} onRebuildComponents={(componentIds) => applyProjectOperation({ kind: "rebuild-assembly-components", ...(componentIds === undefined ? {} : { componentIds }) })} onLinkComponent={(componentId, bodyId) => applyProjectOperation({ kind: "link-assembly-component", componentId, bodyId })} onUnlinkComponent={(componentId) => applyProjectOperation({ kind: "unlink-assembly-component", componentId })} freedoms={assemblyFreedomRows} jointProblems={assemblyJointProblems} onAddJoint={(joint) => applyProjectOperation({ kind: "add-assembly-joint", joint })} onDeleteJoint={(jointId) => { if (applyProjectOperation({ kind: "delete-assembly-joint", jointId }) && selectedId === jointId) setSelectedId(null); }} onDriveJoint={(jointId, motion) => applyProjectOperation({ kind: "set-assembly-joint-motion", jointId, motion })} onJointLimits={(jointId, limits) => applyProjectOperation({ kind: "set-assembly-joint-limits", jointId, limits })} onRestJoints={() => applyProjectOperation({ kind: "rest-assembly-joints" })} projectRevision={project.revision} clash={assemblyClash} clashRunning={assemblyClashRunning} onRunClash={runAssemblyClash} clearance={assemblyClearanceState} onMeasureClearance={measureAssemblyClearance} />}
+      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} linkReports={assemblyLinkRows} bodyChoices={assemblyBodyChoices} onRebuildComponents={(componentIds) => applyProjectOperation({ kind: "rebuild-assembly-components", ...(componentIds === undefined ? {} : { componentIds }) })} onLinkComponent={(componentId, bodyId) => applyProjectOperation({ kind: "link-assembly-component", componentId, bodyId })} onUnlinkComponent={(componentId) => applyProjectOperation({ kind: "unlink-assembly-component", componentId })} freedoms={assemblyFreedomRows} jointProblems={assemblyJointProblems} onAddJoint={(joint) => applyProjectOperation({ kind: "add-assembly-joint", joint })} onDeleteJoint={(jointId) => { if (applyProjectOperation({ kind: "delete-assembly-joint", jointId }) && selectedId === jointId) setSelectedId(null); }} onDriveJoint={(jointId, motion) => applyProjectOperation({ kind: "set-assembly-joint-motion", jointId, motion })} onPreviewJoint={previewAssemblyJoint} onCommitJoint={commitAssemblyJoint} dragFreedom={assemblyDragFreedom} onDragFreedom={setAssemblyDragFreedom} onJointLimits={(jointId, limits) => applyProjectOperation({ kind: "set-assembly-joint-limits", jointId, limits })} onRestJoints={() => applyProjectOperation({ kind: "rest-assembly-joints" })} projectRevision={project.revision} clash={assemblyClash} clashRunning={assemblyClashRunning} onRunClash={runAssemblyClash} clearance={assemblyClearanceState} onMeasureClearance={measureAssemblyClearance} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
       {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}
       {project.activeWorkspace === "electrical" && <ElectricalWorkspace intent={project.electrical} artifact={electrical} selectedId={selectedId} onSelect={setSelectedId} onTemplate={requestElectricalTemplate} onStandard={(standard) => { if (standard !== project.electrical.standard) applyProjectOperation({ kind: "set-electrical-standard", standard }); else setStatusText(`Electrical symbol basis is already ${standard}.`); }} onInsertComponent={insertElectricalComponent} onMoveComponent={(componentId, position) => { const current = project.electrical.components.find((component) => component.id === componentId)?.position; if (current === undefined || current[0] !== position[0] || current[1] !== position[1]) applyProjectOperation({ kind: "set-electrical-component-position", componentId, position }); }} onDeleteComponent={(componentId) => { if (applyProjectOperation({ kind: "delete-electrical-component", componentId })) setSelectedId(null); }} onAddNet={addElectricalNet} onDeleteNet={(netId) => { if (applyProjectOperation({ kind: "delete-electrical-net", netId })) setSelectedId(null); }} onNotes={(notes) => { if (notes !== project.electrical.notes) applyProjectOperation({ kind: "set-electrical-notes", notes }); }} onPhysicalize={requestElectromechanicalAssembly} onDownload={() => downloadBlob(new Blob([electrical.svg], { type: "image/svg+xml" }), exportFileName(projectRef.current.name, "electrical", "svg"))} />}

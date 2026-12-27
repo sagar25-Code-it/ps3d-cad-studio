@@ -99,6 +99,10 @@ function render(
     onAddJoint: noop,
     onDeleteJoint: noop,
     onDriveJoint: noop,
+    onPreviewJoint: noop,
+    onCommitJoint: noop,
+    dragFreedom: 0,
+    onDragFreedom: noop,
     onJointLimits: noop,
     onRestJoints: noop,
     projectRevision: 7,
@@ -168,7 +172,10 @@ export const assemblyPanelTests: readonly TestCase[] = [
       for (const kind of ["Rigid", "Revolute", "Slider", "Cylindrical", "Planar", "Ball"]) {
         assert(html.includes(`>${kind}<`), `the ${kind} kind is offered`);
       }
-      assert(html.includes("Limit the first freedom"), "a limit can be set as the joint is made");
+      assert(html.includes("Limit: Turn about the joint axis"), "a limit can be set as the joint is made");
+      for (const choice of ["Middle of -X face", "Where it is now (nothing moves)", "World Z", "Child offset X in millimetres"]) {
+        assert(html.includes(choice), `the joint point can be chosen: ${choice}`);
+      }
       assert(html.includes("does not drag the part across the model"), "the help says what creating the joint does");
       assert(html.includes("must not be grounded and must not already be held"), "and what it refuses");
     }

@@ -1,27 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { solveAssemblyMates } from "../../../../packages/workbench-core/src/assembly-solve.js";
 import {
-  ASSEMBLY_JOINT_KINDS,
   TEMPLATE_PLATE_BODY_ID,
-  applyPose,
   describeMateKind,
-  invertPose,
-  jointFreedoms,
   masterCartTemplate,
-  poseOfPlacement,
   type AssemblyIntent,
   type AssemblyJoint,
-  type AssemblyJointKind,
   type AssemblyJointLimit,
   type AssemblyMate,
   type AssemblyTemplateId,
   type ComponentFreedomReport,
   type ComponentLinkReport,
-  type JointProblem,
-  type Vec3
+  type JointProblem
 } from "../../../../packages/workbench-core/src/index.js";
 import type { ClashReport, ClearanceMeasurement, InterferenceCandidate } from "../../../../packages/workbench-geometry/src/index.js";
 import { CapabilityBadge } from "../ui/CapabilityBadge.js";
+import { JointBuilder, JointList } from "./AssemblyJointPanels.js";
 
 /** The exact clash result together with the project revision it was measured at, so a stale answer can say so. */
 export interface AssemblyClashState {
@@ -62,6 +56,10 @@ interface AssemblyInspectorProps {
   readonly onAddJoint: (joint: AssemblyJoint) => void;
   readonly onDeleteJoint: (jointId: string) => void;
   readonly onDriveJoint: (jointId: string, motion: readonly number[]) => void;
+  readonly onPreviewJoint: (jointId: string, motion: readonly number[]) => void;
+  readonly onCommitJoint: () => void;
+  readonly dragFreedom: number;
+  readonly onDragFreedom: (index: number) => void;
   readonly onJointLimits: (jointId: string, limits: readonly (AssemblyJointLimit | null)[]) => void;
   readonly onRestJoints: () => void;
   readonly projectRevision: number;
@@ -72,11 +70,6 @@ interface AssemblyInspectorProps {
   readonly onMeasureClearance: (firstId: string, secondId: string) => void;
 }
 
-/** The widest a freedom may be dragged when the user has set no limit on it: a full turn, or a metre of travel. */
-function freedomRange(unit: "deg" | "mm"): number {
-  return unit === "deg" ? 180 : 1000;
-}
-
 export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Element {
   const selected = props.assembly.components.find((component) => component.id === props.selectedId);
   const [position, setPosition] = useState<[number, number, number]>([0, 0, 0]);
@@ -85,12 +78,6 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
   const [mateTargetId, setMateTargetId] = useState("");
   const [mateValueMm, setMateValueMm] = useState(25);
   const [mateValueDeg, setMateValueDeg] = useState(30);
-  const [jointKind, setJointKind] = useState<AssemblyJointKind>("revolute");
-  const [jointChildId, setJointChildId] = useState("");
-  const [jointAxis, setJointAxis] = useState<"x" | "y" | "z">("z");
-  const [jointLimited, setJointLimited] = useState(false);
-  const [jointMinimum, setJointMinimum] = useState(0);
-  const [jointMaximum, setJointMaximum] = useState(90);
   const [clearanceTargetId, setClearanceTargetId] = useState("");
   const [linkBodyId, setLinkBodyId] = useState("");
   useEffect(() => {
@@ -108,10 +95,6 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
     setMateTargetId(mateTargets[0]?.id ?? "");
   }, [mateTargetId, mateTargets.map((component) => component.id).join("|")]);
   useEffect(() => {
-    if (mateTargets.some((component) => component.id === jointChildId)) return;
-    setJointChildId(mateTargets[0]?.id ?? "");
-  }, [jointChildId, mateTargets.map((component) => component.id).join("|")]);
-  useEffect(() => {
     if (mateTargets.some((component) => component.id === clearanceTargetId)) return;
     setClearanceTargetId(mateTargets[0]?.id ?? "");
   }, [clearanceTargetId, mateTargets.map((component) => component.id).join("|")]);
@@ -124,8 +107,6 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
     setLinkBodyId(likelyBodyId);
   }, [selected?.id, likelyBodyId]);
 
-  const joints = props.assembly.joints ?? [];
-  const jointFreedomList = jointFreedoms(jointKind);
   // Components with nothing to follow are left out, so a container's 200 primitives do not bury the linked ones.
   const hasPlate = props.bodyChoices.some((body) => body.id === TEMPLATE_PLATE_BODY_ID);
   const linkRows = props.linkReports.filter((row) => {
@@ -138,14 +119,6 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
   const overConstrained = props.freedoms.filter((row) => row.state === "over-constrained");
   const clashStale = props.clash !== undefined && props.clash.revision !== props.projectRevision;
   const clearanceStale = props.clearance !== undefined && props.clearance.revision !== props.projectRevision;
-  // A joint created on the selected component puts the child's own origin where it is now, in the parent's frame, so
-  // making the joint does not drag the part across the model; the orientation still comes from the two joint axes.
-  const jointOriginInParent = (): Vec3 => {
-    const child = props.assembly.components.find((component) => component.id === jointChildId);
-    if (selected === undefined || child === undefined) return [0, 0, 0];
-    return applyPose(invertPose(poseOfPlacement({ translationMm: selected.translationMm, rotationDeg: selected.rotationDeg })), child.translationMm);
-  };
-  const axisDirection = (axis: "x" | "y" | "z"): Vec3 => axis === "x" ? [1, 0, 0] : axis === "y" ? [0, 1, 0] : [0, 0, 1];
 
   return <aside className="inspector-panel" aria-label="Assembly inspector">
     <div className="inspector-title"><div><p>Assembly intent</p><h2>{props.assembly.name}</h2></div><CapabilityBadge level="preview" /></div>
@@ -210,69 +183,8 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
         <button onClick={() => props.onUnlinkComponent(selected.id)}>Unlink</button>
       </div>}
     </section>
-    <section className="inspector-section" data-testid="assembly-joint-builder"><header><strong>Create joint</strong><span>6 DOF</span></header>
-      {selected === undefined ? <p className="empty-copy">Select the parent component in the canvas or browser.</p> : mateTargets.length === 0 ? <p className="empty-copy">A joint needs a second component. Insert one first.</p> : <div className="mate-builder">
-        <label><span>Parent</span><output>{selected.name}</output></label>
-        <label><span>Child</span><select value={jointChildId} onChange={(event) => setJointChildId(event.target.value)}>{mateTargets.map((component) => <option key={component.id} value={component.id}>{component.name}</option>)}</select></label>
-        <label><span>Kind</span><select value={jointKind} onChange={(event) => setJointKind(event.target.value as AssemblyJointKind)}>{ASSEMBLY_JOINT_KINDS.map((kind) => <option key={kind} value={kind}>{kind.slice(0, 1).toUpperCase()}{kind.slice(1)}</option>)}</select></label>
-        {jointKind !== "rigid" && <label><span>Axis</span><select value={jointAxis} onChange={(event) => setJointAxis(event.target.value as "x" | "y" | "z")}><option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option></select></label>}
-        {jointFreedomList.length > 0 && <label className="checkbox-row"><input type="checkbox" checked={jointLimited} onChange={(event) => setJointLimited(event.target.checked)} /><span>Limit the first freedom</span></label>}
-        {jointLimited && jointFreedomList[0] !== undefined && <div className="joint-limit-fields">
-          <label><span>Min · {jointFreedomList[0].unit}</span><input aria-label={`Joint minimum in ${jointFreedomList[0].unit}`} type="number" step="0.5" value={jointMinimum} onChange={(event) => setJointMinimum(Number(event.target.value))} /></label>
-          <label><span>Max · {jointFreedomList[0].unit}</span><input aria-label={`Joint maximum in ${jointFreedomList[0].unit}`} type="number" step="0.5" value={jointMaximum} onChange={(event) => setJointMaximum(Number(event.target.value))} /></label>
-        </div>}
-        <button className="primary" disabled={jointChildId.length === 0 || (jointLimited && jointMaximum < jointMinimum)} onClick={() => {
-          const child = mateTargets.find((component) => component.id === jointChildId);
-          const axis = axisDirection(jointAxis);
-          const rest = Math.min(Math.max(0, jointMinimum), jointMaximum);
-          props.onAddJoint({
-            id: `joint:user-${crypto.randomUUID()}`,
-            name: `${selected.name} / ${child?.name ?? "component"} ${jointKind}`.slice(0, 120),
-            kind: jointKind,
-            componentIds: [selected.id, jointChildId],
-            first: { pointMm: jointOriginInParent(), axisDirection: axis },
-            second: { pointMm: [0, 0, 0], axisDirection: axis },
-            motion: jointFreedomList.map(() => 0),
-            ...(jointLimited && jointFreedomList.length > 0 ? { limits: jointFreedomList.map((_freedom, index) => index === 0 ? { minimum: jointMinimum, maximum: jointMaximum, rest } : null) } : {})
-          });
-        }}>Create joint</button>
-        <small>The joint origin starts where the child already is, so creating it does not drag the part across the model; the child then takes the parent{"\u2019"}s orientation turned by the joint axes. A rigid joint leaves no freedom; revolute one turn; slider one travel; cylindrical a turn and a travel; planar two travels and a turn; ball three turns. The child must not be grounded and must not already be held by another joint.</small>
-      </div>}
-    </section>
-    {(joints.length > 0 || props.jointProblems.length > 0) && <section className="inspector-section" data-testid="assembly-joints"><header><strong>Joints</strong><span>{joints.length}</span></header>
-      <button className="palette-action" disabled={joints.length === 0} onClick={props.onRestJoints}>Put every joint back to rest</button>
-      <div className="joint-list">{joints.map((joint) => {
-        const freedomsOfJoint = jointFreedoms(joint.kind);
-        const parentName = props.assembly.components.find((component) => component.id === joint.componentIds[0])?.name ?? joint.componentIds[0];
-        const childName = props.assembly.components.find((component) => component.id === joint.componentIds[1])?.name ?? joint.componentIds[1];
-        return <div key={joint.id} className="joint-record">
-          <div className="joint-record-head">
-            <button onClick={() => props.onSelect(joint.id === props.selectedId ? null : joint.id)} className={joint.id === props.selectedId ? "selected" : ""}><span><strong>{joint.name}</strong><small>{joint.kind} · {parentName} → {childName}</small></span></button>
-            <button className="mate-delete" onClick={() => props.onDeleteJoint(joint.id)} aria-label={`Delete ${joint.name}`}>×</button>
-          </div>
-          {freedomsOfJoint.map((freedom, index) => {
-            const limit = joint.limits?.[index] ?? null;
-            const low = limit === null ? -freedomRange(freedom.unit) : limit.minimum;
-            const high = limit === null ? freedomRange(freedom.unit) : limit.maximum;
-            return <label key={freedom.label} className="joint-drive">
-              <span>{freedom.label}</span>
-              <input
-                aria-label={`${joint.name}: ${freedom.label} in ${freedom.unit === "deg" ? "degrees" : "millimetres"}`}
-                type="range"
-                min={low}
-                max={high}
-                step={freedom.unit === "deg" ? 0.5 : 0.1}
-                value={joint.motion[index] ?? 0}
-                onChange={(event) => props.onDriveJoint(joint.id, joint.motion.map((value, position) => position === index ? Number(event.target.value) : value))}
-              />
-              <output>{(joint.motion[index] ?? 0).toFixed(1)} {freedom.unit}{limit === null ? "" : ` · ${limit.minimum} to ${limit.maximum}`}</output>
-              <button className="palette-action" onClick={() => props.onJointLimits(joint.id, freedomsOfJoint.map((_entry, position) => position === index ? (limit === null ? { minimum: Math.min(0, joint.motion[index] ?? 0), maximum: Math.max(0, joint.motion[index] ?? 0), rest: joint.motion[index] ?? 0 } : null) : (joint.limits?.[position] ?? null)))}>{limit === null ? "Limit to here" : "Remove limit"}</button>
-            </label>;
-          })}
-        </div>;
-      })}</div>
-      {props.jointProblems.map((problem) => <p key={problem.jointId + problem.kind} className="joint-problem">{problem.message}</p>)}
-    </section>}
+    <JointBuilder parent={selected} others={mateTargets} onAddJoint={props.onAddJoint} />
+    <JointList assembly={props.assembly} selectedId={props.selectedId} problems={props.jointProblems} dragFreedom={props.dragFreedom} onSelect={props.onSelect} onDragFreedom={props.onDragFreedom} onPreviewJoint={props.onPreviewJoint} onCommitJoint={props.onCommitJoint} onDriveJoint={props.onDriveJoint} onJointLimits={props.onJointLimits} onDeleteJoint={props.onDeleteJoint} onRestJoints={props.onRestJoints} />
     <section className="inspector-section" data-testid="assembly-freedoms"><header><strong>Degrees of freedom</strong><span>{overConstrained.length === 0 ? "none over-constrained" : `${overConstrained.length} over-constrained`}</span></header>
       <div className="freedom-list">{props.freedoms.map((row) => <div key={row.componentId} className={`freedom-row ${row.state}`}><button onClick={() => props.onSelect(row.componentId === props.selectedId ? null : row.componentId)} className={row.componentId === props.selectedId ? "selected" : ""}><span><strong>{row.componentName}</strong><small>{row.translation} of 3 directions · {row.rotation} of 3 turns · {row.state.replaceAll("-", " ")}</small></span></button></div>)}</div>
       {selected !== undefined && <p className="freedom-explanation">{props.freedoms.find((row) => row.componentId === selected.id)?.explanation ?? ""}</p>}
@@ -284,7 +196,7 @@ export function AssemblyInspector(props: AssemblyInspectorProps): React.JSX.Elem
         {clashStale && <p className="stale-note">The assembly changed after this scan. Run it again before relying on the numbers.</p>}
         {props.clash.report.pairs.length === 0 && <p>No pair of visible bodies interferes or touches at a {props.clash.report.toleranceMm} mm tolerance.</p>}
         {props.clash.report.pairs.map((pair) => <p key={pair.componentIds.join("|")} className={pair.state}>
-          <strong>{pair.componentNames.join(" / ")}</strong> {pair.state === "interfering" ? `interfere${pair.penetrationMeasured ? ` by ${pair.penetrationMm.toFixed(3)} mm` : " (the overlap is a sliver thinner than the triangles can measure, so no depth is reported)"}` : `touch, ${pair.separationMm === 0 ? "exactly" : `within ${pair.separationMm.toFixed(4)} mm`}`} at ({pair.contactPointMm.map((value) => value.toFixed(1)).join(", ")}) mm{pair.containment === "none" ? "" : pair.containment === "first-inside-second" ? `; ${pair.componentNames[0]} is wholly inside ${pair.componentNames[1]}` : `; ${pair.componentNames[1]} is wholly inside ${pair.componentNames[0]}`}.
+          <button className="clash-pair" title="Select the first component of this pair" onClick={() => props.onSelect(pair.componentIds[0])}><strong>{pair.componentNames.join(" / ")}</strong></button> {pair.state === "interfering" ? `interfere${pair.penetrationMeasured ? ` by ${pair.penetrationMm.toFixed(3)} mm` : " (the overlap is a sliver thinner than the triangles can measure, so no depth is reported)"}` : `touch, ${pair.separationMm === 0 ? "exactly" : `within ${pair.separationMm.toFixed(4)} mm`}`} at ({pair.contactPointMm.map((value) => value.toFixed(1)).join(", ")}) mm{pair.containment === "none" ? "" : pair.containment === "first-inside-second" ? `; ${pair.componentNames[0]} is wholly inside ${pair.componentNames[1]}` : `; ${pair.componentNames[1]} is wholly inside ${pair.componentNames[0]}`}.
         </p>)}
         {props.clash.report.truncated && <p className="stale-note">The pair list stopped at its cap, so this is not the whole picture.</p>}
         <small className="property-help">Measured: {props.clash.report.componentsTested} bodies, {props.clash.report.trianglesTested.toLocaleString("en-GB")} triangles, {props.clash.report.pairsTested} pairs ({props.clash.report.pairsSkippedByBounds} separated by their bounding boxes alone, {props.clash.report.pairsClear} clear after the exact test), {props.clash.report.triangleTests.toLocaleString("en-GB")} triangle-against-triangle tests, {props.clash.elapsedMs} ms.</small>
