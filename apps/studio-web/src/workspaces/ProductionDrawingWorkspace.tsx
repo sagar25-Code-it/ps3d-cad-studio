@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DRAWING_LETTERS,
   DRAWING_LIMITS,
@@ -22,6 +22,9 @@ import { GeneralToleranceSection, TitleBlockSections, type DrawingWorkspaceProps
 const SCALES: readonly number[] = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
 const SIDE_NAMES: Readonly<Record<string, string>> = { front: "Front", rear: "Rear", top: "Top", bottom: "Bottom", left: "Left", right: "Right" };
 
+/** What the length boxes start with, in the project's display unit. */
+const LENGTH_DEFAULTS = { mm: { radius: "8", zone: "0.1" }, in: { radius: "0.3", zone: "0.004" } } as const;
+
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
 const numberOf = (text: string): number | undefined => text.trim() !== "" && Number.isFinite(Number(text)) ? Number(text) : undefined;
 
@@ -42,17 +45,25 @@ export function ProductionDrawingWorkspace(props: DrawingWorkspaceProps & { read
   const [sectionAt, setSectionAt] = useState("0");
   const [detailX, setDetailX] = useState("0");
   const [detailY, setDetailY] = useState("0");
-  const [detailRadius, setDetailRadius] = useState("8");
+  const [detailRadius, setDetailRadius] = useState<string>(LENGTH_DEFAULTS[unit].radius);
   const [detailEnlargement, setDetailEnlargement] = useState("2");
   const [picking, setPicking] = useState(false);
   const [faceIndex, setFaceIndex] = useState(0);
   const [datumFeature, setDatumFeature] = useState("");
   const [characteristic, setCharacteristic] = useState<GdtCharacteristic>("flatness");
   const [frameFeature, setFrameFeature] = useState("");
-  const [zoneWidth, setZoneWidth] = useState(unit === "in" ? "0.004" : "0.1");
+  const [zoneWidth, setZoneWidth] = useState<string>(LENGTH_DEFAULTS[unit].zone);
   const [diametral, setDiametral] = useState(false);
   const [material, setMaterial] = useState<"none" | MaterialCondition>("none");
   const [references, setReferences] = useState<readonly [string, string, string]>(["", "", ""]);
+  // A number left in a box would mean something else after the display unit changes, so the boxes start again.
+  useEffect(() => {
+    setDetailRadius(LENGTH_DEFAULTS[unit].radius);
+    setZoneWidth(LENGTH_DEFAULTS[unit].zone);
+    setSectionAt("0");
+    setDetailX("0");
+    setDetailY("0");
+  }, [unit]);
 
   const change = (patch: Partial<ProductionDrawing>, label: string): void => {
     const next: ProductionDrawing = { ...drawing, ...patch };

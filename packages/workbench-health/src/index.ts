@@ -1,9 +1,12 @@
 import {
   WORKBENCH_CAPABILITIES,
   auditCapacity,
+  defaultProductionDrawing,
+  drawingSheetModeOf,
   electricalSignature,
   validateWorkbenchProject,
   type CapabilityLevel,
+  type ProductionDrawing,
   type WorkbenchProject,
   type WorkbenchResult,
   type WorkspaceId
@@ -118,12 +121,18 @@ export function buildDesignHealthReport(project: WorkbenchProject): DesignHealth
   else if (project.surface.uSegments < 12 || project.surface.vSegments < 12 || surface.metrics.maximumNormalVariationDeg > 75) add(finding("health:surface-resolution", "surface", "warning", "Surface requires visual-quality review", "The patch is coarse or has high normal variation for a presentation-quality surface.", "Increase U/V segmentation or reduce crown and twist while checking the shape visually.", [project.surface.id], `${project.surface.uSegments} × ${project.surface.vSegments} segments · ${round(surface.metrics.maximumNormalVariationDeg)}° max normal variation`));
   add(finding("health:surface-open-boundary", "surface", "info", "Surface remains an open tessellated patch", "The current surface is not a trimmed, stitched, watertight, or exact NURBS body.", "Use it as a design-study surface only until an exact surfacing kernel is qualified.", [project.surface.id], `${surface.metrics.boundaryEdges} boundary edges · ${surface.metrics.triangles} triangles`));
 
+  // The plate sheet and a production drawing of the model are different documents; each is reviewed for what it holds.
+  const production = productionDrawingOf(project);
   const drawing = createAutomaticDrawingPlan(project.part, project.drawing);
-  if (drawing.views.length < 3) add(finding("health:drawing-view-coverage", "drawing", "warning", "Drawing view coverage is limited", "Fewer than three orthographic views are present on the current sheet.", "Select the automatic four-view or orthographic three-view preset when additional views are necessary.", [project.drawing.id], `${drawing.views.length} views`));
+  if (production === undefined) {
+    if (drawing.views.length < 3) add(finding("health:drawing-view-coverage", "drawing", "warning", "Drawing view coverage is limited", "Fewer than three orthographic views are present on the current sheet.", "Select the automatic four-view or orthographic three-view preset when additional views are necessary.", [project.drawing.id], `${drawing.views.length} views`));
+  } else if (production.projected.length + production.sections.length + production.auxiliaries.length === 0) {
+    add(finding("health:drawing-view-coverage", "drawing", "warning", "Drawing view coverage is limited", "The sheet has a base view and no projected, section or auxiliary view.", "Add the views needed to define the shape under Sheet and views in the Drawing workspace.", [project.drawing.id], "1 orthographic view"));
+  }
   if (project.drawing.showDimensions !== true) add(finding("health:drawing-dimensions-hidden", "drawing", "warning", "Drawing dimensions are hidden", "The generated sheet contains no selected model dimensions.", "Enable dimensions and review every displayed value and tolerance before release.", [project.drawing.id], "dimensions disabled"));
-  if ((project.drawing.showGdt ?? false) && (project.drawing.datumScheme ?? "none") === "none") add(finding("health:drawing-gdt-datum", "drawing", "warning", "GD&T has no datum scheme", "Geometric controls are enabled without an explicit datum reference frame.", "Choose the bounded 3-2-1 datum scheme or disable datum-dependent controls.", [project.drawing.id], `${drawing.gdtFrames.length} GD&T frames`));
+  if (production === undefined && (project.drawing.showGdt ?? false) && (project.drawing.datumScheme ?? "none") === "none") add(finding("health:drawing-gdt-datum", "drawing", "warning", "GD&T has no datum scheme", "Geometric controls are enabled without an explicit datum reference frame.", "Choose the bounded 3-2-1 datum scheme or disable datum-dependent controls.", [project.drawing.id], `${drawing.gdtFrames.length} GD&T frames`));
   const linearTolerance = project.drawing.generalToleranceLinearMm ?? 0.2;
-  if (linearTolerance >= project.part.thicknessMm / 2) add(finding("health:drawing-tolerance-scale", "drawing", "warning", "General tolerance is large relative to thickness", "The sheet-wide linear tolerance is at least half of the current part thickness.", "Review functional intent and apply explicit feature tolerances where the general value is inappropriate.", [project.drawing.id, project.part.id], `±${linearTolerance} mm general · ${project.part.thicknessMm} mm thickness`));
+  if (production === undefined && linearTolerance >= project.part.thicknessMm / 2) add(finding("health:drawing-tolerance-scale", "drawing", "warning", "General tolerance is large relative to thickness", "The sheet-wide linear tolerance is at least half of the current part thickness.", "Review functional intent and apply explicit feature tolerances where the general value is inappropriate.", [project.drawing.id, project.part.id], `±${linearTolerance} mm general · ${project.part.thicknessMm} mm thickness`));
 
   const electrical = createElectricalSchematic(project.electrical);
   for (const issue of electrical.erc.issues) add(finding(`health:${issue.id}`, "electrical", issue.severity, issue.severity === "error" ? "Electrical rule error" : "Electrical rule review", issue.message, issue.recovery, issue.relatedIds, `${project.electrical.standard} structural ERC`));
@@ -171,9 +180,7 @@ function buildDependencies(project: WorkbenchProject): readonly WorkbenchDepende
   const electricalCurrent = source !== undefined && source.status === "current" && source.electricalSignature === electricalSignature(project.electrical);
   const records: WorkbenchDependencyRecord[] = [
     dependency("dependency:sketch-part", "sketch", "part", "detached", "detached", "Independent intent", "The current Part parameters are not regenerated from Sketch geometry."),
-    dependency("dependency:part-drawing", "part", "drawing", "associative", "current", "Associative drawing source", "Drawing views and selected dimensions are regenerated from the current Part intent."),
-    dependency("dependency:surface-drawing", "surface", "drawing", "detached", "detached", "Surface not on drawing", "The Drawing generator does not currently consume Surface geometry."),
-    dependency("dependency:assembly-drawing", "assembly", "drawing", "detached", "detached", "Assembly not on drawing", "The Drawing generator does not currently create assembly views, balloons, or a parts list."),
+    ...drawingDependencies(project),
     dependency("dependency:vehicle-drawing", "vehicle", "drawing", "detached", "detached", "Vehicle not on drawing", "Vehicle hardpoints and geometry are not currently projected onto a drawing sheet."),
     dependency("dependency:sketch-automate", "sketch", "automate", "snapshot", "current", "Caller-supplied snapshot", "AI tools receive the complete validated project snapshot supplied by the caller."),
     dependency("dependency:drawing-automate", "drawing", "automate", "snapshot", "current", "Caller-supplied snapshot", "AI tools receive current drawing settings as structured project state."),
@@ -183,6 +190,26 @@ function buildDependencies(project: WorkbenchProject): readonly WorkbenchDepende
     ? dependency("dependency:electrical-assembly", "electrical", "assembly", "detached", "detached", "No physical trace", "No reviewed circuit-to-3D candidate has been applied to the Assembly.")
     : dependency("dependency:electrical-assembly", "electrical", "assembly", "trace-linked", electricalCurrent ? "current" : "stale", "ECAD ↔ MCAD trace", electricalCurrent ? "The Assembly records the current schematic signature and generic catalog revision." : "The Assembly source record does not match the current schematic signature."));
   return records;
+}
+
+/** The production drawing the project shows, or undefined while it shows the built-in plate sheet. */
+function productionDrawingOf(project: WorkbenchProject): ProductionDrawing | undefined {
+  return drawingSheetModeOf(project) === "production" ? project.drawing.production ?? defaultProductionDrawing(project, project.drawing) : undefined;
+}
+
+/** What the sheet on screen is drawn from; the other sources are not on it until they are chosen. */
+function drawingDependencies(project: WorkbenchProject): readonly WorkbenchDependencyRecord[] {
+  const production = productionDrawingOf(project);
+  const assembly = production?.source.kind === "assembly";
+  return [
+    assembly
+      ? dependency("dependency:part-drawing", "part", "drawing", "detached", "detached", "Part not on this drawing", "The sheet draws the assembly. Choose the part under Draw in the Drawing workspace to draw it.")
+      : dependency("dependency:part-drawing", "part", "drawing", "associative", "current", "Associative drawing source", production === undefined ? "Drawing views and selected dimensions are regenerated from the current Part intent." : "Views and dimensions are computed from the meshes of the model as it is now."),
+    dependency("dependency:surface-drawing", "surface", "drawing", "detached", "detached", "Surface not on drawing", "The Drawing generator does not currently consume Surface geometry."),
+    assembly
+      ? dependency("dependency:assembly-drawing", "assembly", "drawing", "associative", "current", "Assembly drawing", "Views, balloons and the parts list are computed from the visible components as they are now.")
+      : dependency("dependency:assembly-drawing", "assembly", "drawing", "detached", "detached", "Assembly not on this drawing", "Choose the assembly under Draw in the Drawing workspace for its views, balloons and parts list.")
+  ];
 }
 
 function dependency(id: string, from: WorkspaceId, to: WorkspaceId, mode: AssociativityMode, status: DependencyStatus, label: string, detail: string): WorkbenchDependencyRecord {
@@ -234,7 +261,12 @@ function metricsFor(
     case "part": return { widthMm: project.part.widthMm, heightMm: project.part.heightMm, thicknessMm: project.part.thicknessMm, holeDiameterMm: project.part.holeDiameterMm, ...timelineMetrics(project) };
     case "assembly": return { components: project.assembly.components.length, mates: project.assembly.mates.length, interferences: derived.interferences.length, ecadTrace: project.assembly.electromechanicalSource?.status ?? "none" };
     case "surface": return { mode: project.surface.mode, triangles: derived.surface.metrics.triangles, areaSquareMm: round(derived.surface.metrics.approximateAreaSquareMm), boundaryEdges: derived.surface.metrics.boundaryEdges };
-    case "drawing": return { views: derived.drawing.views.length, dimensions: derived.drawing.dimensions.length, gdtFrames: derived.drawing.gdtFrames.length, draftingStandard: derived.drawing.draftingStandard };
+    case "drawing": {
+      const production = productionDrawingOf(project);
+      if (production === undefined) return { views: derived.drawing.views.length, dimensions: derived.drawing.dimensions.length, gdtFrames: derived.drawing.gdtFrames.length, draftingStandard: derived.drawing.draftingStandard };
+      const views = 1 + production.projected.length + (production.isometric ? 1 : 0) + production.sections.length + production.details.length + production.auxiliaries.length;
+      return { views, datums: production.datums.length, gdtFrames: production.frames.length, draftingStandard: derived.drawing.draftingStandard };
+    }
     case "electrical": return { components: derived.electrical.componentCount, nets: derived.electrical.netCount, ercStatus: derived.electrical.erc.status, ercErrors: derived.electrical.erc.errors, ercWarnings: derived.electrical.erc.warnings };
     case "vehicle": return { template: project.vehicle.template, state: project.vehicle.state, hardpoints: derived.vehicle.geometry.hardpoints.length, geometryChecks: derived.vehicle.geometry.checks.length, analysisStatus: derived.vehicle.analysis.status };
     case "automate": return { revision: project.revision, auditEntries: project.audit.length, stateOwnership: "caller" };

@@ -10,6 +10,7 @@ import {
   type WorkbenchProject
 } from "../packages/workbench-core/src/index.js";
 import { PS3D_AI_COMMAND_RECIPES, projectSummary } from "../packages/workbench-mcp/src/index.js";
+import { buildDesignHealthReport } from "../packages/workbench-health/src/index.js";
 import { boxMesh } from "../packages/workbench-geometry/src/primitive-meshes.js";
 import { assert, equal, type TestCase } from "./test-kit.js";
 import { message, pipelineApply, pipelineRun } from "./pipeline-kit.js";
@@ -148,6 +149,23 @@ export const drawingDocumentTests: readonly TestCase[] = [
       equal(applied.value.project.drawing.production?.frames.length, 1, "with its control");
       const summary = projectSummary(applied.value.project) as { readonly drawing: { readonly mode: string } };
       equal(summary.drawing.mode, "production", "and inspection says which sheet the project shows");
+    }
+  },
+  {
+    name: "Saved drawing: design health reviews the sheet the project shows",
+    run: () => {
+      const link = (project: WorkbenchProject, id: string) => buildDesignHealthReport(project).dependencies.find((dependency) => dependency.id === id)!;
+      const part = projectWithBody();
+      equal(link(part, "dependency:part-drawing").mode, "associative", "the part is on its drawing");
+      equal(link(part, "dependency:assembly-drawing").mode, "detached", "the assembly is not");
+      assert(!link(part, "dependency:assembly-drawing").detail.includes("does not currently create"), "and nothing claims it cannot be");
+      const project = createWorkbenchProject("project:drawing-health");
+      const assembly = pipelineRun(project, { kind: "set-drawing-production", production: { ...defaultProductionDrawing(project, project.drawing), source: { kind: "assembly" }, projected: [] } });
+      equal(link(assembly, "dependency:assembly-drawing").mode, "associative", "an assembly drawing follows the assembly");
+      equal(link(assembly, "dependency:part-drawing").mode, "detached", "and does not claim the part");
+      // The unconnected sources are listed as dependency notes of their own; these are the reviews of the sheet.
+      const findings = buildDesignHealthReport(assembly).findings.filter((finding) => finding.workspace === "drawing" && !finding.id.startsWith("health:dependency:")).map((finding) => finding.id);
+      equal(findings.join(" "), "health:drawing-view-coverage", "a base view alone is pointed out, with no plate datum warning");
     }
   }
 ];
