@@ -97,6 +97,7 @@ import { drawingViewTests } from "./drawing-views.test.js";
 import { drawingGdtTests } from "./drawing-gdt.test.js";
 import { drawingSheetTests } from "./drawing-sheet.test.js";
 import { drawingDimensionTests } from "./drawing-dimensions.test.js";
+import { drawingDocumentTests } from "./drawing-document.test.js";
 import { workbenchGeometryTests } from "./workbench-geometry.test.js";
 import { workbenchMcpTests } from "./workbench-mcp.test.js";
 import { workbenchTemplateTests } from "./workbench-templates.test.js";
@@ -359,6 +360,7 @@ const tests: readonly TestCase[] = [
   ...drawingGdtTests,
   ...drawingSheetTests,
   ...drawingDimensionTests,
+  ...drawingDocumentTests,
   ...workbenchTemplateTests,
   ...workbenchElectricalTests,
   ...workbenchElectromechanicalTests,

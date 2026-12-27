@@ -4,6 +4,7 @@ import type { SheetBendTable } from "./sheet-features.js";
 import type { SketchObjectsEdit, SketchPatternObject, SketchProjectionObject, SketchTextObject, SketchUnderlay } from "./sketch-objects.js";
 import type { SketchPlaneConvention, SketchPlaneConventionRequest } from "./plane-convention.js";
 import type { ReferenceSpec } from "./reference-feature.js";
+import type { ProductionDrawing } from "./drawing-document.js";
 
 export const WORKBENCH_FORMAT = "ps3d-workbench-project" as const;
 export const WORKBENCH_SCHEMA_VERSION = 1 as const;
@@ -1240,6 +1241,11 @@ export interface DrawingSettings {
   readonly checkedBy?: string;
   readonly approvedBy?: string;
   readonly organization?: string;
+  /**
+   * The saved production drawing (drawing-document.ts). Null means the centred-bore plate sheet was chosen; absent, as in
+   * every older project, the sheet follows what the part holds (drawingSheetModeOf).
+   */
+  readonly production?: ProductionDrawing | null;
 }
 
 export interface OperationAuditEntry {
@@ -1853,6 +1859,8 @@ export type WorkbenchOperation = OperationEnvelope & (
   | { readonly kind: "set-drawing-gdt-specification"; readonly positionMm: number; readonly flatnessMm: number; readonly perpendicularityMm: number }
   | { readonly kind: "set-drawing-general-tolerance"; readonly linearMm: number; readonly angularDeg: number }
   | { readonly kind: "set-drawing-notes"; readonly notes: string }
+  /** Replaces the production drawing as one undoable step; the label is the sentence the history shows. */
+  | { readonly kind: "set-drawing-production"; readonly production: ProductionDrawing | null; readonly label?: string }
   | {
       readonly kind: "set-drawing-title-block";
       readonly drawingNumber: string;
@@ -1911,7 +1919,7 @@ export const WORKBENCH_OPERATION_KINDS = [
   "toggle-component-visibility", "add-assembly-mate", "delete-assembly-mate", "solve-assembly-mates", "set-surface-mode", "set-surface-parameter", "apply-surface-preset", "set-drawing-sheet", "set-drawing-projection",
   "set-drawing-scale", "set-drawing-dimensions", "set-drawing-view-preset", "set-drawing-display-style", "set-drawing-section-view",
   "set-drawing-drafting-standard", "set-drawing-gdt", "set-drawing-datum-scheme", "set-drawing-gdt-specification",
-  "set-drawing-general-tolerance", "set-drawing-notes", "set-drawing-title-block", "apply-electrical-template", "set-electrical-standard",
+  "set-drawing-general-tolerance", "set-drawing-notes", "set-drawing-title-block", "set-drawing-production", "apply-electrical-template", "set-electrical-standard",
   "set-electrical-component-position", "add-electrical-component", "delete-electrical-component", "add-electrical-net",
   "delete-electrical-net", "set-electrical-notes", "apply-vehicle-template", "set-vehicle-parameter",
   "set-vehicle-evidence-status", "set-vehicle-simulation-state", "toggle-vehicle-layer", "generate-electromechanical-realization"

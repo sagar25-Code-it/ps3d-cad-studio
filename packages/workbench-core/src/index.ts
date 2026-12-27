@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./drawing-document.js";
 export * from "./capabilities.js";
 export * from "./commands.js";
 export * from "./reference-command-terms.js";
