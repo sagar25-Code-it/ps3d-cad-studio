@@ -103,6 +103,24 @@ export interface ClashBody {
 }
 
 /**
+ * The bounds of a component's drawn geometry in its own local frame: what its faces and middle are for placing a joint
+ * point. Undefined for a component that has no triangles.
+ */
+export function componentLocalBounds(component: ComponentInstance): { readonly min: Vec3; readonly max: Vec3 } | undefined {
+  const soup = componentTriangleSoup({ ...component, translationMm: [0, 0, 0], rotationDeg: [0, 0, 0] }, 0);
+  if (soup === undefined || soup.positionsMm.length < 3) return undefined;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let index = 0; index + 2 < soup.positionsMm.length; index += 3) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      min[axis] = Math.min(min[axis]!, soup.positionsMm[index + axis]!);
+      max[axis] = Math.max(max[axis]!, soup.positionsMm[index + axis]!);
+    }
+  }
+  return { min, max };
+}
+
+/**
  * The world triangles of one component, at the assembly's current exploded distance.
  *
  * The triangles come from the very primitive the viewport renders, so the clash check and the picture agree. A
@@ -203,11 +221,11 @@ function sphereSoup(radiusMm: number, widthSegments: number, heightSegments: num
   return { positionsMm, indices };
 }
 
-/** Every visible component of an assembly, ready for testing. */
-export function assemblyClashBodies(assembly: AssemblyIntent): readonly ClashBody[] {
+/** Every visible component of an assembly (or only the named ones), ready for testing. */
+export function assemblyClashBodies(assembly: AssemblyIntent, onlyIds?: readonly string[]): readonly ClashBody[] {
   const bodies: ClashBody[] = [];
   for (const component of assembly.components) {
-    if (!component.visible) continue;
+    if (!component.visible || (onlyIds !== undefined && !onlyIds.includes(component.id))) continue;
     const soup = componentTriangleSoup(component, assembly.explodeMm);
     if (soup === undefined || soup.indices.length < 3) continue;
     const bvh = buildSurfaceBvh(soup);
@@ -382,7 +400,8 @@ function containmentBetween(first: ClashBody, second: ClashBody): ClashPair["con
  * How deep the overlap goes, and whether there is an overlap at all.
  *
  * Points are taken at the interface — the corners and the middle of every triangle that was found crossing or in
- * contact — together with the middle of the box the two bodies share. A point that lies inside the other body by more
+ * contact, and the part of each of those triangles that lies inside the box the two bodies share (which is what finds
+ * the overlap of two long bodies crossing mid-span, far from any corner) — together with the middle of that box. A point that lies inside the other body by more
  * than the tolerance proves the two solids overlap, however their surfaces happen to meet, and its distance to that
  * other surface is how deep the overlap is there. The largest of those distances is the reported penetration.
  *
@@ -402,10 +421,11 @@ function overlapDepth(
   let depthMm = 0;
   let insidePointMm: Vec3 | undefined;
   const sharedCentre = sharedBoxCentre(first, second);
+  const shared = sharedBox(first, second);
   for (const [body, other, triangles] of [[first, second, interfaceFirst], [second, first, interfaceSecond]] as const) {
     let probes = 0;
     const seen = new Set<string>();
-    for (const point of interfacePoints(body, triangles)) {
+    for (const point of interfacePoints(body, triangles, shared)) {
       if (probes >= maxProbes) break;
       const key = `${Math.round(point[0] * 1e4)},${Math.round(point[1] * 1e4)},${Math.round(point[2] * 1e4)}`;
       if (seen.has(key)) continue;
@@ -433,27 +453,77 @@ function overlapDepth(
     : { depthMm, measured: true, insidePointMm };
 }
 
-/** The corners and the middle of each interface triangle, in the order the clash scan found them. */
-function* interfacePoints(body: ClashBody, triangles: ReadonlySet<number>): Generator<Vec3> {
+/**
+ * The points of each interface triangle worth testing, in the order the clash scan found them: first the middle of the
+ * part inside the shared box and points between it and that part's corners, then the triangle's own middle and corners.
+ */
+function* interfacePoints(body: ClashBody, triangles: ReadonlySet<number>, shared: SharedBox | undefined): Generator<Vec3> {
   for (const triangle of triangles) {
     const [a, b, c] = triangleOf(body.bvh.soup, triangle);
-    yield [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+    const clipped = shared === undefined ? [] : clipToBox([a, b, c], shared);
+    if (clipped.length > 0) {
+      const middle = meanOf(clipped);
+      yield middle;
+      for (const corner of clipped) yield [(middle[0] + corner[0]) / 2, (middle[1] + corner[1]) / 2, (middle[2] + corner[2]) / 2];
+    }
+    yield meanOf([a, b, c]);
     yield a;
     yield b;
     yield c;
   }
 }
 
+function meanOf(points: readonly Vec3[]): Vec3 {
+  const sum: [number, number, number] = [0, 0, 0];
+  for (const point of points) for (let axis = 0; axis < 3; axis += 1) sum[axis] = sum[axis]! + point[axis]!;
+  return [sum[0] / points.length, sum[1] / points.length, sum[2] / points.length];
+}
+
+/** The part of a polygon inside a box, by cutting it against each of the box's six sides in turn. */
+function clipToBox(polygon: readonly Vec3[], box: SharedBox): readonly Vec3[] {
+  let current = polygon;
+  for (let axis = 0; axis < 3 && current.length > 0; axis += 1) {
+    for (const [limit, side] of [[box.min[axis]!, 1], [box.max[axis]!, -1]] as const) {
+      const next: Vec3[] = [];
+      for (let index = 0; index < current.length; index += 1) {
+        const from = current[index]!;
+        const to = current[(index + 1) % current.length]!;
+        const fromInside = (from[axis]! - limit) * side;
+        const toInside = (to[axis]! - limit) * side;
+        if (fromInside >= 0) next.push(from);
+        if ((fromInside > 0 && toInside < 0) || (fromInside < 0 && toInside > 0)) {
+          const along = fromInside / (fromInside - toInside);
+          next.push([from[0] + (to[0] - from[0]) * along, from[1] + (to[1] - from[1]) * along, from[2] + (to[2] - from[2]) * along]);
+        }
+      }
+      current = next;
+      if (current.length === 0) break;
+    }
+  }
+  return current;
+}
+
+interface SharedBox {
+  readonly min: Vec3;
+  readonly max: Vec3;
+}
+
+/** The box the two bodies' bounds share, or undefined when the bounds do not meet. */
+function sharedBox(first: ClashBody, second: ClashBody): SharedBox | undefined {
+  const min: [number, number, number] = [0, 0, 0];
+  const max: [number, number, number] = [0, 0, 0];
+  for (let axis = 0; axis < 3; axis += 1) {
+    min[axis] = Math.max(first.min[axis]!, second.min[axis]!);
+    max[axis] = Math.min(first.max[axis]!, second.max[axis]!);
+    if (max[axis]! < min[axis]!) return undefined;
+  }
+  return { min, max };
+}
+
 /** The middle of the box the two bodies' bounds share, or undefined when the bounds do not meet. */
 function sharedBoxCentre(first: ClashBody, second: ClashBody): Vec3 | undefined {
-  const centre: [number, number, number] = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis += 1) {
-    const low = Math.max(first.min[axis]!, second.min[axis]!);
-    const high = Math.min(first.max[axis]!, second.max[axis]!);
-    if (high < low) return undefined;
-    centre[axis] = (low + high) / 2;
-  }
-  return centre;
+  const box = sharedBox(first, second);
+  return box === undefined ? undefined : meanOf([box.min, box.max]);
 }
 
 export interface ClearanceMeasurement {
@@ -478,7 +548,7 @@ export interface ClearanceMeasurement {
 export function assemblyClearance(assembly: AssemblyIntent, firstId: string, secondId: string, options: ClashOptions = {}): ClearanceMeasurement | undefined {
   if (firstId === secondId) return undefined;
   const toleranceMm = options.toleranceMm ?? DEFAULT_CLASH_TOLERANCE_MM;
-  const bodies = assemblyClashBodies(assembly);
+  const bodies = assemblyClashBodies(assembly, [firstId, secondId]);
   const first = bodies.find((body) => body.id === firstId);
   const second = bodies.find((body) => body.id === secondId);
   if (first === undefined || second === undefined) return undefined;

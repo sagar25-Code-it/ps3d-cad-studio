@@ -303,5 +303,31 @@ export const assemblyClashTests: readonly TestCase[] = [
       assert(elapsed < 120_000, `the scan finished in ${elapsed} ms`);
       console.log(`      [clash] ${total} triangles, ${report.triangleTests} triangle tests, ${elapsed} ms`);
     }
+  },
+  {
+    name: "two long beams crossing mid-span, far from every corner, report the full depth they cross by",
+    run: () => {
+      // The second beam dips 5 mm into the first. No corner of either is within half a metre of the overlap.
+      const report = findAssemblyClashes(assemblyOf([box("rail", [0, 0, 0], [1000, 20, 20]), box("cross", [0, 0, 15], [20, 1000, 20])]));
+      equal(report.interferingCount, 1, "the beams clash");
+      equal(report.pairs[0]!.penetrationMeasured, true, "with a measured depth");
+      near(report.pairs[0]!.penetrationMm, 5, 1e-6, "of the 5 mm they really overlap");
+    }
+  },
+  {
+    name: "a ray that passes through an edge or a corner does not turn inside into outside",
+    run: () => {
+      // The first ray direction is aimed straight at a corner of this box from its middle, and at an edge from a second
+      // point, which is exactly where counting each triangle would count the one crossing twice.
+      const direction = [0.572_364, 0.511_293, 0.641_301] as const;
+      const soup = componentTriangleSoup(box("cube", [0, 0, 0], [20, 20, 20]), 0)!;
+      const bvh = buildSurfaceBvh(soup);
+      const reach = 10 / direction[2];
+      const towardsCorner: Vec3 = [10 - direction[0] * reach, 10 - direction[1] * reach, 10 - direction[2] * reach];
+      const towardsEdge: Vec3 = [10 - direction[0] * reach, 2 - direction[1] * reach, 10 - direction[2] * reach];
+      equal(pointInsideSurface(bvh, towardsCorner), true, "a point aimed at a corner is inside");
+      equal(pointInsideSurface(bvh, towardsEdge), true, "and one aimed at an edge");
+      equal(pointInsideSurface(bvh, [30, 0, 0]), false, "while a point outside is outside");
+    }
   }
 ];

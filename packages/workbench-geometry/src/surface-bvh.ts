@@ -260,25 +260,42 @@ export function closestPointOnSurface(bvh: SurfaceBvh, point: V3): ClosestSurfac
 }
 
 /**
+ * Ray directions for the inside test. None lines up with an axis or a common facet, which keeps a ray away from
+ * running along a surface; the later ones are used when a ray happens to pass through an edge or a corner.
+ */
+const RAY_DIRECTIONS: readonly V3[] = [
+  [0.572_364, 0.511_293, 0.641_301],
+  [-0.438_127, 0.803_611, 0.402_919],
+  [0.291_707, -0.357_953, 0.887_003],
+  [-0.812_391, -0.412_577, -0.411_973]
+];
+
+/**
  * Whether a point is inside a closed body, by counting how many times a ray from the point crosses its surface: an odd
- * count is inside. The direction is a fixed one that lines up with no axis and no common facet edge, which keeps the
- * count away from the ambiguous case of a ray running exactly along a shared edge. The answer is only meaningful for
- * a closed body; an open shell has no inside to be in.
+ * count is inside. A ray through an edge or a corner is shared by several triangles and would be counted more than
+ * once, so such a ray is abandoned and another direction tried. The answer is only meaningful for a closed body; an
+ * open shell has no inside to be in.
  */
 export function pointInsideSurface(bvh: SurfaceBvh, point: V3): boolean {
-  const direction: V3 = [0.572_364, 0.511_293, 0.641_301];
   let crossings = 0;
-  const stack: number[] = [0];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    if (!rayHitsBox(bvh, node, point, direction)) continue;
-    const child = bvh.nodeChild[node]!;
-    if (child >= 0) { stack.push(child, child + 1); continue; }
-    const start = bvh.nodeStart[node]!;
-    for (let offset = 0; offset < bvh.nodeCount[node]!; offset += 1) {
-      const [a, b, c] = triangleOf(bvh.soup, bvh.order[start + offset]!);
-      if (rayHitsTriangle(point, direction, a, b, c)) crossings += 1;
+  for (const direction of RAY_DIRECTIONS) {
+    crossings = 0;
+    let grazed = false;
+    const stack: number[] = [0];
+    while (stack.length > 0 && !grazed) {
+      const node = stack.pop()!;
+      if (!rayHitsBox(bvh, node, point, direction)) continue;
+      const child = bvh.nodeChild[node]!;
+      if (child >= 0) { stack.push(child, child + 1); continue; }
+      const start = bvh.nodeStart[node]!;
+      for (let offset = 0; offset < bvh.nodeCount[node]!; offset += 1) {
+        const [a, b, c] = triangleOf(bvh.soup, bvh.order[start + offset]!);
+        const hit = rayTriangle(point, direction, a, b, c);
+        if (hit === "edge") { grazed = true; break; }
+        if (hit === "hit") crossings += 1;
+      }
     }
+    if (!grazed) break;
   }
   return crossings % 2 === 1;
 }
@@ -298,20 +315,22 @@ function rayHitsBox(bvh: SurfaceBvh, node: number, origin: V3, direction: V3): b
   return true;
 }
 
-function rayHitsTriangle(origin: V3, direction: V3, a: V3, b: V3, c: V3): boolean {
+function rayTriangle(origin: V3, direction: V3, a: V3, b: V3, c: V3): "hit" | "edge" | "miss" {
   const edge1 = subtract(b, a);
   const edge2 = subtract(c, a);
   const across = cross(direction, edge2);
   const determinant = dot(edge1, across);
-  if (Math.abs(determinant) < 1e-12) return false;
+  if (Math.abs(determinant) < 1e-12) return "miss";
   const inverse = 1 / determinant;
   const toOrigin = subtract(origin, a);
   const u = dot(toOrigin, across) * inverse;
-  if (u < 0 || u > 1) return false;
+  const margin = 1e-9;
+  if (u < -margin || u > 1 + margin) return "miss";
   const q = cross(toOrigin, edge1);
   const v = dot(direction, q) * inverse;
-  if (v < 0 || u + v > 1) return false;
-  return dot(edge2, q) * inverse > 1e-9;
+  if (v < -margin || u + v > 1 + margin) return "miss";
+  if (dot(edge2, q) * inverse <= 1e-9) return "miss";
+  return u <= margin || v <= margin || u + v >= 1 - margin ? "edge" : "hit";
 }
 
 /** How two triangles stand to each other once the exact test has run. */
