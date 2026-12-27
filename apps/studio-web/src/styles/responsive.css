@@ -113,6 +113,7 @@
 .ribbon-button > small,
 .ribbon-project-facts,
 .ribbon-overflow-menu > summary,
+.ribbon-overflow-drop :where(span, strong, small),
 .tree-section > summary > strong,
 .tree-item strong,
 .tree-item small,
@@ -787,57 +788,77 @@
  */
 
 /*
+ * The ribbon row. Each group is a row of buttons over a 32 px name row: the name of a toolbar panel is a button (it opens the panel's
+ * drop-down), so it needs a full hit target, and the plain group names use the same row so that every name sits on one line. The ribbon is
+ * therefore one button, one name row and 7 px of padding and border.
+ */
+.studio-app .command-ribbon { padding-block: 4px 2px; }
+.studio-app .ribbon-group,
+.studio-app[data-workspace="drawing"] .ribbon-group { grid-template-rows: var(--ui-ribbon-button) var(--ui-hit-min); row-gap: 0; }
+.studio-app .ribbon-group > small { min-width: 0; line-height: calc(var(--ui-hit-min) - 1px); white-space: nowrap; }
+.studio-app .ribbon-button,
+.studio-app .command-ribbon .sketch-plane-chip { height: var(--ui-ribbon-button); }
+.studio-app .ribbon-panel-menu { border-top: 1px solid var(--ui-border); }
+.studio-app .ribbon-panel-menu > summary { display: flex; align-items: center; justify-content: center; white-space: nowrap; opacity: 1; }
+
+/*
  * The ribbon row follows the ribbon button, in three steps. A tall window shows the icon, a two-line label and the hint. From 820 px of
  * window height the same three parts are packed tighter. Below 701 px of height, or 701 px of width, the hint line is dropped: at the 12 px
  * floor it cannot be set at all without stealing the label's second line, and it is still on the button's tooltip and in the panel's
  * drop-down. No command is removed at any step.
  */
 @media (max-height: 820px) {
-  .studio-app { --ui-ribbon-height: 102px; }
-  .studio-app .ribbon-group { grid-template-rows: 66px 15px; }
-  .studio-app .ribbon-button { height: 66px; grid-template-rows: 22px 26px 16px; }
+  .studio-app { --ui-ribbon-height: 110px; --ui-ribbon-button: 70px; }
+  .studio-app .ribbon-button { grid-template-rows: 22px 26px 16px; }
   .studio-app .ribbon-button > span { height: 22px; }
 
   /* The Drawing ribbon packs two short rows into the same row, so it has to come down with it; its two label lines both stay. */
-  .studio-app[data-workspace="drawing"] .ribbon-group { grid-template-rows: 66px 15px; }
-  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: repeat(2, 31px); }
-  .studio-app[data-workspace="drawing"] .ribbon-button { height: 31px; grid-template-rows: 15px 16px; }
+  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: repeat(2, 33px); }
+  .studio-app[data-workspace="drawing"] .ribbon-button { height: 33px; grid-template-rows: 13px 13px; }
   .studio-app[data-workspace="drawing"] .ribbon-button > span { height: 26px; }
-  .studio-app[data-workspace="drawing"] .ribbon-button > strong { line-height: 15px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > strong,
+  .studio-app[data-workspace="drawing"] .ribbon-button > small { line-height: 13px; }
 }
 
 @media (max-height: 700px), (max-width: 700px) {
-  .studio-app { --ui-ribbon-height: 86px; }
-  .studio-app .ribbon-group { grid-template-rows: 52px 16px; }
-  .studio-app .ribbon-button { height: 52px; grid-template-rows: 24px 26px; }
-  .studio-app .ribbon-button > span { height: 24px; }
+  .studio-app { --ui-ribbon-height: 92px; --ui-ribbon-button: 52px; }
+  .studio-app .ribbon-button { grid-template-rows: 20px 26px; }
+  .studio-app .ribbon-button > span { height: 20px; }
+  .studio-app .ribbon-button > span .command-icon { width: 17px; height: 17px; }
   .studio-app .ribbon-button > strong { align-self: center; line-height: 13px; }
   .studio-app .ribbon-button > small { display: none; }
+  .studio-app .ribbon-context { gap: 2px; padding-block: 0; }
 
-  /* The Drawing ribbon loses the same hint line, and its two short rows become two one-line rows. */
-  .studio-app[data-workspace="drawing"] .ribbon-group { grid-template-rows: 52px 16px; }
-  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: repeat(2, 24px); }
-  .studio-app[data-workspace="drawing"] .ribbon-button { height: 24px; grid-template-rows: 24px; }
-  .studio-app[data-workspace="drawing"] .ribbon-button > span { grid-row: 1; height: 20px; }
-  .studio-app[data-workspace="drawing"] .ribbon-button > strong { align-self: center; line-height: 16px; }
+  /* The Drawing ribbon has no room for two rows of 32 px targets here, so it becomes one row and keeps both label lines. */
+  .studio-app[data-workspace="drawing"] .ribbon-group > div { grid-template-rows: var(--ui-ribbon-button); }
+  .studio-app[data-workspace="drawing"] .ribbon-button { height: var(--ui-ribbon-button); align-content: center; grid-template-rows: 16px 16px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > span { grid-row: 1 / 3; height: 26px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > strong { align-self: end; line-height: 16px; }
+  .studio-app[data-workspace="drawing"] .ribbon-button > small { display: block; line-height: 16px; }
 }
 
 /*
- * The overflow control at the right end of the ribbon. It is sticky inside the ribbon's own sideways scroller, so it stays on screen while
- * the groups scroll past it, and its menu is fixed to the window because the ribbon clips whatever sticks out of it.
+ * Overflow (ui/RibbonOverflow.tsx). What does not fit the window leaves the ribbon and is listed in the More menu at its right end. The
+ * attributes are set by that component after it has measured the ribbon; nothing here hides a command by window width alone. The ribbon
+ * keeps its sideways scroller underneath as the fallback for the moment before the first measurement.
  */
-.studio-app .ribbon-overflow-menu {
+.studio-app .command-ribbon [data-overflowed],
+.studio-app .command-ribbon[data-ribbon-overflowing] > :is(.ribbon-spacer, .ribbon-project-facts),
+.studio-app .command-ribbon[data-ribbon-facts="hidden"] > .ribbon-project-facts { display: none; }
+/* A split group is as wide as the buttons it keeps; its name gives way rather than holding the group open. */
+.studio-app .ribbon-group[data-ribbon-split] > small { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.studio-app .ribbon-overflow-menu { display: none; }
+.studio-app .command-ribbon[data-ribbon-overflowing] > .ribbon-overflow-menu {
   position: sticky;
   right: 0;
   z-index: 2;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  margin-left: auto;
   padding-left: var(--ui-space-1);
-  background: linear-gradient(90deg, transparent, var(--ui-surface) 35%);
 }
-
-.studio-app .ribbon-overflow-menu[hidden] { display: none; }
 
 /*
  * The ribbon is its own stacking context at level 9, under the timeline strip at 30, so an open menu inside it was painted over from below.
@@ -847,9 +868,10 @@
 
 .studio-app .ribbon-overflow-menu > summary {
   min-width: var(--ui-hit-min);
-  min-height: var(--ui-hit-min);
+  min-height: var(--ui-ribbon-button);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--ui-space-1);
   padding: 0 var(--ui-space-2);
   border: 1px solid var(--ui-border-strong);
@@ -857,40 +879,45 @@
   color: var(--ui-text);
   background: var(--ui-surface-raised);
   box-shadow: var(--ui-elevation-1);
+  font-weight: 650;
   list-style: none;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .studio-app .ribbon-overflow-menu > summary::-webkit-details-marker { display: none; }
-.studio-app .ribbon-overflow-menu[open] > summary { border-color: var(--ui-accent); color: var(--ui-accent-text); }
+.studio-app .ribbon-overflow-menu[open] > summary,
+.studio-app .ribbon-overflow-menu[data-active] > summary { border-color: var(--ui-accent); color: var(--ui-accent-text); }
+.studio-app .ribbon-overflow-menu[data-active] > summary { box-shadow: inset 0 -3px 0 var(--ui-accent); }
 
-/* `right` and `top` are measured by the component (WorkbenchRibbon.tsx); these are the fallback for the first paint. */
+/* `right`, `top` and `max-height` are measured when the menu opens (ui/RibbonOverflow.tsx); these are the fallback for the first paint. */
 .studio-app .ribbon-overflow-drop {
   position: fixed;
   right: var(--ui-space-2);
-  top: calc(96px + var(--ui-ribbon-height));
+  top: calc(130px + var(--ui-ribbon-height));
   z-index: var(--ui-z-popover);
-  width: min(280px, calc(100vw - 16px));
-  max-height: calc(100dvh - var(--ui-ribbon-height) - 120px);
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--ui-ribbon-height) - 150px);
   display: grid;
   grid-auto-rows: max-content;
-  gap: 2px;
+  gap: var(--ui-space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--ui-space-1);
+  padding: var(--ui-space-2);
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-3);
   background: var(--ui-surface-raised);
   box-shadow: var(--ui-elevation-3);
 }
 
-.studio-app .ribbon-overflow-drop > button {
+.studio-app .ribbon-overflow-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.studio-app .ribbon-overflow-group > span { grid-column: 1 / -1; padding: 0 var(--ui-space-1); border-bottom: 1px solid var(--ui-border); color: var(--ui-text-muted); line-height: 20px; text-transform: uppercase; letter-spacing: var(--ui-tracking-caps); }
+.studio-app .ribbon-overflow-group > button {
+  min-width: 0;
   min-height: var(--ui-hit-min);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
+  display: grid;
+  align-content: center;
+  padding: 2px var(--ui-space-2);
   border-color: transparent;
   border-radius: var(--ui-radius-2);
   color: var(--ui-text);
@@ -899,8 +926,10 @@
   text-align: left;
 }
 
-.studio-app .ribbon-overflow-drop > button:hover:not(:disabled) { border-color: var(--ui-border); background: var(--ui-surface); }
-.studio-app .ribbon-overflow-drop em { flex: 0 0 auto; color: var(--ui-warning); font-style: normal; }
+.studio-app .ribbon-overflow-group > button > strong { overflow-wrap: anywhere; font-weight: 600; line-height: var(--ui-leading-tight); }
+.studio-app .ribbon-overflow-group > button > small { overflow: hidden; color: var(--ui-text-muted); line-height: var(--ui-leading-tight); text-overflow: ellipsis; white-space: nowrap; }
+.studio-app .ribbon-overflow-group > button:hover:not(:disabled) { border-color: var(--ui-border-strong); background: var(--ui-surface); }
+.studio-app .ribbon-overflow-group > button[aria-checked="true"] { border-color: var(--ui-accent); color: var(--ui-accent-text); }
 
 /*
  * The side panels and their rails, three-column layout only. Below 981 px the panels stack into rows of their own and are reached by
@@ -1025,7 +1054,7 @@
   .workspace-tabs > button,
   .ribbon-panel-menu > summary,
   .ribbon-overflow-menu > summary,
-  .ribbon-overflow-drop > button,
+  .ribbon-overflow-group > button,
   .panel-rail-button,
   .sketch-navigator-tab,
   .timeline-controls button,

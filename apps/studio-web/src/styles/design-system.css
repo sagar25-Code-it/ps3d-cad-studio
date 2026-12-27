@@ -88,7 +88,8 @@
    * the window is genuinely short or narrow, not everywhere the rest of the chrome tightens up.
    */
   --ui-menubar-height: 34px;
-  --ui-ribbon-height: 112px;
+  --ui-ribbon-height: 116px;
+  --ui-ribbon-button: 76px;
 
   /*
    * The stacking ladder, written down once. Existing rules still carry their literal numbers (tests read them), so these are the values a

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PanelRail } from "../apps/studio-web/src/ui/PanelRails.js";
+import { planRibbonFit, RibbonOverflow } from "../apps/studio-web/src/ui/RibbonOverflow.js";
 import { assert, type TestCase } from "./test-kit.js";
 
 /**
@@ -19,6 +20,7 @@ const STYLES = "apps/studio-web/src/styles";
 const TOKENS = `${STYLES}/design-system.css`;
 const RESPONSIVE = `${STYLES}/responsive.css`;
 const RIBBON = "apps/studio-web/src/ui/WorkbenchRibbon.tsx";
+const OVERFLOW = "apps/studio-web/src/ui/RibbonOverflow.tsx";
 
 /** Every sheet the studio shell is drawn from. A workspace's own sheet is not the shell and is not held to these rules. */
 const SHELL_SHEETS = [
@@ -260,26 +262,36 @@ export const designSystemTests: readonly TestCase[] = [
       for (const [token, value] of compact) assert(queried.get(token) === value, `the window-driven compact set matches the pinned one for ${token}: ${queried.get(token) ?? "(missing)"} against ${value}`);
       // The ribbon row follows the ribbon button, which only loses its hint line where the window is genuinely short or narrow.
       assert(!comfortable.has("--ui-ribbon-height") && !compact.has("--ui-ribbon-height") && !queried.has("--ui-ribbon-height"), "the ribbon row is not a density token (at 1366 x 768 a compact row would clip a two-line ribbon)");
-      assert(/--ui-ribbon-height: 112px;/.test(block(css, ":root")), "the comfortable ribbon row is declared once, on :root");
+      assert(/--ui-ribbon-height: 116px;/.test(block(css, ":root")), "the tall ribbon row is declared once, on :root");
     }
   },
   {
-    name: "The ribbon row and its button shrink together, in steps, and no step drops a command",
+    name: "The ribbon row and its button shrink together, in steps, and every step holds the button, a 32 px name row and the padding",
     run: () => {
       const css = read(RESPONSIVE);
+      const tokens = tokensOf(block(read(TOKENS), ":root"));
+      const px = (value: string | undefined): number => Number(/^(\d+)px$/.exec(value ?? "")?.[1] ?? NaN);
+      const hit = px(tokens.get("--ui-hit-min"));
+      // 4 px above, 2 px below and the 1 px bottom border: the ribbon's own share of its row.
+      assert(/\.studio-app \.command-ribbon \{ padding-block: 4px 2px; \}/.test(css), "the ribbon's vertical padding is the one the rows are budgeted with");
+      assert(/grid-template-rows: var\(--ui-ribbon-button\) var\(--ui-hit-min\); row-gap: 0;/.test(css), "a group is one button over one 32 px name row");
       const steps = [
-        { query: "@media (max-height: 820px)", row: 102, button: 66 },
-        { query: "@media (max-height: 700px), (max-width: 700px)", row: 86, button: 52 }
+        { where: "a tall window", row: px(tokens.get("--ui-ribbon-height")), button: px(tokens.get("--ui-ribbon-button")), rows: /\.studio-app \.ribbon-button \{[^}]*grid-template-rows: ([^;]+);/.exec(read(`${STYLES}/cad-light.css`))?.[1] ?? "" },
+        ...["@media (max-height: 820px)", "@media (max-height: 700px), (max-width: 700px)"].map((query) => {
+          const body = mediaBlock(css, query);
+          const set = /\.studio-app \{ --ui-ribbon-height: (\d+)px; --ui-ribbon-button: (\d+)px; \}/.exec(body);
+          assert(set !== null, `the ribbon step for ${query} sets the row and the button together`);
+          return { where: query, row: Number(set?.[1]), button: Number(set?.[2]), rows: /\.studio-app \.ribbon-button \{ grid-template-rows: ([^;]+);/.exec(body)?.[1] ?? "" };
+        })
       ];
+      let previous = Number.POSITIVE_INFINITY;
       for (const step of steps) {
-        const body = mediaBlock(css, step.query);
-        assert(body !== "", `the ribbon step for ${step.query} exists`);
-        assert(body.includes(`--ui-ribbon-height: ${step.row}px`), `${step.query} sets the ribbon row to ${step.row}px`);
-        assert(new RegExp(`\\.ribbon-button \\{ height: ${step.button}px`).test(body), `${step.query} sets the ribbon button to ${step.button}px`);
-        // The row has to hold the button, the group's name row and the ribbon's own padding; a short row clips the labels.
-        const group = /\.ribbon-group \{ grid-template-rows: (\d+)px (\d+)px; \}/.exec(body);
-        const needed = step.button + Number(group?.[2] ?? 0) + 17;
-        assert(step.row >= needed, `${step.query} leaves the button, the group name and the ribbon padding inside the row: ${step.row} against ${needed}`);
+        assert(step.row >= step.button + hit + 7, `${step.where}: ${step.row} px holds a ${step.button} px button, the ${hit} px name row and 7 px of padding and border`);
+        // The button has 2 px of padding and a 1 px border above and below its three lines; lines taller than that are clipped.
+        const lines = step.rows.split(" ").reduce((total, value) => total + px(value), 0);
+        assert(lines > 0 && lines <= step.button - 6, `${step.where}: the button's own lines (${step.rows}) fit inside ${step.button} px`);
+        assert(step.button >= hit && step.row < previous, `${step.where}: each step is shorter than the one before and still a full target`);
+        previous = step.row;
       }
       // Every shell row is laid out from the tokens, so the three ribbon steps cannot drift apart from the grid that has to hold them.
       const rows = [...css.matchAll(/grid-template-rows: auto var\(--ui-menubar-height\) \d+px var\(--ui-ribbon-height\)/g)];
@@ -288,7 +300,10 @@ export const designSystemTests: readonly TestCase[] = [
       const base = /grid-template-rows: 56px ([^;]+);/.exec(read(`${STYLES}/cad-light.css`))?.[1] ?? "";
       assert(base.startsWith("var(--ui-menubar-height) 40px var(--ui-ribbon-height)"), `the studio's own six rows read the same two tokens: ${base}`);
       assert(base.endsWith("minmax(0, 1fr) 34px"), `the workbench takes what is left and the status bar is the last row: ${base}`);
-      assert(!/\.ribbon-group \{ display: none/.test(css) && !/\.ribbon-button \{ display: none/.test(css), "no window size hides a command group or a command");
+      assert(!/\.ribbon-group \{ display: none/.test(css) && !/\.ribbon-button \{ display: none/.test(css), "no window size hides a command group or a command by itself");
+      // The Drawing ribbon's two rows are still full buttons of text, and become one row where two cannot be 32 px each.
+      assert(/repeat\(2, 33px\)/.test(mediaBlock(css, "@media (max-height: 820px)")), "two Drawing rows of 33 px fit the 70 px step");
+      assert(/grid-template-rows: var\(--ui-ribbon-button\); \}/.test(mediaBlock(css, "@media (max-height: 700px), (max-width: 700px)")), "the shortest step gives Drawing one row of full buttons");
     }
   },
   {
@@ -337,20 +352,43 @@ export const designSystemTests: readonly TestCase[] = [
     }
   },
   {
+    name: "Ribbon overflow keeps whole what fits, splits a plain group between buttons, and never splits a toolbar panel",
+    run: () => {
+      const group = (right: number, buttonRights: readonly number[] = []): { readonly atomic: boolean; readonly right: number; readonly buttonRights: readonly number[] } => ({ atomic: false, right, buttonRights });
+      const panel = (right: number): { readonly atomic: boolean; readonly right: number; readonly buttonRights: readonly number[] } => ({ atomic: true, right, buttonRights: [right - 90, right - 8] });
+      assert(planRibbonFit([group(400), group(800)], 800, 60, 8) === null, "everything fits: no menu, and no room is taken for one");
+      assert(planRibbonFit([group(400), group(800.6)], 800, 60, 8) === null, "a fraction of a pixel is not overflow");
+      // 900 px of room, 60 px for More: 840 px for commands. The second group keeps the buttons that end, with 8 px of trail, inside that (the third ends at 835, which is 843 with its trail).
+      const split = planRibbonFit([group(300), group(1000, [500, 700, 835, 990]), group(1300, [1100])], 900, 60, 8);
+      assert(split?.whole === 1 && split.split === 2, `the first group stays, the second keeps two buttons: ${JSON.stringify(split)}`);
+      const panels = planRibbonFit([panel(300), panel(600), panel(900), panel(1200)], 900, 60, 8);
+      assert(panels?.whole === 2 && panels.split === 0, `a panel that does not fit beside the More control leaves whole: ${JSON.stringify(panels)}`);
+      const none = planRibbonFit([group(500, [480])], 200, 60, 8);
+      assert(none?.whole === 0 && none.split === 0, "a window too narrow for one button lists everything in the menu");
+      // Any number of groups: another package adds a Weldments panel, and nothing here counts them.
+      const many = planRibbonFit(Array.from({ length: 40 }, (_, index) => panel((index + 1) * 200)), 1366, 60, 8);
+      assert(many?.whole === 6 && many.split === 0, `40 panels at 1366 px keep six: ${JSON.stringify(many)}`);
+    }
+  },
+  {
     name: "The ribbon overflows into a menu it measures for itself, bounded by the window and above the timeline strip",
     run: () => {
-      const tsx = read(RIBBON);
-      assert(/scrollWidth > ribbon\.clientWidth/.test(tsx), "the overflow control appears only when the ribbon really is wider than its window");
-      assert(/hidden=\{!overflowing\}/.test(tsx), "it is hidden when everything fits, rather than always sitting there");
-      assert(/ResizeObserver/.test(tsx) && /typeof ResizeObserver === "undefined"/.test(tsx), "it re-measures as the window changes, and survives a render with no ResizeObserver");
-      assert(/aria-label="Command groups that do not fit the window"/.test(tsx), "the control says what it holds");
-      assert(/role="menu"/.test(tsx) && /role="menuitem"/.test(tsx), "the drop-down is a menu of menu items");
-      assert(/off the edge/.test(tsx), "the menu marks the groups the window is cutting off right now");
-      assert(/scrollIntoView/.test(tsx) && /\.focus\(\)/.test(tsx), "choosing a group brings it into view and puts the keyboard on its first command");
-      assert(/key === "Escape"/.test(tsx), "Escape closes it");
+      const markup = renderToStaticMarkup(createElement(RibbonOverflow));
+      assert(/<summary aria-label="More commands that do not fit the ribbon"/.test(markup), "the control says what it holds");
+      assert(/role="menu" aria-label="Commands that do not fit the ribbon"/.test(markup), "the drop-down is a named menu");
+      assert(read(RIBBON).includes("<RibbonOverflow />"), "the ribbon carries the control, once, after every group");
+      const tsx = read(OVERFLOW);
+      assert(/:scope > \.ribbon-group/.test(tsx) && /classList\.contains\("ribbon-panel"\)/.test(tsx), "it works from the ribbon's own groups and panels, not from a list of names");
+      assert(/command\.button\.click\(\)/.test(tsx), "a command in the menu runs the ribbon button's own handler");
+      assert(/disabled=\{command\.disabled\}/.test(tsx) && /menuitemcheckbox/.test(tsx), "it keeps the disabled and the on state of the button");
+      assert(/typeof ResizeObserver === "undefined"/.test(tsx), "it re-measures as the window changes, and survives an environment with no ResizeObserver");
+      assert(/key !== "Escape"/.test(tsx) && /ArrowDown/.test(tsx) && /\.focus\(\)/.test(tsx), "Escape closes it and returns focus, and the arrow keys move through it");
+      assert(!/eval\(|new Function|console\./.test(tsx), "no evaluation and no console output");
       const css = read(RESPONSIVE);
-      const control = block(css, ".studio-app .ribbon-overflow-menu");
-      assert(/position: sticky/.test(control) && /right: 0/.test(control), "the control stays at the right end while the groups scroll past it");
+      assert(/\.command-ribbon \[data-overflowed\],[\s\S]{0,260}display: none; \}/.test(css), "what is marked as not fitting is really off the ribbon, so nothing is cut at the edge");
+      assert(block(css, ".studio-app .ribbon-overflow-menu").includes("display: none"), "the control is not there while everything fits");
+      const control = block(css, ".studio-app .command-ribbon[data-ribbon-overflowing] > .ribbon-overflow-menu");
+      assert(/position: sticky/.test(control) && /right: 0/.test(control) && /margin-left: auto/.test(control), "the control sits at the right end of the ribbon");
       const drop = block(css, ".studio-app .ribbon-overflow-drop");
       assert(/position: fixed/.test(drop), "the menu is fixed to the window, because the ribbon clips whatever sticks out of it");
       assert(/max-height: calc\(100dvh/.test(drop) && /overflow-y: auto/.test(drop), "the menu ends inside the window and scrolls");
