@@ -602,3 +602,49 @@ Not verified: no real camera was used. The pose thresholds are tuned on syntheti
 ### Sketch performance (found while gating)
 
 Snapping and select-other flattened every curve in the sketch on every pointer move, so a 500-curve sketch cost about 35 ms a move (over two frames). Each curve is now tested first against a box that is certain to hold it, found without sampling it (the control hull of each span: a Bezier, a Catmull-Rom span and a rational quadratic never leave it). The same pointer move costs about 7 ms, and a test checks each kind's box really holds its curve, so a snap can never be dropped by the shortcut.
+
+## Engineering review wave: exchange, assembly, sheet metal, drawings and shell (2026-12)
+
+An engineering review compared PS3D with Siemens NX and Fusion 360. This wave built five of its gaps in parallel and ran a kernel decision spike beside them. Every geometry kernel used here is still PS3D's own mesh code; nothing below is an exact B-rep unless it says so. No capability was raised above preview.
+
+### STEP and DXF
+
+- STEP AP242 (ISO 10303-21) is written and read in-repo, with no library. Exchange, Export, STEP card.
+- Exact faces: the template plate, analytic primitives, analytic assembly components, and sketch extrudes and Y-axis revolves that no later step has changed. Each is compared with the on-screen mesh before it is claimed exact. Everything else is written as tessellated solids, each named with its reason.
+- Import makes meshes; "Add to part as solid body" adds them with no faces or history. B-spline surfaces are filled flat from their outline and can be noticeably wrong.
+- **No STEP file from PS3D has been opened in NX, SolidWorks, CATIA or any other CAD system.** IGES, Parasolid, ACIS, DWG and native formats remain unavailable.
+
+### Assembly
+
+- Components inserted from a part hold a link to it, show up to date, out of date or missing, and re-read the geometry on an explicit Rebuild.
+- Rigid, revolute, slider, cylindrical, planar and ball joints with limits, driven by slider, value or drag. Concentric, flush, distance and angle mates.
+- Clash and minimum clearance are computed triangle against triangle.
+- Limits: mates act on component origins and axes, not picked faces; joint points are positions, not face references; degrees of freedom are nominal counts; clash runs on the main thread and stops at 64 pairs; the built-in BESS template has real overlaps (42 pairs); the design-health notice still counts bounding-box candidates, so its number differs from the exact clash count.
+
+### Sheet metal and weldments
+
+- Fold-chain development with per-bend K-factor, six editable material rules, tear relief, teardrop hem, and a flat pattern with bend, grain and outline layers. The rules are published starting values, not press-brake measurements.
+- Weldment frames along sketch lines or straight 3D paths, 46 generic metric sections, mitre, butt, cope and square corners, end caps, gussets and a cut list. Sizes are nominal with no corner radii, and no weld preparation or structural analysis exists.
+- Fixed while checking in the running app: a mitred frame failed the app's own geometry check (the face between two members was kept twice); no I-beam in the library could be built; end caps shared edges with the member they closed. Mitred and butted frames of every section now pass the check, open and closed (`tests/weldment.test.ts`).
+- Open: square corners overlap by design and fail the check; coped round tube interpenetrates at facet level and fails it; mitred channel and I-beam frames on a non-planar 3D path can leave a few non-manifold edges.
+
+### Drawings
+
+- Hidden-line removal, base, projected, isometric, section, detail and auxiliary views of a part, body or assembly, first or third angle, A4 to A0 and ANSI A to E, parts list with balloons, datum and feature control frames for the fourteen characteristics, and SVG, PDF and DXF output.
+- Limits: everything comes from triangle meshes, so circles reach DXF as chords; automatic dimensions are overall sizes and hole or boss diameters only; views and balloons cannot be dragged and a crowded sheet can overlap; a section follows one straight line; DWG is not written.
+- Changed behaviour: an older project with a visible body of its own now opens on the production drawing. A project saved with production drawing settings is likely to be rejected by the previous release.
+- Known and not fixed: `meshCountersink` cuts a smaller face diameter than asked.
+
+### Shell and readability
+
+- Design tokens (`docs/DESIGN_SYSTEM.md`), a 12 px type floor, hit targets of at least 32 px, collapsible side-panel rails, a ribbon overflow menu and reduced-motion support.
+- Fixed while checking: words between 1.1:1 and 3:1 against their background in the Design Health Center, scope notes, electrical and vehicle templates and Render Now (older than this wave); workspace tab icons drawn over their names at 1024 px; assembly gesture hints overlapping; clash marks hidden inside the parts.
+
+### Kernel spike
+
+- `docs/KERNEL_SPIKE_2026-12.md` measures the mesh path and what adopting Open CASCADE would take. Recommendation: move mesh rebuilds into a worker first, time-box an OpenCascade build and licence spike, and commit to the programme only after it produces numbers. Nothing in the product changed.
+
+### What was checked, and what was not
+
+- In the built app: an earlier saved project reopened; STEP written and read back; a revolute joint held at its limit; exact clash and clearance; a production drawing exported in all three formats; a flange unfolded to a 124.52 mm blank; a weldment frame with its cut list. Layout probe clean at 1024x640, 1280x650, 1366x768, 1536x730, 1920x1080 and 2560x1300 on the sketch, part, assembly and drawing workspaces; the colour check covered all ten workspaces at 1536x730.
+- Not checked: any file in another CAD system, a real press brake, touch input, and a browser other than the built-in one.
