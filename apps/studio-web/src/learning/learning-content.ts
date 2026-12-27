@@ -73,7 +73,7 @@ export const PS3D_LEARNING_MANUAL: LearningManual = {
       "Load a cargo or BESS arrangement and examine components by subsystem.",
       "Move one ungrounded component, set an exploded view, and confirm undo returns the prior layout.",
       "Generate an electrical mounting plate only after reviewing the schematic-to-3D mapping dialog."
-    ], ["Grounded components are not moved by an edit.", "AABB interference candidates are reviewed rather than declared exact contact.", "Template replacement explicitly reports broken cross-workspace links."], "Assembly previews do not provide a full mate solver, exact collision kernel, tolerance stack, or structural certification."),
+    ], ["Grounded components are not moved by an edit.", "The fast box screen only narrows the pairs down; the exact clash measures triangle against triangle and reports contact points and penetration depth.", "Degrees of freedom are counted, not ranked: a component held twice is reported over-constrained rather than resolved.", "Template replacement explicitly reports broken cross-workspace links."], "Assembly previews do not provide a general constraint solver, an exact B-rep collision kernel, a tolerance stack, or structural certification: clash accuracy is that of the triangles the viewport draws."),
     module("surface", "06", "Professional", "Surface", "Bounded surface-shape studies", "Explore crown, twist, segmentation, and display topology while preserving the distinction between a tessellated study and exact Class-A surfacing.", [
       "Switch supported surface modes and edit bounded shaping parameters.",
       "Read patch, vertex, and triangle metrics and inspect open boundaries.",

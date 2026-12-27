@@ -6,6 +6,9 @@ import { hasDimensionLabel, MAX_LABEL_OFFSET_PX, MIN_LABEL_OFFSET_PX, storedLabe
 import { planeDependencies, validConstructionBinder, validNewPlaneDefinition } from "./construction-refs.js";
 import type {
   AppliedWorkbenchOperation,
+  AssemblyJoint,
+  AssemblyJointKind,
+  AssemblyJointLimit,
   AssemblyMate,
   ComponentInstance,
   ElectricalComponent,
@@ -37,6 +40,9 @@ import { checkNewConstraint } from "./sketch-constraint-check.js";
 import { anchorsForConstraint, preserveForConstraint } from "./sketch-anchors.js";
 import { isSketchDatumEntityId } from "./types.js";
 import { solveAssemblyMates } from "./assembly-solve.js";
+import { ASSEMBLY_MATE_KINDS, AXIS_MATE_KINDS } from "./assembly-mate-kinds.js";
+import { driveAssemblyJoint, isAssemblyJointKind, jointFreedoms, restJointMotion, solveAssemblyJoints, validJointLimit } from "./assembly-joints.js";
+import { componentLinkState, linkedComponent, rebuiltComponent } from "./assembly-link.js";
 import { friendlySketchText, sketchEntityName } from "./sketch-names.js";
 import {
   addDesignSolid,
@@ -222,7 +228,10 @@ function auditChangedIds(ids: readonly string[]): readonly string[] {
 
 const MATE_STATUS_REFRESH_KINDS: readonly WorkbenchOperation["kind"][] = [
   "set-component-translation", "toggle-component-grounded", "delete-assembly-mate", "delete-assembly-component", "add-assembly-component",
-  "add-assembly-components", "apply-assembly-template", "generate-electromechanical-realization"
+  "add-assembly-components", "apply-assembly-template", "generate-electromechanical-realization",
+  // A joint and a rebuild both move or reshape components, so any mate on them has to be re-judged against the result.
+  "add-assembly-joint", "delete-assembly-joint", "set-assembly-joint-motion", "set-assembly-joint-limits", "rest-assembly-joints",
+  "rebuild-assembly-components"
 ];
 
 /** Mate statuses are derived from the current positions, so they are refreshed after anything that can change them. */
@@ -659,6 +668,32 @@ function validateWorkbenchOperationShape(rawInput: unknown): WorkbenchResult<Wor
       break;
     case "delete-assembly-mate":
       if (!keys(input, [...common, "mateId"]) || !stableId(input.mateId)) return invalidOperation("The mate ID is invalid.");
+      break;
+    case "add-assembly-joint":
+      if (!keys(input, [...common, "joint"]) || !validAssemblyJointPayload(input.joint)) return invalidOperation("The assembly joint payload is invalid.");
+      break;
+    case "delete-assembly-joint":
+      if (!keys(input, [...common, "jointId"]) || !stableId(input.jointId)) return invalidOperation("The joint ID is invalid.");
+      break;
+    case "set-assembly-joint-motion":
+      if (!keys(input, [...common, "jointId", "motion"]) || !stableId(input.jointId) || !Array.isArray(input.motion) || input.motion.length > 3
+        || input.motion.some((entry) => !finiteRange(entry, -WORKBENCH_LIMITS.maxCoordinateMm, WORKBENCH_LIMITS.maxCoordinateMm))) return invalidOperation("The joint motion is invalid.");
+      break;
+    case "set-assembly-joint-limits":
+      if (!keys(input, [...common, "jointId", "limits"]) || !stableId(input.jointId) || !Array.isArray(input.limits) || input.limits.length > 3) return invalidOperation("The joint limits are invalid.");
+      break;
+    case "rest-assembly-joints":
+      if (!keys(input, common)) return invalidOperation("Resting the joints takes no parameters.");
+      break;
+    case "link-assembly-component":
+      if (!keys(input, [...common, "componentId", "bodyId"]) || !stableId(input.componentId) || !stableId(input.bodyId)) return invalidOperation("The component or body ID is invalid.");
+      break;
+    case "unlink-assembly-component":
+      if (!keys(input, [...common, "componentId"]) || !stableId(input.componentId)) return invalidOperation("The component ID is invalid.");
+      break;
+    case "rebuild-assembly-components":
+      if (!keysWithOptional(input, common, ["componentIds"])
+        || (Object.hasOwn(input, "componentIds") && (!Array.isArray(input.componentIds) || input.componentIds.length < 1 || input.componentIds.length > WORKBENCH_LIMITS.maxComponents || input.componentIds.some((id) => !stableId(id))))) return invalidOperation("The rebuild component list is invalid.");
       break;
     case "set-surface-mode":
       if (!keys(input, [...common, "mode"]) || !["bezier", "loft"].includes(String(input.mode))) return invalidOperation("The surface mode is invalid.");
@@ -1424,6 +1459,125 @@ function applyIntent(project: WorkbenchProject, operation: WorkbenchOperation): 
       if (project.assembly.electromechanicalSource !== undefined && target.id.startsWith("mate:em-")) return invalidOperation("Generated electromechanical mates must be replaced through the reviewed realization workflow.");
       return changed({ ...project, assembly: { ...project.assembly, mates: project.assembly.mates.filter((mate) => mate.id !== target.id) } }, [target.id], `Deleted mate ${target.name}.`);
     }
+    case "add-assembly-joint": {
+      const existing = project.assembly.joints ?? [];
+      if (existing.length >= WORKBENCH_LIMITS.maxJoints) return failure("RESOURCE_LIMIT", `The assembly reached its ${WORKBENCH_LIMITS.maxJoints}-joint limit.`, [project.assembly.id], "Delete a joint before creating another one.");
+      if (existing.some((joint) => joint.id === operation.joint.id)) return invalidOperation("The assembly joint ID already exists.");
+      const componentIds = new Set(project.assembly.components.map((component) => component.id));
+      if (operation.joint.componentIds.some((componentId) => !componentIds.has(componentId))) return invalidOperation("The assembly joint references a missing component.");
+      // Creating a joint assembles it: the child snaps onto the parent's joint origin, which is what a Fusion user expects.
+      const solved = solveAssemblyJoints({ ...project.assembly, joints: [...existing, operation.joint] });
+      const problem = solved.problems.find((entry) => entry.jointId === operation.joint.id);
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: solved.components, joints: solved.joints }
+      }, [operation.joint.id, ...operation.joint.componentIds, ...solved.movedIds], `Created ${operation.joint.name}, a ${operation.joint.kind} joint.${problem === undefined ? "" : ` ${problem.message}`}${solved.notes.length === 0 ? "" : ` ${solved.notes.join("; ")}.`}`);
+    }
+    case "delete-assembly-joint": {
+      const existing = project.assembly.joints ?? [];
+      const target = existing.find((joint) => joint.id === operation.jointId);
+      if (target === undefined) return broken(operation.jointId, "The assembly joint does not exist.");
+      const remaining = existing.filter((joint) => joint.id !== target.id);
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, joints: remaining }
+      }, [target.id], `Deleted the ${target.kind} joint ${target.name}. The components it held are free again.`);
+    }
+    case "set-assembly-joint-motion": {
+      const existing = project.assembly.joints ?? [];
+      const target = existing.find((joint) => joint.id === operation.jointId);
+      if (target === undefined) return broken(operation.jointId, "The assembly joint does not exist.");
+      if (operation.motion.length !== jointFreedoms(target.kind).length) {
+        return invalidOperation(`A ${target.kind} joint takes ${jointFreedoms(target.kind).length} motion value(s), but ${operation.motion.length} were given.`);
+      }
+      const driven = driveAssemblyJoint(project.assembly, target.id, operation.motion);
+      const held = driven.stops.map((stop) => `${stop.label} was asked for ${formatNumber(stop.requested)} ${stop.unit === "deg" ? "degrees" : "mm"} and held at its limit of ${formatNumber(stop.used)}`).join("; ");
+      const problem = driven.problems.find((entry) => entry.jointId === target.id);
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: driven.components, joints: driven.joints }
+      }, [target.id, ...driven.movedIds], `Drove ${target.name}.${held.length === 0 ? "" : ` ${held}.`}${problem === undefined ? "" : ` ${problem.message}`}`);
+    }
+    case "set-assembly-joint-limits": {
+      const existing = project.assembly.joints ?? [];
+      const target = existing.find((joint) => joint.id === operation.jointId);
+      if (target === undefined) return broken(operation.jointId, "The assembly joint does not exist.");
+      if (!validJointLimitsPayload(operation.limits, target.kind)) {
+        return invalidOperation(`A ${target.kind} joint takes ${jointFreedoms(target.kind).length} limit entries, each either omitted with null or a minimum, maximum and rest with the rest between them.`);
+      }
+      const withLimits = existing.map((joint) => joint.id === target.id ? { ...joint, limits: operation.limits } : joint);
+      const solved = solveAssemblyJoints({ ...project.assembly, joints: withLimits });
+      const stated = operation.limits.map((limit, index) => {
+        const freedom = jointFreedoms(target.kind)[index]!;
+        return limit === null ? `${freedom.label}: free` : `${freedom.label}: ${formatNumber(limit.minimum)} to ${formatNumber(limit.maximum)} ${freedom.unit === "deg" ? "degrees" : "mm"}, rest ${formatNumber(limit.rest)}`;
+      }).join("; ");
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: solved.components, joints: solved.joints }
+      }, [target.id, ...solved.movedIds], `Set the limits of ${target.name}. ${stated}.`);
+    }
+    case "rest-assembly-joints": {
+      const existing = project.assembly.joints ?? [];
+      if (existing.length === 0) return invalidOperation("The assembly has no joints to rest.");
+      const rested = existing.map((joint) => ({ ...joint, motion: restJointMotion(joint) }));
+      const solved = solveAssemblyJoints({ ...project.assembly, joints: rested });
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: solved.components, joints: solved.joints }
+      }, solved.movedIds.length === 0 ? [project.assembly.id] : solved.movedIds, `Put ${existing.length} joint${existing.length === 1 ? "" : "s"} back to rest.${solved.movedIds.length === 0 ? " Every joint was already there." : ""}`);
+    }
+    case "link-assembly-component": {
+      const component = project.assembly.components.find((candidate) => candidate.id === operation.componentId);
+      if (component === undefined) return broken(operation.componentId, "The assembly component does not exist.");
+      const body = (project.part.generalBodies ?? []).find((candidate) => candidate.id === operation.bodyId);
+      if (body === undefined) return broken(operation.bodyId, "The part body does not exist.");
+      const linked = linkedComponent(component, body, project.revision);
+      if (!linked.ok) return invalidOperation(linked.message);
+      const state = componentLinkState(linked.component, project.part.generalBodies ?? []);
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: project.assembly.components.map((candidate) => candidate.id === component.id ? linked.component : candidate) }
+      }, [component.id], `Linked ${component.name} to the part body ${body.name}. It is ${state === "up-to-date" ? "in step with the body" : "out of date against the body: rebuild it to catch up"}. Its geometry was not touched.`);
+    }
+    case "unlink-assembly-component": {
+      const component = project.assembly.components.find((candidate) => candidate.id === operation.componentId);
+      if (component === undefined) return broken(operation.componentId, "The assembly component does not exist.");
+      if (component.partLink === undefined) return invalidOperation(`${component.name} is not linked to a part body.`);
+      const { partLink: _removed, ...rest } = component;
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: project.assembly.components.map((candidate) => candidate.id === component.id ? rest : candidate) }
+      }, [component.id], `Unlinked ${component.name}. It keeps the geometry it has and no longer follows the part.`);
+    }
+    case "rebuild-assembly-components": {
+      const bodies = project.part.generalBodies ?? [];
+      const wanted = operation.componentIds;
+      const targets = project.assembly.components.filter((component) => component.partLink !== undefined && (wanted === undefined || wanted.includes(component.id)));
+      if (targets.length === 0) return invalidOperation(wanted === undefined ? "No assembly component is linked to a part body, so there is nothing to rebuild." : "None of the named components is linked to a part body.");
+      const rebuilt = new Map<string, ComponentInstance>();
+      const notes: string[] = [];
+      const problems: string[] = [];
+      for (const component of targets) {
+        const body = bodies.find((candidate) => candidate.id === component.partLink!.bodyId);
+        if (body === undefined) {
+          problems.push(`${component.name} is built from ${component.partLink!.bodyId}, which is no longer in the part.`);
+          continue;
+        }
+        const result = rebuiltComponent(component, body, project.revision);
+        if (!result.ok) { problems.push(result.message); continue; }
+        if (!result.changed) continue;
+        rebuilt.set(component.id, result.component);
+        notes.push(result.note);
+      }
+      if (rebuilt.size === 0) {
+        if (problems.length > 0) return invalidOperation(problems.join(" "));
+        return changed(project, [project.assembly.id], `Rebuilt ${targets.length} linked component${targets.length === 1 ? "" : "s"}: every one was already in step with its part body.`);
+      }
+      return changed({
+        ...project,
+        assembly: { ...project.assembly, components: project.assembly.components.map((component) => rebuilt.get(component.id) ?? component) }
+      }, [...rebuilt.keys()], `${notes.join(" ")}${problems.length === 0 ? "" : ` ${problems.join(" ")}`}`);
+    }
     case "set-surface-mode":
       return changed({ ...project, surface: { ...project.surface, mode: operation.mode } }, [project.surface.id], `Switched to ${operation.mode === "bezier" ? "bicubic Bézier" : "blended loft"} preview.`);
     case "set-surface-parameter": {
@@ -1951,7 +2105,7 @@ function validPartFeatureTrace(value: unknown): boolean {
 
 function validComponentPayload(value: unknown): value is ComponentInstance {
   const required = ["id", "name", "shape", "grounded", "visible", "color", "translationMm", "rotationDeg", "sizeMm", "explosionDirection"];
-  const optional = ["featureCount", "masterCart", "sourceElectricalComponentId", "catalogPartId", "mesh"];
+  const optional = ["featureCount", "masterCart", "sourceElectricalComponentId", "catalogPartId", "mesh", "partLink"];
   if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key)) || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
     || !stableId(value.id) || !shortText(value.name, 1, 120) || !COMPONENT_SHAPES.includes(value.shape as ComponentInstance["shape"])
     || typeof value.grounded !== "boolean" || typeof value.visible !== "boolean" || typeof value.color !== "string" || !COLOR_PATTERN.test(value.color)
@@ -1967,14 +2121,26 @@ function validComponentPayload(value: unknown): value is ComponentInstance {
   if (Object.hasOwn(value, "featureCount") && (!Number.isSafeInteger(value.featureCount) || (value.featureCount as number) < 3 || (value.featureCount as number) > 240 || value.shape !== "gear")) return false;
   if (Object.hasOwn(value, "masterCart") && !validMasterCartTrace(value.masterCart)) return false;
   if ((value.shape === "mesh") !== Object.hasOwn(value, "mesh") || (value.shape === "mesh" && !validComponentMeshPayload(value.mesh))) return false;
+  // Only a component that carries its own triangles can follow a part body; a primitive has no geometry to rebuild.
+  if (Object.hasOwn(value, "partLink") && (value.shape !== "mesh" || !validPartLinkPayload(value.partLink))) return false;
   return true;
+}
+
+function validPartLinkPayload(value: unknown): boolean {
+  return isRecord(value)
+    && keys(value, ["bodyId", "localOriginMm", "sourceSignature", "rebuiltAtRevision"])
+    && stableId(value.bodyId)
+    && vec3(value.localOriginMm, WORKBENCH_LIMITS.maxCoordinateMm)
+    && shortText(value.sourceSignature, 1, 64)
+    && Number.isSafeInteger(value.rebuiltAtRevision) && (value.rebuiltAtRevision as number) >= 0;
 }
 
 function validComponentMeshPayload(value: unknown): boolean {
   if (!isRecord(value) || !Object.keys(value).every((key) => ["positionsMm", "indices", "faceTriangles"].includes(key)) || !Array.isArray(value.positionsMm) || !Array.isArray(value.indices)) return false;
   const positions = value.positionsMm;
   const indices = value.indices;
-  if (positions.length < 12 || positions.length % 3 !== 0 || positions.length > 300_000 || indices.length < 3 || indices.length % 3 !== 0 || indices.length > 300_000) return false;
+  const limit = WORKBENCH_LIMITS.maxComponentMeshNumbers;
+  if (positions.length < 12 || positions.length % 3 !== 0 || positions.length > limit || indices.length < 3 || indices.length % 3 !== 0 || indices.length > limit) return false;
   if (positions.some((entry) => typeof entry !== "number" || !Number.isFinite(entry) || Math.abs(entry) > 20_000)) return false;
   if (indices.some((entry) => typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry >= positions.length / 3)) return false;
   if (Object.hasOwn(value, "faceTriangles")) {
@@ -1985,12 +2151,56 @@ function validComponentMeshPayload(value: unknown): boolean {
 }
 
 function validAssemblyMatePayload(value: unknown): value is AssemblyMate {
-  if (!isRecord(value) || !stableId(value.id) || !shortText(value.name, 1, 120) || !["fixed", "coincident-origin", "aligned-axis"].includes(String(value.kind))
+  if (!isRecord(value) || !stableId(value.id) || !shortText(value.name, 1, 120) || !(ASSEMBLY_MATE_KINDS as readonly string[]).includes(String(value.kind))
     || !Array.isArray(value.componentIds) || value.componentIds.some((id) => !stableId(id)) || !["satisfied", "redundant", "conflict"].includes(String(value.status))) return false;
-  const requiredCount = value.kind === "fixed" ? 1 : 2;
+  const kind = String(value.kind) as AssemblyMate["kind"];
+  const requiredCount = kind === "fixed" ? 1 : 2;
   if (value.componentIds.length !== requiredCount) return false;
-  if (value.kind === "aligned-axis") return keys(value, ["id", "name", "kind", "componentIds", "axis", "status"]) && ["x", "y", "z"].includes(String(value.axis));
-  return keys(value, ["id", "name", "kind", "componentIds", "status"]);
+  const expected = ["id", "name", "kind", "componentIds", "status"];
+  if (AXIS_MATE_KINDS.includes(kind)) expected.push("axis");
+  if (kind === "distance") expected.push("valueMm");
+  if (kind === "angle") expected.push("valueDeg");
+  if (!keys(value, expected)) return false;
+  if (AXIS_MATE_KINDS.includes(kind) && !["x", "y", "z"].includes(String(value.axis))) return false;
+  if (kind === "distance" && !finiteRange(value.valueMm, -WORKBENCH_LIMITS.maxCoordinateMm, WORKBENCH_LIMITS.maxCoordinateMm)) return false;
+  if (kind === "angle" && !finiteRange(value.valueDeg, 0, 180)) return false;
+  return true;
+}
+
+function validAssemblyJointPayload(value: unknown): value is AssemblyJoint {
+  if (!isRecord(value) || !stableId(value.id) || !shortText(value.name, 1, 120) || !isAssemblyJointKind(value.kind)
+    || !Array.isArray(value.componentIds) || value.componentIds.length !== 2 || value.componentIds.some((id) => !stableId(id))
+    || value.componentIds[0] === value.componentIds[1]
+    || !keysWithOptional(value, ["id", "name", "kind", "componentIds", "first", "second", "motion"], ["limits"])
+    || !validJointOriginPayload(value.first) || !validJointOriginPayload(value.second)) return false;
+  const freedoms = jointFreedoms(value.kind);
+  if (!Array.isArray(value.motion) || value.motion.length !== freedoms.length
+    || value.motion.some((entry, index) => !finiteRange(entry, -jointBound(freedoms[index]!.unit), jointBound(freedoms[index]!.unit)))) return false;
+  if (!Object.hasOwn(value, "limits")) return true;
+  return validJointLimitsPayload(value.limits, value.kind);
+}
+
+/** A joint's limit list: one entry per freedom, each either `null` for no limit or a minimum, maximum and rest. */
+function validJointLimitsPayload(value: unknown, kind: AssemblyJointKind): value is readonly (AssemblyJointLimit | null)[] {
+  const freedoms = jointFreedoms(kind);
+  if (!Array.isArray(value) || value.length !== freedoms.length) return false;
+  return value.every((limit, index) => {
+    if (limit === null) return true;
+    const bound = jointBound(freedoms[index]!.unit);
+    return isRecord(limit) && keys(limit, ["minimum", "maximum", "rest"])
+      && finiteRange(limit.minimum, -bound, bound) && finiteRange(limit.maximum, -bound, bound) && finiteRange(limit.rest, -bound, bound)
+      && validJointLimit(limit as unknown as AssemblyJointLimit);
+  });
+}
+
+function jointBound(unit: "deg" | "mm"): number {
+  return unit === "deg" ? 360 : WORKBENCH_LIMITS.maxCoordinateMm;
+}
+
+function validJointOriginPayload(value: unknown): boolean {
+  if (!isRecord(value) || !keys(value, ["pointMm", "axisDirection"]) || !vec3(value.pointMm, WORKBENCH_LIMITS.maxCoordinateMm) || !vec3(value.axisDirection, WORKBENCH_LIMITS.maxCoordinateMm)) return false;
+  const axis = value.axisDirection as readonly number[];
+  return Math.abs(axis[0]!) + Math.abs(axis[1]!) + Math.abs(axis[2]!) > 1e-9;
 }
 
 function validMasterCartTrace(value: unknown): boolean {

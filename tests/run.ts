@@ -90,6 +90,10 @@ import { sketchProjectTests } from "./sketch-project.test.js";
 import { constructionPlaneTests } from "./construction-planes.test.js";
 import { assemblyMeshTests } from "./assembly-mesh.test.js";
 import { assemblyMateTests } from "./assembly-mates.test.js";
+import { assemblyClashTests } from "./assembly-clash.test.js";
+import { assemblyJointTests } from "./assembly-joints.test.js";
+import { assemblyAssociativityTests } from "./assembly-associativity.test.js";
+import { assemblyPanelTests } from "./assembly-panel.test.js";
 import { workbenchCoreTests } from "./workbench-core.test.js";
 import { workbenchDrawingTests } from "./workbench-drawing.test.js";
 import { workbenchGeometryTests } from "./workbench-geometry.test.js";
@@ -343,6 +347,10 @@ const tests: readonly TestCase[] = [
   ...constructionPlaneTests,
   ...assemblyMeshTests,
   ...assemblyMateTests,
+  ...assemblyClashTests,
+  ...assemblyJointTests,
+  ...assemblyAssociativityTests,
+  ...assemblyPanelTests,
   ...evidenceAndSolidTests,
   ...exchange3dTests,
   ...revisionBoundaryTests,

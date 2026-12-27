@@ -13,6 +13,10 @@ import { rememberDisplayUnit, unitToShow } from "./display-unit-memory.js";
 import { sweepCurveChoices, sweepPathParams } from "./sweep-path-ui.js";
 import {
   applyWorkbenchOperation,
+  assemblyFreedoms,
+  assemblyLinkReport,
+  bodySignature,
+  solveAssemblyJoints,
   buildMasterCartItem,
   classifyWorkbenchSelection,
   createElectricalComponentInstance,
@@ -87,7 +91,7 @@ import {
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
 import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
-import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
+import { assemblyClearance, findAssemblyClashes, assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
 import { buildDesignHealthReport } from "../../../packages/workbench-health/src/index.js";
@@ -229,7 +233,7 @@ import { selectionCountLabel } from "../../../packages/workbench-sketch/src/sele
 import { applyIntent, cancelSketchSession, commitWorkingSketchAtomically, type CommitOutcome } from "./sketch-session.js";
 import { PartInspector } from "./workspaces/PartInspector.js";
 import { ImportedModelInspector } from "./workspaces/ImportedModelInspector.js";
-import { AssemblyInspector } from "./workspaces/AssemblyInspector.js";
+import { AssemblyInspector, type AssemblyClashState, type AssemblyClearanceState } from "./workspaces/AssemblyInspector.js";
 import { MasterCartWorkspace } from "./workspaces/MasterCartWorkspace.js";
 import {
   DEFAULT_RENDER_SETTINGS,
@@ -530,12 +534,25 @@ export function App(): React.JSX.Element {
     ? project.assembly
     : { ...project.assembly, explodeMm: assemblyExplodePreviewMm }, [assemblyExplodePreviewMm, project.assembly]);
   const assemblyExplodePercent = Math.round(Math.min(100, displayedAssembly.explodeMm / assemblyExplodeMaxMm * 100));
+  // The clash and clearance buttons read the assembly as it is drawn, exploded distance included, at the moment they
+  // are pressed, so the measurement matches what the user is looking at rather than a render-time copy.
+  const displayedAssemblyRef = useRef(displayedAssembly);
+  displayedAssemblyRef.current = displayedAssembly;
   const assemblyScene = useMemo(() => buildAssemblyPreview(displayedAssembly), [displayedAssembly]);
   // The part as a model (what Render Studio draws) and as the Part workspace shows it with its editing aids (sketch guides, out-of-date look): part-scenes.ts.
   const partModelScene = useMemo(() => withFormCages(withCosmeticThreads(buildPartPreview(project.part), project), project), [project.part, project.design]);
   const partSceneSet = useMemo(() => partScenes(partModelScene, project), [partModelScene, project.design]);
   const partScene = partSceneSet.view;
   const interferences = useMemo(() => findAssemblyInterference(displayedAssembly), [displayedAssembly]);
+  // The part-link state and the degrees of freedom are cheap: they read placements and signatures, so the panel keeps
+  // them live. The exact clash and the clearance walk every triangle, so they run only when the user asks for them.
+  const assemblyLinkRows = useMemo(() => assemblyLinkReport(project.assembly.components, project.part.generalBodies ?? []), [project.assembly.components, project.part.generalBodies]);
+  const assemblyFreedomRows = useMemo(() => assemblyFreedoms(project.assembly), [project.assembly]);
+  const assemblyJointProblems = useMemo(() => solveAssemblyJoints(project.assembly).problems, [project.assembly]);
+  const assemblyBodyChoices = useMemo(() => (project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name })), [project.part.generalBodies]);
+  const [assemblyClash, setAssemblyClash] = useState<AssemblyClashState | undefined>(undefined);
+  const [assemblyClashRunning, setAssemblyClashRunning] = useState(false);
+  const [assemblyClearanceState, setAssemblyClearanceState] = useState<AssemblyClearanceState | undefined>(undefined);
   const surfacePreview = useMemo(() => { const base = buildSurfacePreview(project.surface); return { ...base, scene: withSurfaceBodies(base.scene, project) }; }, [project.surface, project.part.generalBodies]);
   const drawing = useMemo(() => createDrawingSvg(project.part, project.drawing), [project.part, project.drawing]);
   const electrical = useMemo(() => createElectricalSchematic(project.electrical), [project.electrical]);
@@ -2564,17 +2581,57 @@ export function App(): React.JSX.Element {
       rotationDeg: [0, 0, 0],
       sizeMm: [0, 1, 2].map((axis) => Math.max(0.01, max[axis]! - min[axis]!)) as unknown as Vec3,
       explosionDirection: [0.2, -0.14, 0.62],
-      mesh: { positionsMm, indices: body.indices, ...(body.brep === undefined ? {} : { faceTriangles: body.brep.faceTriangles }) }
+      mesh: { positionsMm, indices: body.indices, ...(body.brep === undefined ? {} : { faceTriangles: body.brep.faceTriangles }) },
+      // The component follows the body it came from: it records which body, where in body space its own origin sits,
+      // and what the body looked like, so a later Part edit shows up as "out of date" and Rebuild brings it in step.
+      partLink: { bodyId: body.id, localOriginMm: center, sourceSignature: bodySignature(body), rebuiltAtRevision: projectRef.current.revision }
     };
     if (!applyProjectOperation({ kind: "add-assembly-component", component })) return;
     switchWorkspace("assembly");
     setSelectedId(component.id);
     setStatus("ready");
-    setStatusText(`Created an assembly component with the real geometry of ${body.name}. It is a snapshot: later Part edits are not associative.`);
+    setStatusText(`Created an assembly component from ${body.name}. It follows the body: edit the part and the component reports out of date, then Rebuild brings it back in step and keeps its position, grounding and mates.`);
   };
 
   const deleteAssemblyComponent = (componentId: string): void => {
     if (applyProjectOperation({ kind: "delete-assembly-component", componentId })) setSelectedId(null);
+  };
+
+  /**
+   * The exact clash walks every triangle of every visible body, so on a large assembly it is seconds of work rather
+   * than milliseconds. It runs only on the button, and the report carries the revision it was measured at so the
+   * panel can say when the assembly has moved on since.
+   */
+  const runAssemblyClash = (): void => {
+    const assembly = displayedAssemblyRef.current;
+    setAssemblyClashRunning(true);
+    setStatus("working");
+    setStatusText("Measuring the exact clash over every triangle of every visible body.");
+    // The scan is synchronous; one frame is given back first so the panel can show that it is measuring.
+    window.setTimeout(() => {
+      const started = performance.now();
+      const report = findAssemblyClashes(assembly);
+      const elapsedMs = Math.round(performance.now() - started);
+      setAssemblyClash({ report, revision: projectRef.current.revision, elapsedMs });
+      setAssemblyClashRunning(false);
+      setStatus("ready");
+      setStatusText(report.interferingCount === 0
+        ? `No interference: ${report.componentsTested} bodies, ${report.trianglesTested} triangles, ${report.triangleTests} triangle tests in ${elapsedMs} ms. ${report.touchingCount} pair${report.touchingCount === 1 ? "" : "s"} touching.`
+        : `${report.interferingCount} interfering pair${report.interferingCount === 1 ? "" : "s"} out of ${report.pairsTested} tested: ${report.pairs.filter((pair) => pair.state === "interfering").map((pair) => `${pair.componentNames.join(" / ")}${pair.penetrationMeasured ? ` by ${pair.penetrationMm.toFixed(3)} mm` : ""}`).join("; ")}. ${report.triangleTests} triangle tests in ${elapsedMs} ms.`);
+    }, 0);
+  };
+
+  const measureAssemblyClearance = (firstId: string, secondId: string): void => {
+    const measurement = assemblyClearance(displayedAssemblyRef.current, firstId, secondId);
+    if (measurement === undefined) {
+      setStatusText("Both components need geometry PS3D can measure. A hidden component is left out of the scan.");
+      return;
+    }
+    setAssemblyClearanceState({ measurement, revision: projectRef.current.revision });
+    setStatus("ready");
+    setStatusText(measurement.state === "clear"
+      ? `${measurement.componentNames.join(" and ")} are ${measurement.distanceMm.toFixed(4)} mm apart, measured from (${measurement.firstPointMm.map((value) => value.toFixed(2)).join(", ")}) to (${measurement.secondPointMm.map((value) => value.toFixed(2)).join(", ")}) mm.`
+      : `${measurement.componentNames.join(" and ")} are ${measurement.state}, so there is no gap to measure between them.`);
   };
 
   const insertElectricalComponent = (kind: ElectricalComponentKind): void => {
@@ -2692,11 +2749,45 @@ export function App(): React.JSX.Element {
       openAnalysis(selectionId);
       return true;
     }
-    if (selectionId === "analysis:interference" || selectionId === "assembly-action:clearance") {
+    if (selectionId === "analysis:exact-clash") {
+      runAssemblyClash();
+      return true;
+    }
+    if (selectionId === "analysis:clearance" || selectionId === "assembly-action:clearance") {
+      setStatusText("Pick the first component, then the second in the Minimum clearance panel of the Assembly inspector, and press Measure clearance.");
+      return true;
+    }
+    if (selectionId === "assembly-action:joints") {
+      const jointCount = projectRef.current.assembly.joints?.length ?? 0;
+      setStatusText(jointCount === 0
+        ? "No joints yet. Select the parent component, then pick the child and a kind in the Create joint panel of the Assembly inspector."
+        : `${jointCount} joint${jointCount === 1 ? "" : "s"}: drag any freedom in the Joints panel of the Assembly inspector; a drag stops at the joint's limit.`);
+      return true;
+    }
+    if (selectionId === "assembly-action:freedoms") {
+      const over = assemblyFreedomRows.filter((row) => row.state === "over-constrained");
+      setStatusText(over.length === 0
+        ? `Degrees of freedom: ${assemblyFreedomRows.map((row) => `${row.componentName} ${row.translation}+${row.rotation}`).join(", ")}.`
+        : `${over.length} component${over.length === 1 ? " is" : "s are"} over-constrained: ${over.map((row) => row.componentName).join(", ")}. The Degrees of freedom panel names what holds each one.`);
+      return true;
+    }
+    if (selectionId === "assembly-action:part-links") {
+      const stale = assemblyLinkRows.filter((row) => row.state === "out-of-date");
+      if (stale.length === 0) {
+        const linked = assemblyLinkRows.filter((row) => row.state === "up-to-date").length;
+        setStatusText(linked === 0
+          ? "No component follows a Part body yet. Use Insert into assembly in the Part workspace to create one that does."
+          : `All ${linked} linked component${linked === 1 ? " is" : "s are"} in step with their Part bodies.`);
+        return true;
+      }
+      applyProjectOperation({ kind: "rebuild-assembly-components" });
+      return true;
+    }
+    if (selectionId === "analysis:interference") {
       const count = interferences.length;
       setStatusText(count === 0
-        ? "Interference check: no visible-component AABB overlaps detected."
-        : `Interference check: ${count} candidate overlap${count === 1 ? "" : "s"} flagged — review the Interference panel in the Assembly inspector.`);
+        ? "Box screen: no visible-component bounding boxes overlap, so nothing can be interfering."
+        : `Box screen: ${count} pair${count === 1 ? "" : "s"} of bounding boxes overlap. A box overlap is not a clash — run the exact clash to find out.`);
       return true;
     }
     if (selectionId === "assembly-action:move") {
@@ -5005,7 +5096,7 @@ export function App(): React.JSX.Element {
       {!masterCartOpen && <>
       {project.activeWorkspace === "part" && activeImport === undefined && <PartInspector onGeneralBodyToAssembly={createComponentFromGeneralBody} onGeneralBodyVisibility={(bodyId) => { applyProjectOperation({ kind: "toggle-general-body-visibility", bodyId }); }} onGeneralBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-general-body", bodyId })) setSelectedId(null); }} design={designOf(project)} onEditFeature={editTimelineFeature} part={project.part} model={model} working={status === "working"} bodyColor={viewportState.bodyColor} shadingMode={viewportState.shadingMode} selectedId={selectedId} selectedFace={selectedFace !== null && selectedFace.bodyId === selectedId ? selectedFace.faceIndex : null} onSelectFace={(bodyId, faceIndex) => setSelectedFace(faceIndex === null ? null : { bodyId, faceIndex })} onSelect={setSelectedId} onBodyColor={(color) => viewportRef.current?.setBodyColor(color)} onShadingMode={(mode) => viewportRef.current?.setShadingMode(mode)} onCommit={(parameter, value) => void commitPartParameter(parameter, value)} onInsertIntoAssembly={insertCurrentPartIntoAssembly} onCreatePreviewBody={createPartPreviewBody} onPreviewBodyTransform={(bodyId, translationMm, rotationDeg) => applyProjectOperation({ kind: "set-part-preview-body-transform", bodyId, translationMm, rotationDeg })} onPreviewBodySize={(bodyId, sizeMm, primitiveParams) => applyProjectOperation({ kind: "set-part-preview-body-size", bodyId, sizeMm, ...(primitiveParams === undefined ? {} : { primitiveParams }) })} onPreviewBodyColor={(bodyId, color) => applyProjectOperation({ kind: "set-part-preview-body-color", bodyId, color })} onPreviewBodyVisibility={(bodyId) => applyProjectOperation({ kind: "toggle-part-preview-body-visibility", bodyId })} onPreviewBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-part-preview-body", bodyId })) setSelectedId(null); }} onConstructionReference={handleConstructionReference} />}
       {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} />}
-      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} />}
+      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} linkReports={assemblyLinkRows} bodyChoices={assemblyBodyChoices} onRebuildComponents={(componentIds) => applyProjectOperation({ kind: "rebuild-assembly-components", ...(componentIds === undefined ? {} : { componentIds }) })} onLinkComponent={(componentId, bodyId) => applyProjectOperation({ kind: "link-assembly-component", componentId, bodyId })} onUnlinkComponent={(componentId) => applyProjectOperation({ kind: "unlink-assembly-component", componentId })} freedoms={assemblyFreedomRows} jointProblems={assemblyJointProblems} onAddJoint={(joint) => applyProjectOperation({ kind: "add-assembly-joint", joint })} onDeleteJoint={(jointId) => { if (applyProjectOperation({ kind: "delete-assembly-joint", jointId }) && selectedId === jointId) setSelectedId(null); }} onDriveJoint={(jointId, motion) => applyProjectOperation({ kind: "set-assembly-joint-motion", jointId, motion })} onJointLimits={(jointId, limits) => applyProjectOperation({ kind: "set-assembly-joint-limits", jointId, limits })} onRestJoints={() => applyProjectOperation({ kind: "rest-assembly-joints" })} projectRevision={project.revision} clash={assemblyClash} clashRunning={assemblyClashRunning} onRunClash={runAssemblyClash} clearance={assemblyClearanceState} onMeasureClearance={measureAssemblyClearance} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
       {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}
       {project.activeWorkspace === "electrical" && <ElectricalWorkspace intent={project.electrical} artifact={electrical} selectedId={selectedId} onSelect={setSelectedId} onTemplate={requestElectricalTemplate} onStandard={(standard) => { if (standard !== project.electrical.standard) applyProjectOperation({ kind: "set-electrical-standard", standard }); else setStatusText(`Electrical symbol basis is already ${standard}.`); }} onInsertComponent={insertElectricalComponent} onMoveComponent={(componentId, position) => { const current = project.electrical.components.find((component) => component.id === componentId)?.position; if (current === undefined || current[0] !== position[0] || current[1] !== position[1]) applyProjectOperation({ kind: "set-electrical-component-position", componentId, position }); }} onDeleteComponent={(componentId) => { if (applyProjectOperation({ kind: "delete-electrical-component", componentId })) setSelectedId(null); }} onAddNet={addElectricalNet} onDeleteNet={(netId) => { if (applyProjectOperation({ kind: "delete-electrical-net", netId })) setSelectedId(null); }} onNotes={(notes) => { if (notes !== project.electrical.notes) applyProjectOperation({ kind: "set-electrical-notes", notes }); }} onPhysicalize={requestElectromechanicalAssembly} onDownload={() => downloadBlob(new Blob([electrical.svg], { type: "image/svg+xml" }), exportFileName(projectRef.current.name, "electrical", "svg"))} />}
@@ -5125,7 +5216,7 @@ export function App(): React.JSX.Element {
 function ViewportMetrics(props: { readonly workspace: WorkspaceId; readonly model: ModelSuccessResponse | undefined; readonly imported: ExchangeImportResult | undefined; readonly project: WorkbenchProject; readonly interferenceCount: number; readonly surfaceTriangles: number; readonly vehicleAnalysis: ReturnType<typeof buildVehiclePreview>["analysis"]; readonly vehiclePrimitiveCount: number }): React.JSX.Element {
   if (props.workspace === "part" && props.imported !== undefined) return <div className="viewport-metrics"><div><span>Reference</span><strong>{props.imported.primaryFileName}</strong></div><div><span>Triangles</span><strong>{props.imported.metrics.triangleCount.toLocaleString()}</strong></div><div><span>Fidelity</span><strong>tessellated · {props.imported.sourceUnit}</strong></div></div>;
   if (props.workspace === "part") return <div className="viewport-metrics"><div><span>Body</span><strong>{props.model?.render.bodyId ?? "starting"}</strong></div><div><span>Triangles</span><strong>{props.model?.render.topology.triangles ?? "—"}</strong></div><div><span>Validity</span><strong>{props.model === undefined ? "pending" : "closed · manifold"}</strong></div></div>;
-  if (props.workspace === "assembly") return <div className="viewport-metrics"><div><span>Components</span><strong>{props.project.assembly.components.filter((component) => component.visible).length}/{props.project.assembly.components.length} visible</strong></div><div><span>Mates</span><strong>{props.project.assembly.mates.filter((mate) => mate.status === "satisfied").length}/{props.project.assembly.mates.length} satisfied</strong></div><div><span>AABB candidates</span><strong>{props.interferenceCount}</strong></div></div>;
+  if (props.workspace === "assembly") return <div className="viewport-metrics"><div><span>Components</span><strong>{props.project.assembly.components.filter((component) => component.visible).length}/{props.project.assembly.components.length} visible</strong></div><div><span>Mates</span><strong>{props.project.assembly.mates.filter((mate) => mate.status === "satisfied").length}/{props.project.assembly.mates.length} satisfied</strong></div><div><span>Joints</span><strong>{props.project.assembly.joints?.length ?? 0}</strong></div><div><span>Box screen</span><strong>{props.interferenceCount} candidate{props.interferenceCount === 1 ? "" : "s"}</strong></div></div>;
   if (props.workspace === "vehicle") return <div className="viewport-metrics vehicle"><div><span>Template</span><strong>{props.project.vehicle.template.replaceAll("-", " ")}</strong></div><div><span>State / primitives</span><strong>{props.project.vehicle.state.replaceAll("-", " ")} · {props.vehiclePrimitiveCount}</strong></div><div><span>Engineering screen</span><strong className={props.vehicleAnalysis.status}>{props.vehicleAnalysis.status} · {props.vehicleAnalysis.errors.length} blocked / {props.vehicleAnalysis.warnings.length} review</strong></div></div>;
   return <div className="viewport-metrics"><div><span>Surface</span><strong>{props.project.surface.mode}</strong></div><div><span>Triangles</span><strong>{props.surfaceTriangles}</strong></div><div><span>Boundary</span><strong>open · finite</strong></div></div>;
 }

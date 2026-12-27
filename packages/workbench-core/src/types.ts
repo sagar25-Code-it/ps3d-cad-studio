@@ -782,14 +782,103 @@ export interface ComponentInstance {
   /** Present only on deterministic schematic-to-assembly package instances. */
   readonly sourceElectricalComponentId?: string;
   readonly catalogPartId?: string;
+  /**
+   * The part body this component is built from, when there is one. Absent on primitives and on every component saved
+   * before links existed, which is why those load as `unlinked` rather than failing.
+   */
+  readonly partLink?: ComponentPartLink;
 }
 
+/**
+ * What a component is built from, so editing the part updates the assembly.
+ *
+ * The component's triangles are the body's triangles moved by `-localOriginMm`, so the component's local origin sits
+ * at the body-space point `localOriginMm`. A rebuild re-reads the body and re-centres it on that same point, which is
+ * why the component's own translation and rotation survive the rebuild untouched.
+ */
+export interface ComponentPartLink {
+  /** The `part.generalBodies` body this component is built from. */
+  readonly bodyId: string;
+  /** The body-space point the component's local origin sits at, millimetres. */
+  readonly localOriginMm: Vec3;
+  /** The body geometry's signature at the last rebuild; compared against the body now to find out-of-date components. */
+  readonly sourceSignature: string;
+  /** The project revision the component was last rebuilt at, shown next to its state in the browser. */
+  readonly rebuiltAtRevision: number;
+}
+
+/**
+ * How a component relates to the part body it is built from.
+ *
+ * - `up-to-date`: the body is exactly the geometry the component holds.
+ * - `out-of-date`: the body changed after the last rebuild; Rebuild components brings the component back in step.
+ * - `missing`: the body the link names is no longer in the part.
+ * - `unlinked`: the component has no part link at all, which is every component saved before links existed and every
+ *   component inserted as a primitive. Adopt part link attaches one.
+ */
+export type ComponentLinkState = "up-to-date" | "out-of-date" | "missing" | "unlinked";
+
+export const ASSEMBLY_JOINT_KINDS = ["rigid", "revolute", "slider", "cylindrical", "planar", "ball"] as const;
+
+export type AssemblyJointKind = (typeof ASSEMBLY_JOINT_KINDS)[number];
+
+/** The range one joint freedom may move through, in that freedom's own unit (degrees or millimetres). */
+export interface AssemblyJointLimit {
+  readonly minimum: number;
+  readonly maximum: number;
+  /** Where "Rest" puts this freedom. Always between the minimum and the maximum. */
+  readonly rest: number;
+}
+
+/** One end of a joint: a point and an axis in one component's own local frame. */
+export interface AssemblyJointOrigin {
+  readonly pointMm: Vec3;
+  /** The joint's primary axis: rotation turns about it and sliding runs along it. Need not be a unit vector. */
+  readonly axisDirection: Vec3;
+}
+
+/**
+ * A joint between two components.
+ *
+ * The first component is the parent: it holds the joint still. The second is the child: the joint decides where it
+ * sits. The child is placed so its own joint origin frame lands on the parent's joint origin frame, moved by the
+ * joint's motion. Every freedom the kind does not name is removed, which is what makes a joint different from the
+ * translation-level mates: a revolute joint fixes the child's position and orientation apart from one turn.
+ *
+ * `motion` holds the joint's current values, one per freedom of the kind, in the order `jointFreedoms` lists them:
+ * degrees for turns, millimetres for travel.
+ */
+export interface AssemblyJoint {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: AssemblyJointKind;
+  /** Parent first, child second. */
+  readonly componentIds: readonly string[];
+  readonly first: AssemblyJointOrigin;
+  readonly second: AssemblyJointOrigin;
+  readonly motion: readonly number[];
+  /** One entry per freedom. `null` leaves that freedom unlimited; the whole field may be absent for a free joint. */
+  readonly limits?: readonly (AssemblyJointLimit | null)[];
+}
+
+/**
+ * A mate between two components.
+ *
+ * `fixed`, `coincident-origin` and `aligned-axis` act on translation only and are the three kinds every project saved
+ * before joints existed may contain. `concentric`, `flush`, `distance` and `angle` are the Fusion-style mates; the
+ * first three also turn the second component so the named axes line up. See `assembly-solve.ts` for exactly what each
+ * one holds and which degrees of freedom it removes.
+ */
 export interface AssemblyMate {
   readonly id: string;
   readonly name: string;
-  readonly kind: "fixed" | "coincident-origin" | "aligned-axis";
+  readonly kind: "fixed" | "coincident-origin" | "aligned-axis" | "concentric" | "flush" | "distance" | "angle";
   readonly componentIds: readonly string[];
   readonly axis?: "x" | "y" | "z";
+  /** The gap a `distance` mate holds along its axis, millimetres. Required for `distance`, absent otherwise. */
+  readonly valueMm?: number;
+  /** The angle an `angle` mate holds between the two axes, degrees, 0 to 180. Required for `angle`, absent otherwise. */
+  readonly valueDeg?: number;
   readonly status: "satisfied" | "redundant" | "conflict";
 }
 
@@ -799,6 +888,8 @@ export interface AssemblyIntent {
   readonly explodeMm: number;
   readonly components: readonly ComponentInstance[];
   readonly mates: readonly AssemblyMate[];
+  /** Joints with real degrees of freedom. Absent in every project saved before joints existed; an empty list means the same. */
+  readonly joints?: readonly AssemblyJoint[];
   /** Optional for schema-1 compatibility. `custom` is assumed when absent. */
   readonly template?: AssemblyTemplateId;
   /** Nominal planning envelope only; never a certification or as-built record. */
@@ -1833,6 +1924,14 @@ export type WorkbenchOperation = OperationEnvelope & (
   | { readonly kind: "add-assembly-mate"; readonly mate: AssemblyMate }
   | { readonly kind: "delete-assembly-mate"; readonly mateId: string }
   | { readonly kind: "solve-assembly-mates" }
+  | { readonly kind: "add-assembly-joint"; readonly joint: AssemblyJoint }
+  | { readonly kind: "delete-assembly-joint"; readonly jointId: string }
+  | { readonly kind: "set-assembly-joint-motion"; readonly jointId: string; readonly motion: readonly number[] }
+  | { readonly kind: "set-assembly-joint-limits"; readonly jointId: string; readonly limits: readonly (AssemblyJointLimit | null)[] }
+  | { readonly kind: "rest-assembly-joints" }
+  | { readonly kind: "link-assembly-component"; readonly componentId: string; readonly bodyId: string }
+  | { readonly kind: "unlink-assembly-component"; readonly componentId: string }
+  | { readonly kind: "rebuild-assembly-components"; readonly componentIds?: readonly string[] }
   | { readonly kind: "set-surface-mode"; readonly mode: "bezier" | "loft" }
   | {
       readonly kind: "set-surface-parameter";
@@ -1908,7 +2007,10 @@ export const WORKBENCH_OPERATION_KINDS = [
   "boolean-part-bodies", "trim-part-body", "set-part-body-edge-treatment", "set-part-body-draft", "set-part-body-shell",
   "move-part-body-face", "replace-part-body-face", "delete-part-body-face", "update-part-model", "set-assembly-explode", "apply-assembly-template",
   "add-assembly-component", "add-assembly-components", "delete-assembly-component", "set-component-translation", "toggle-component-grounded",
-  "toggle-component-visibility", "add-assembly-mate", "delete-assembly-mate", "solve-assembly-mates", "set-surface-mode", "set-surface-parameter", "apply-surface-preset", "set-drawing-sheet", "set-drawing-projection",
+  "toggle-component-visibility", "add-assembly-mate", "delete-assembly-mate", "solve-assembly-mates",
+  "add-assembly-joint", "delete-assembly-joint", "set-assembly-joint-motion", "set-assembly-joint-limits", "rest-assembly-joints",
+  "link-assembly-component", "unlink-assembly-component", "rebuild-assembly-components",
+  "set-surface-mode", "set-surface-parameter", "apply-surface-preset", "set-drawing-sheet", "set-drawing-projection",
   "set-drawing-scale", "set-drawing-dimensions", "set-drawing-view-preset", "set-drawing-display-style", "set-drawing-section-view",
   "set-drawing-drafting-standard", "set-drawing-gdt", "set-drawing-datum-scheme", "set-drawing-gdt-specification",
   "set-drawing-general-tolerance", "set-drawing-notes", "set-drawing-title-block", "apply-electrical-template", "set-electrical-standard",

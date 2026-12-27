@@ -5,6 +5,8 @@ import { hasDimensionLabel, validLabelOffsetPx } from "./dimension-label.js";
 import { SPLINE_MAX_FIT_POINTS, SPLINE_MIN_FIT_POINTS } from "./spline-limits.js";
 import { NEW_PRIMITIVE_SHAPES, validPrimitiveBody } from "./primitive-bodies.js";
 import { validConstructionBinder, validNewPlaneDefinition } from "./construction-refs.js";
+import { isAssemblyJointKind, jointFreedoms, validJointLimit } from "./assembly-joints.js";
+import { ASSEMBLY_MATE_KINDS, AXIS_MATE_KINDS } from "./assembly-mate-kinds.js";
 import { MAX_SPLINE_FIT_POINTS } from "./spline-limits.js";
 import {
   WORKBENCH_FORMAT,
@@ -17,6 +19,8 @@ import {
   isSketchDatumEntityId,
   isElectricalSheetPositionAvailable,
   type AssemblyIntent,
+  type AssemblyJoint,
+  type AssemblyJointLimit,
   type AssemblyMate,
   type ComponentInstance,
   type DrawingSettings,
@@ -72,6 +76,10 @@ export const WORKBENCH_LIMITS = {
   maxConstraints: 1_000,
   maxComponents: 100,
   maxMates: 200,
+  /** Joint records one assembly may hold. Each one drives exactly one component, so this is well above the component limit. */
+  maxJoints: 200,
+  /** Numbers in one component mesh: the position list and the index list are each held to this. */
+  maxComponentMeshNumbers: 300_000,
   maxElectricalNets: 200,
   /** Entries the audit holds before the oldest are folded into a checkpoint (see audit-archive.ts). */
   maxAuditEntries: AUDIT_MAX_ENTRIES,
@@ -613,12 +621,13 @@ function validatePartPreviewBody(value: unknown): value is PartPreviewBody {
 
 function validateAssembly(value: unknown): WorkbenchResult<WorkbenchProject["assembly"]> {
   const required = ["id", "name", "explodeMm", "components", "mates"];
-  const optional = ["template", "nominalEnvelopeMm", "designStatus", "safetyNotes", "electricalLinks", "electricalRoutes", "electromechanicalSource"];
+  const optional = ["joints", "template", "nominalEnvelopeMm", "designStatus", "safetyNotes", "electricalLinks", "electricalRoutes", "electromechanicalSource"];
   if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key))
     || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
     || value.id !== "assembly:fixture-demo" || !shortText(value.name, 1, 120) || !finiteRange(value.explodeMm, 0, WORKBENCH_LIMITS.maxCoordinateMm)
     || !Array.isArray(value.components) || value.components.length < 1 || value.components.length > WORKBENCH_LIMITS.maxComponents
     || !Array.isArray(value.mates) || value.mates.length > WORKBENCH_LIMITS.maxMates
+    || (Object.hasOwn(value, "joints") && (!Array.isArray(value.joints) || value.joints.length > WORKBENCH_LIMITS.maxJoints))
     || (Object.hasOwn(value, "template") && !["custom", "cargo-20ft", "cargo-40ft-hc", "bess-20ft-hc", "electrical-panel"].includes(String(value.template)))
     || (Object.hasOwn(value, "nominalEnvelopeMm") && !vec3(value.nominalEnvelopeMm, 20_000, true))
     || (Object.hasOwn(value, "designStatus") && !["editable-preview", "arrangement-study", "electromechanical-layout"].includes(String(value.designStatus)))
@@ -634,6 +643,13 @@ function validateAssembly(value: unknown): WorkbenchResult<WorkbenchProject["ass
   for (const mate of value.mates) {
     if (!validateMate(mate, componentIds) || mateIds.has(mate.id)) return invalid("An assembly mate is invalid, duplicated, or references a missing component.");
     mateIds.add(mate.id);
+  }
+  if (Object.hasOwn(value, "joints")) {
+    const jointIds = new Set<string>();
+    for (const joint of value.joints as readonly unknown[]) {
+      if (!validateJoint(joint, componentIds) || jointIds.has((joint as { readonly id: string }).id)) return invalid("An assembly joint is invalid, duplicated, or references a missing component.");
+      jointIds.add((joint as { readonly id: string }).id);
+    }
   }
   if (Object.hasOwn(value, "electricalLinks")) {
     if (!Array.isArray(value.electricalLinks) || value.electricalLinks.length > WORKBENCH_LIMITS.maxComponents) return invalid("The electromechanical device trace is invalid.");
@@ -679,7 +695,7 @@ function validateAssembly(value: unknown): WorkbenchResult<WorkbenchProject["ass
 
 function validateComponent(value: unknown): value is ComponentInstance {
   const required = ["id", "name", "shape", "grounded", "visible", "color", "translationMm", "rotationDeg", "sizeMm", "explosionDirection"];
-  const optional = ["featureCount", "masterCart", "sourceElectricalComponentId", "catalogPartId", "mesh"];
+  const optional = ["featureCount", "masterCart", "sourceElectricalComponentId", "catalogPartId", "mesh", "partLink"];
   if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key)) || !Object.keys(value).every((key) => required.includes(key) || optional.includes(key))
     || !stableId(value.id) || !shortText(value.name, 1, 120) || !["plate", "spacer", "pin", "cap", "box", "cylinder", "cone", "sphere", "hex-prism", "ring", "torus", "gear", "mesh"].includes(String(value.shape))
     || typeof value.grounded !== "boolean" || typeof value.visible !== "boolean" || typeof value.color !== "string" || !COLOR_PATTERN.test(value.color)
@@ -696,14 +712,26 @@ function validateComponent(value: unknown): value is ComponentInstance {
   if (Object.hasOwn(value, "masterCart") && !validateMasterCartTrace(value.masterCart)) return false;
   // A mesh component carries its triangles; no other shape may.
   if ((value.shape === "mesh") !== Object.hasOwn(value, "mesh") || (value.shape === "mesh" && !validateComponentMesh(value.mesh))) return false;
+  // Only a component that carries its own triangles can follow a part body; a primitive has no geometry to rebuild.
+  if (Object.hasOwn(value, "partLink") && (value.shape !== "mesh" || !validateComponentPartLink(value.partLink))) return false;
   return true;
+}
+
+function validateComponentPartLink(value: unknown): boolean {
+  return isRecord(value)
+    && exactKeys(value, ["bodyId", "localOriginMm", "sourceSignature", "rebuiltAtRevision"])
+    && stableId(value.bodyId)
+    && vec3(value.localOriginMm)
+    && shortText(value.sourceSignature, 1, 64)
+    && nonNegativeInteger(value.rebuiltAtRevision);
 }
 
 function validateComponentMesh(value: unknown): boolean {
   if (!isRecord(value) || !Object.keys(value).every((key) => ["positionsMm", "indices", "faceTriangles"].includes(key)) || !Array.isArray(value.positionsMm) || !Array.isArray(value.indices)) return false;
   const positions = value.positionsMm;
   const indices = value.indices;
-  if (positions.length < 12 || positions.length % 3 !== 0 || positions.length > 300_000 || indices.length < 3 || indices.length % 3 !== 0 || indices.length > 300_000) return false;
+  const limit = WORKBENCH_LIMITS.maxComponentMeshNumbers;
+  if (positions.length < 12 || positions.length % 3 !== 0 || positions.length > limit || indices.length < 3 || indices.length % 3 !== 0 || indices.length > limit) return false;
   if (positions.some((entry) => typeof entry !== "number" || !Number.isFinite(entry) || Math.abs(entry) > 20_000)) return false;
   if (indices.some((entry) => typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry >= positions.length / 3)) return false;
   if (Object.hasOwn(value, "faceTriangles")) {
@@ -729,11 +757,60 @@ function validateMasterCartTrace(value: unknown): boolean {
 function validateMate(value: unknown, componentIds: ReadonlySet<string>): value is AssemblyMate {
   if (!isRecord(value) || !stableId(value.id) || !shortText(value.name, 1, 120) || !Array.isArray(value.componentIds)
     || value.componentIds.length < 1 || value.componentIds.length > 2 || value.componentIds.some((id) => typeof id !== "string" || !componentIds.has(id))
-    || !["fixed", "coincident-origin", "aligned-axis"].includes(String(value.kind))
+    || !(ASSEMBLY_MATE_KINDS as readonly string[]).includes(String(value.kind))
     || !["satisfied", "redundant", "conflict"].includes(String(value.status))) return false;
-  const hasAxis = Object.hasOwn(value, "axis");
-  return exactKeys(value, hasAxis ? ["id", "name", "kind", "componentIds", "axis", "status"] : ["id", "name", "kind", "componentIds", "status"])
-    && (!hasAxis || ["x", "y", "z"].includes(String(value.axis)));
+  const kind = String(value.kind) as AssemblyMate["kind"];
+  const keys = ["id", "name", "kind", "componentIds", "status"];
+  if (Object.hasOwn(value, "axis")) keys.push("axis");
+  if (Object.hasOwn(value, "valueMm")) keys.push("valueMm");
+  if (Object.hasOwn(value, "valueDeg")) keys.push("valueDeg");
+  if (!exactKeys(value, keys)) return false;
+  if (Object.hasOwn(value, "axis") && !["x", "y", "z"].includes(String(value.axis))) return false;
+  // The Fusion-style kinds all name two components and an axis; a one-sided or axis-less record of one of them would
+  // have no definition at all, so it is rejected rather than guessed at. The three original kinds keep their old rules.
+  if (AXIS_MATE_KINDS.includes(kind) && kind !== "aligned-axis" && (!Object.hasOwn(value, "axis") || value.componentIds.length !== 2)) return false;
+  if ((kind === "distance") !== Object.hasOwn(value, "valueMm")) return false;
+  if ((kind === "angle") !== Object.hasOwn(value, "valueDeg")) return false;
+  if (Object.hasOwn(value, "valueMm") && !finiteRange(value.valueMm, -WORKBENCH_LIMITS.maxCoordinateMm, WORKBENCH_LIMITS.maxCoordinateMm)) return false;
+  if (Object.hasOwn(value, "valueDeg") && !finiteRange(value.valueDeg, 0, 180)) return false;
+  return true;
+}
+
+function validateJoint(value: unknown, componentIds: ReadonlySet<string>): value is AssemblyJoint {
+  if (!isRecord(value)) return false;
+  const keys = ["id", "name", "kind", "componentIds", "first", "second", "motion"];
+  if (Object.hasOwn(value, "limits")) keys.push("limits");
+  if (!exactKeys(value, keys) || !stableId(value.id) || !shortText(value.name, 1, 120)
+    || !isAssemblyJointKind(value.kind)
+    || !Array.isArray(value.componentIds) || value.componentIds.length !== 2
+    || value.componentIds.some((id) => typeof id !== "string" || !componentIds.has(id))
+    || value.componentIds[0] === value.componentIds[1]
+    || !validateJointOrigin(value.first) || !validateJointOrigin(value.second)) return false;
+  const freedoms = jointFreedoms(value.kind);
+  if (!Array.isArray(value.motion) || value.motion.length !== freedoms.length) return false;
+  for (let index = 0; index < freedoms.length; index += 1) {
+    const bound = freedoms[index]!.unit === "deg" ? 360 : WORKBENCH_LIMITS.maxCoordinateMm;
+    if (!finiteRange(value.motion[index], -bound, bound)) return false;
+  }
+  if (!Object.hasOwn(value, "limits")) return true;
+  if (!Array.isArray(value.limits) || value.limits.length !== freedoms.length) return false;
+  for (let index = 0; index < freedoms.length; index += 1) {
+    const limit = value.limits[index] as unknown;
+    if (limit === null) continue;
+    const bound = freedoms[index]!.unit === "deg" ? 360 : WORKBENCH_LIMITS.maxCoordinateMm;
+    if (!isRecord(limit) || !exactKeys(limit, ["minimum", "maximum", "rest"])
+      || !finiteRange(limit.minimum, -bound, bound) || !finiteRange(limit.maximum, -bound, bound) || !finiteRange(limit.rest, -bound, bound)
+      || !validJointLimit(limit as unknown as AssemblyJointLimit)) return false;
+  }
+  return true;
+}
+
+function validateJointOrigin(value: unknown): boolean {
+  if (!isRecord(value) || !exactKeys(value, ["pointMm", "axisDirection"]) || !vec3(value.pointMm) || !vec3(value.axisDirection)) return false;
+  // The axis only sets a direction, so any length inside the coordinate envelope is accepted, but it must have one:
+  // a zero vector names no axis at all and there would be nothing to turn about or slide along.
+  const axis = value.axisDirection as readonly number[];
+  return Math.abs(axis[0]!) + Math.abs(axis[1]!) + Math.abs(axis[2]!) > 1e-9;
 }
 
 function validateSurface(value: unknown): WorkbenchResult<SurfaceIntent> {
