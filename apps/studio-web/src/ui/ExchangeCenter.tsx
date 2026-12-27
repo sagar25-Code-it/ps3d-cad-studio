@@ -73,7 +73,7 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
         <div>
           <span>LOCAL 3D INTEROPERABILITY</span>
           <h2 id="exchange-title">3D Exchange Center</h2>
-          <p>Reference import, tessellated export, and audited PDF delivery without uploading model data.</p>
+          <p>Reference import, STEP and mesh export, and audited PDF delivery without uploading model data.</p>
         </div>
         <div className="exchange-header-facts">
           <span><i className="safe" />local files only</span>

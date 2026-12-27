@@ -135,7 +135,7 @@ function ExportSection(props: FileApplicationMenuProps & { readonly run: (action
   return <div className="file-section">
     <div className="file-section-heading"><small>IMPORT / EXPORT</small><h2>Engineering delivery</h2><p>Use format-specific validation and truthful exact-versus-tessellated capability labels.</p></div>
     <div className="file-start-grid export-grid">
-      <ActionCard icon="exchange" title="3D Exchange Center" detail="Reference import, tessellated export, GLB package, and 3D PDF boundaries." onClick={() => props.run(props.onExchange)} />
+      <ActionCard icon="exchange" title="3D Exchange Center" detail="Reference import, STEP and mesh export, GLB package, and 3D PDF boundaries." onClick={() => props.run(props.onExchange)} />
       <ActionCard icon="appearance" title="Render Studio" detail="Material, environment, camera, quality, JPEG and PNG output." onClick={() => props.run(props.onRenderStudio)} />
       <ActionCard icon="drawing" title="Drawing workspace" detail="Create views, dimensions, tolerances, GD&T, and sheet output." onClick={() => props.run(() => props.onWorkspace("drawing"))} />
       <ActionCard icon="download" title="Native project copy" detail="Download the entire broad project as validated JSON." onClick={() => props.run(props.onDownload)} />
