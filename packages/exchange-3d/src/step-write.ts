@@ -27,7 +27,7 @@ import {
  *  - Exact faces (ADVANCED_FACE over PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFACE,
  *    SURFACE_OF_LINEAR_EXTRUSION and SURFACE_OF_REVOLUTION) inside a MANIFOLD_SOLID_BREP wherever the feature history
  *    gives an exact shape.
- *  - An AP242 tessellated shape (TESSELLATED_SOLID over TRIANGULATED_FACE_SET) for every body that has no exact shape,
+ *  - An AP242 tessellated shape (TESSELLATED_SOLID over TRIANGULATED_FACE) for every body that has no exact shape,
  *    with the reason written into FILE_DESCRIPTION so the file itself says which bodies are approximated.
  */
 
@@ -230,8 +230,28 @@ function tessellatedEntity(file: EntityFile, solid: StepTessellatedSolid, scale:
     triangles.push(`(${solid.indices[index]! + 1},${solid.indices[index + 1]! + 1},${solid.indices[index + 2]! + 1})`);
   }
   const coordinates = file.add(`COORDINATES_LIST('',${points.length},(${points.join(",")}))`);
-  const faceSet = file.add(`TRIANGULATED_FACE_SET('',${coordinates},${points.length},(),(),(${triangles.join(",")}))`);
-  return file.add(`TESSELLATED_SOLID(${text(solid.name)},(${faceSet}),$)`);
+  // TRIANGULATED_FACE: coordinates, point count, normals (none given), no link to an exact face, no re-indexing, triangles.
+  const face = file.add(`TRIANGULATED_FACE('',${coordinates},${points.length},(),$,(),(${triangles.join(",")}))`);
+  return file.add(`TESSELLATED_SOLID(${text(solid.name)},(${face}),$)`);
+}
+
+/** A header string is limited in length, so a long note is carried over several of them rather than cut short. */
+function headerLines(note: string): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of note.split(" ")) {
+    if (line !== "" && line.length + word.length + 1 > 200) {
+      lines.push(line);
+      line = "";
+    }
+    line = line === "" ? word : `${line} ${word}`;
+    while (line.length > 200) {
+      lines.push(line.slice(0, 200));
+      line = line.slice(200);
+    }
+  }
+  if (line !== "") lines.push(line);
+  return lines;
 }
 
 /** Writes the model as ISO 10303-21 text. The caller gets the text plus exactly which bodies are exact and which are not. */
@@ -269,13 +289,14 @@ export function writeStepFile(model: StepModel, options: StepWriteOptions = {}):
   const tessellatedBodies: { name: string; reason: string }[] = [];
 
   /** Writes one product and its shape representation; returns what an assembly occurrence needs to refer to. */
-  const writeProduct = (id: string, name: string, solids: readonly StepSolid[]): { readonly definition: string; readonly representation: string } => {
+  const writeProduct = (id: string, name: string, solids: readonly StepSolid[], placements: readonly string[] = []): { readonly definition: string; readonly representation: string } => {
     const product = file.add(`PRODUCT(${text(id)},${text(name)},'',(${productContext}))`);
     file.add(`PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(${product}))`);
     const formation = file.add(`PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',${product},.NOT_KNOWN.)`);
     const definition = file.add(`PRODUCT_DEFINITION('design','',${formation},${definitionContext})`);
     const definitionShape = file.add(`PRODUCT_DEFINITION_SHAPE('','',${definition})`);
-    const items: string[] = [worldOrigin];
+    // An assembly's representation also holds the frame of every occurrence, which its transforms refer to.
+    const items: string[] = [...new Set([worldOrigin, ...placements])];
     let anyBrep = false;
     let anyTessellated = false;
     for (const solid of solids) {
@@ -309,13 +330,14 @@ export function writeStepFile(model: StepModel, options: StepWriteOptions = {}):
   for (const part of model.parts) written.set(part.id, writeProduct(part.id, part.name, part.solids));
 
   if (model.assembly !== undefined) {
-    const root = writeProduct(model.assembly.id, model.assembly.name, []);
+    const frames = model.assembly.occurrences.map((occurrence) => geometry.placement(occurrence.placement));
+    const root = writeProduct(model.assembly.id, model.assembly.name, [], frames);
     model.assembly.occurrences.forEach((occurrence, index) => {
       const child = written.get(occurrence.partId);
       if (child === undefined) return;
       const usage = file.add(`NEXT_ASSEMBLY_USAGE_OCCURRENCE(${text(String(index + 1))},${text(occurrence.name)},'',${root.definition},${child.definition},$)`);
       const usageShape = file.add(`PRODUCT_DEFINITION_SHAPE('','',${usage})`);
-      const placed = geometry.placement(occurrence.placement);
+      const placed = frames[index]!;
       const transformation = file.add(`ITEM_DEFINED_TRANSFORMATION('','',${worldOrigin},${placed})`);
       const relationship = file.add([
         `( REPRESENTATION_RELATIONSHIP('','',${child.representation},${root.representation})`,
@@ -337,7 +359,7 @@ export function writeStepFile(model: StepModel, options: StepWriteOptions = {}):
     `PS3D CAD Studio AP242 export of ${model.name}`,
     `Units: ${model.unit === "in" ? "inch" : "millimetre"}. Distance accuracy ${toleranceMm} mm.`,
     ...notes
-  ].map((line) => text(line.length > 240 ? `${line.slice(0, 237)}...` : line)).join(",");
+  ].flatMap((line) => headerLines(line)).map((line) => text(line)).join(",");
 
   const header = [
     "ISO-10303-21;",

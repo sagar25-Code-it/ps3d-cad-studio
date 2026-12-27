@@ -404,7 +404,7 @@ export const stepExchangeTests: readonly TestCase[] = [
       const written = writeStepFile(modelOf([tessellated], "Scan"));
       equal(written.exactBodies.length, 0, "nothing in this file is exact");
       equal(written.tessellatedBodies.length, 1, "the one body is reported as tessellated");
-      assert(written.text.includes("TRIANGULATED_FACE_SET"), "the body is an AP242 triangulated face set");
+      assert(written.text.includes("TRIANGULATED_FACE("), "the body is an AP242 triangulated face");
       assert(written.text.includes("TESSELLATED_SHAPE_REPRESENTATION"), "its representation says it is tessellated");
       const descriptionSaysSo = written.text.includes("tessellated shape, not exact faces") && written.text.includes("mesh Boolean");
       assert(descriptionSaysSo, "the file header names the body and the reason it is not exact");
@@ -427,7 +427,7 @@ export const stepExchangeTests: readonly TestCase[] = [
       equal(faceted.edges.length, 6, "a tetrahedron has six edges, each shared by two faces");
       const tessellated: StepSolid = { kind: "tessellated", name: "Scanned body", positionsMm: positions, indices, reason: "no exact surface" };
       const written = writeStepFile(modelOf([tessellated]), { tessellatedAs: "faceted-brep" });
-      assert(!written.text.includes("TRIANGULATED_FACE_SET"), "this form writes no tessellated face set");
+      assert(!written.text.includes("TRIANGULATED_FACE("), "this form writes no tessellated face");
       assert(written.text.includes("MANIFOLD_SOLID_BREP"), "it writes a manifold B-rep of planar faces");
       equal(written.tessellatedBodies.length, 1, "it is still reported as an approximation, not as exact faces");
       const report = readBack(written.text);
@@ -565,6 +565,38 @@ export const stepExchangeTests: readonly TestCase[] = [
       const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
       const volume = 2 * Math.PI * Math.PI * 20 * 25;
       near(facts.volumeMm3, volume, volume * 0.01, "the ring has its volume");
+    }
+  },
+  {
+    name: "step: an extrusion against its plane's normal, or on a left-handed datum, keeps its arcs",
+    run: () => {
+      // A square with a half disc on one side and a round hole: the arcs are what a flipped frame would turn inside out.
+      const outer: ProfileLoop = {
+        segments: [
+          { kind: "line", start: [0, 0], end: [10, 0] },
+          { kind: "arc", center: [10, 5], radiusMm: 5, start: [10, 0], end: [10, 10], counterClockwise: true },
+          { kind: "line", start: [10, 10], end: [0, 10] },
+          { kind: "line", start: [0, 10], end: [0, 0] }
+        ]
+      };
+      const holes = [circleLoop([5, 5], 2)];
+      const volume = (100 + (Math.PI * 25) / 2 - Math.PI * 4) * 4;
+      // The XZ datum: u is X, v is Z and the normal is -Y or +Y depending on the app's convention, so both are tried.
+      const frames: readonly (readonly [string, ProfilePlane, number])[] = [
+        ["upwards", XY_PLANE, 4],
+        ["downwards", XY_PLANE, -4],
+        ["right-handed datum", { originMm: [0, 0, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], normal: [0, -1, 0] }, 4],
+        ["left-handed datum", { originMm: [0, 0, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1], normal: [0, 1, 0] }, 4]
+      ];
+      for (const [label, plane, heightMm] of frames) {
+        const solid = must(prismaticSolid({ name: label, plane, outer, holes, heightMm }));
+        const report = readBack(writeStepFile(modelOf([solid])).text);
+        const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
+        near(facts.volumeMm3, volume, volume * 0.002, `${label}: the half disc bulges out and the hole is a hole`);
+      }
+      const oval = must(prismaticSolid({ name: "Oval down", plane: XY_PLANE, outer: ellipseLoop([0, 0], 20, 12, 30), holes: [], heightMm: -4 }));
+      const report = readBack(writeStepFile(modelOf([oval])).text);
+      near(meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices).volumeMm3, Math.PI * 240 * 4, Math.PI * 240 * 4 * 0.005, "a downward elliptical prism faces outwards");
     }
   },
   {

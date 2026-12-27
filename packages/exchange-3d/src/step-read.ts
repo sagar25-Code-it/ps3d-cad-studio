@@ -97,6 +97,14 @@ export type StepReadResult =
 const SOLID_KEYWORDS = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "SHELL_BASED_SURFACE_MODEL", "TESSELLATED_SOLID", "TESSELLATED_SHELL"] as const;
 const SURFACE_KEYWORDS = ["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE", "DEGENERATE_TOROIDAL_SURFACE", "SURFACE_OF_LINEAR_EXTRUSION", "SURFACE_OF_REVOLUTION"] as const;
 
+/** The tessellated items a solid or shell may hold, with where each keeps its point re-indexing. */
+const TESSELLATED_ITEMS = [
+  { name: "TRIANGULATED_FACE", pnindex: 5, stripped: false },
+  { name: "COMPLEX_TRIANGULATED_FACE", pnindex: 5, stripped: true },
+  { name: "TRIANGULATED_SURFACE_SET", pnindex: 4, stripped: false },
+  { name: "COMPLEX_TRIANGULATED_SURFACE_SET", pnindex: 4, stripped: true }
+] as const;
+
 /** SI length prefixes, as the factor from the prefixed metre to the millimetre. */
 const PREFIX_TO_MM: Readonly<Record<string, number>> = {
   NANO: 1e-6, MICRO: 1e-3, MILLI: 1, CENTI: 10, DECI: 100, DECA: 1e4, HECTO: 1e5, KILO: 1e6, MEGA: 1e9
@@ -414,8 +422,10 @@ class ShapeReader {
 
   private tessellatedSet(itemId: number, mesh: MeshBuilder): boolean {
     const entity = this.parsed.entities.get(itemId);
-    const part = partNamed(entity, "TRIANGULATED_FACE_SET") ?? partNamed(entity, "COMPLEX_TRIANGULATED_FACE_SET");
-    if (part === undefined) {
+    // A tessellated face carries a link to the exact face before its indices; a surface set does not.
+    const layout = TESSELLATED_ITEMS.find((candidate) => partNamed(entity, candidate.name) !== undefined);
+    const part = layout === undefined ? undefined : partNamed(entity, layout.name);
+    if (layout === undefined || part === undefined) {
       this.skip(entity?.parts[0]?.name ?? "tessellated item");
       return false;
     }
@@ -426,15 +436,27 @@ class ShapeReader {
     const offset = mesh.positions.length / 3;
     for (const point of points) mesh.positions.push((point[0] ?? 0) * this.mmPerUnit, (point[1] ?? 0) * this.mmPerUnit, (point[2] ?? 0) * this.mmPerUnit);
     // A tessellated face set may re-index its points through pnindex; without it the triangles index the list directly.
-    const pnindex = numbersOf(argOf(part, 4)).map((value) => Math.trunc(value));
+    const pnindex = numbersOf(argOf(part, layout.pnindex)).map((value) => Math.trunc(value));
     const resolve = (oneBased: number): number => {
       const slot = Math.trunc(oneBased) - 1;
       const mapped = pnindex.length === 0 ? slot : (pnindex[slot] ?? slot + 1) - 1;
       return offset + Math.max(0, Math.min(points.length - 1, mapped));
     };
+    const triangles: (readonly number[])[] = [];
+    if (!layout.stripped) for (const triangle of listOf(argOf(part, layout.pnindex + 1))) triangles.push(numbersOf(triangle));
+    else {
+      // Strips turn over every second triangle; fans keep their first corner.
+      for (const strip of listOf(argOf(part, layout.pnindex + 1))) {
+        const run = numbersOf(strip);
+        for (let index = 0; index + 2 < run.length; index += 1) triangles.push(index % 2 === 0 ? [run[index]!, run[index + 1]!, run[index + 2]!] : [run[index + 1]!, run[index]!, run[index + 2]!]);
+      }
+      for (const fan of listOf(argOf(part, layout.pnindex + 2))) {
+        const run = numbersOf(fan);
+        for (let index = 1; index + 1 < run.length; index += 1) triangles.push([run[0]!, run[index]!, run[index + 1]!]);
+      }
+    }
     let added = false;
-    for (const triangle of listOf(argOf(part, 5))) {
-      const corners = numbersOf(triangle);
+    for (const corners of triangles) {
       if (corners.length < 3) continue;
       mesh.indices.push(resolve(corners[0]!), resolve(corners[1]!), resolve(corners[2]!));
       added = true;

@@ -370,7 +370,7 @@ export function prismaticSolid(request: PrismaticRequest): BuildOutcome {
       // The side wall: up the seam at the far end, back along the top, down the seam at the near end.
       builder.face({
         surface: sideSurface(segment, plane, height),
-        sameSense: sideSameSense(segment),
+        sameSense: sideSameSense(segment, plane),
         outer: loopOf([
           { edge: bottom, forward: true },
           { edge: seams[next]!, forward: true },
@@ -404,10 +404,22 @@ export function prismaticSolid(request: PrismaticRequest): BuildOutcome {
   return { ok: true, solid: builder.solid(request.name) };
 }
 
+/** True when the frame's normal is its u axis crossed into its v axis, so counter-clockwise means the same in both. */
+function isRightHanded(plane: ProfilePlane): boolean {
+  return dot(cross(plane.uAxis, plane.vAxis), plane.normal) >= 0;
+}
+
 /** Orients a loop for the plane's own handedness. A flipped frame reverses what counter-clockwise means in sketch coordinates. */
 function orientedLoopFor(plane: ProfilePlane, loop: ProfileLoop, outer: boolean): ProfileLoop {
-  const handed = dot(cross(plane.uAxis, plane.vAxis), plane.normal) >= 0;
-  return orientedLoop(loop, handed === outer);
+  return orientedLoop(loop, isRightHanded(plane) === outer);
+}
+
+/**
+ * The axis an arc of the sketch turns about, counter-clockwise, from its start to its end. A datum plane or a downward
+ * extrusion can give a frame whose normal opposes u cross v; taking the normal regardless would write the other arc.
+ */
+function turningAxis(plane: ProfilePlane, counterClockwise: boolean): StepVec3 {
+  return counterClockwise === isRightHanded(plane) ? plane.normal : scale(plane.normal, -1);
 }
 
 function segmentCurve(segment: ProfileSegment, plane: ProfilePlane, lift: number): StepCurve {
@@ -420,14 +432,14 @@ function segmentCurve(segment: ProfileSegment, plane: ProfilePlane, lift: number
     case "arc": {
       const center = point3(segment.center);
       const refDirection = normalize(subtract(point3(segment.start), center)) ?? plane.uAxis;
-      return { kind: "circle", placement: { origin: center, axis: segment.counterClockwise ? plane.normal : scale(plane.normal, -1), refDirection }, radiusMm: segment.radiusMm };
+      return { kind: "circle", placement: { origin: center, axis: turningAxis(plane, segment.counterClockwise), refDirection }, radiusMm: segment.radiusMm };
     }
     case "ellipse": {
       const radians = (segment.rotationDeg * Math.PI) / 180;
       const major = normalize(add(scale(plane.uAxis, Math.cos(radians)), scale(plane.vAxis, Math.sin(radians)))) ?? plane.uAxis;
       return {
         kind: "ellipse",
-        placement: { origin: point3(segment.center), axis: segment.counterClockwise ? plane.normal : scale(plane.normal, -1), refDirection: major },
+        placement: { origin: point3(segment.center), axis: turningAxis(plane, segment.counterClockwise), refDirection: major },
         semiAxis1Mm: segment.majorRadiusMm,
         semiAxis2Mm: segment.minorRadiusMm
       };
@@ -464,8 +476,8 @@ function sideSurface(segment: ProfileSegment, plane: ProfilePlane, heightMm: num
  * an arc that bulges outward (it turns counter-clockwise with the material on its left) agrees with it and an arc that
  * cuts inward does not. The plane and extrusion surfaces are built with their normal already pointing outward.
  */
-function sideSameSense(segment: ProfileSegment): boolean {
-  return segment.kind === "arc" ? segment.counterClockwise : true;
+function sideSameSense(segment: ProfileSegment, plane: ProfilePlane): boolean {
+  return segment.kind === "arc" ? segment.counterClockwise === isRightHanded(plane) : true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
