@@ -600,6 +600,41 @@ export const stepExchangeTests: readonly TestCase[] = [
     }
   },
   {
+    name: "step: parts read back where the assembly puts them, turned, moved and repeated",
+    run: () => {
+      // A 10 x 4 x 2 bar used twice: once moved along X, once turned a quarter about Z and lifted.
+      const bar = must(prismaticSolid({ name: "Bar body", plane: XY_PLANE, outer: polygonLoop([[0, 0], [10, 0], [10, 4], [0, 4]]), holes: [], heightMm: 2 }));
+      const model: StepModel = {
+        name: "Frame",
+        unit: "mm",
+        parts: [{ id: "part:bar", name: "Bar", solids: [bar] }],
+        assembly: {
+          id: "assembly:frame",
+          name: "Frame",
+          occurrences: [
+            { id: "occurrence:1", name: "Bar near", partId: "part:bar", placement: { origin: [100, 0, 0], axis: [0, 0, 1], refDirection: [1, 0, 0] } },
+            { id: "occurrence:2", name: "Bar turned", partId: "part:bar", placement: { origin: [0, 0, 50], axis: [0, 0, 1], refDirection: [0, 1, 0] } }
+          ]
+        },
+        notes: []
+      };
+      for (const unit of ["mm", "in"] as const) {
+        const report = readBack(writeStepFile({ ...model, unit }).text);
+        equal(report.solids.length, 2, `${unit}: a part used twice comes back twice`);
+        const byName = new Map(report.solids.map((solid) => [solid.instanceName, meshFacts(solid.positionsMm, solid.indices)]));
+        const near1 = byName.get("Bar near")!;
+        const turned = byName.get("Bar turned")!;
+        assert(near1 !== undefined && turned !== undefined, `${unit}: each body carries the name of its occurrence`);
+        near(near1.min[0], 100, 1e-6, `${unit}: the first bar starts where it was put`);
+        near(near1.max[1], 4, 1e-6, `${unit}: and is not turned`);
+        near(turned.min[0], -4, 1e-6, `${unit}: a quarter turn swings the bar's width to negative X`);
+        near(turned.max[1], 10, 1e-6, `${unit}: and its length along Y`);
+        near(turned.min[2], 50, 1e-6, `${unit}: at the height of its placement`);
+        near(turned.volumeMm3, 80, 1e-6, `${unit}: a placed body keeps its shape and faces outwards`);
+      }
+    }
+  },
+  {
     name: "step: a damaged or foreign file is refused with a reason, never half read",
     run: () => {
       const notStep = readStepFile("solid test\nfacet normal 0 0 1\nendsolid\n");

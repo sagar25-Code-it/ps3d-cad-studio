@@ -33,6 +33,7 @@ import {
   type StepValue
 } from "./step-part21.js";
 import { meshStepFace, weldMesh, type StepFaceLoop } from "./step-mesh.js";
+import { applyTransform, placedInstances } from "./step-assembly.js";
 
 /**
  * Reading STEP into the mesh-solid representation PS3D works in.
@@ -69,6 +70,8 @@ export interface StepSolidImport {
   readonly faceCount: number;
   /** Faces this reader could only approximate; zero means every face sits on its own surface. */
   readonly approximatedFaces: number;
+  /** For a body placed by an assembly, the occurrence names from the top down, joined with "/"; otherwise empty. */
+  readonly instanceName: string;
 }
 
 export interface StepOccurrenceImport {
@@ -129,26 +132,49 @@ export function readStepFile(source: string, options: StepReadOptions = {}): Ste
   const productNames = productNameByRepresentation(parsed);
   const representationOfItem = itemToRepresentation(parsed);
 
-  const solids: StepSolidImport[] = [];
-  let triangles = 0;
+  // Each body is built once about its own origin, then copied to every place the assembly uses it.
+  const built = new Map<number, Omit<StepSolidImport, "productName" | "instanceName">>();
   const limit = options.maxTriangles !== undefined && options.maxTriangles > 0 ? options.maxTriangles : 4_000_000;
+  let triangles = 0;
+  let overLimit = false;
   for (const keyword of SOLID_KEYWORDS) {
     for (const id of parsed.byName.get(keyword) ?? []) {
       if (triangles >= limit) {
-        warnings.push(`The file holds more than ${limit.toLocaleString()} triangles; the bodies after ${solids.length} were left out.`);
+        overLimit = true;
         break;
       }
       const entity = parsed.entities.get(id);
       const part = partNamed(entity, keyword);
       if (entity === undefined || part === undefined) continue;
-      const built = reader.solidOf(entity, part, keyword);
-      if (built === undefined) continue;
-      const representation = representationOfItem.get(id);
-      const productName = representation === undefined ? "" : productNames.get(representation) ?? "";
-      solids.push({ ...built, productName });
-      triangles += built.indices.length / 3;
+      const solid = reader.solidOf(entity, part, keyword);
+      if (solid === undefined) continue;
+      built.set(id, solid);
+      triangles += solid.indices.length / 3;
     }
   }
+
+  const placed = placedInstances(parsed, [...built.keys()], representationOfItem, (id) => reader.placementOf(id));
+  const solids: StepSolidImport[] = [];
+  triangles = 0;
+  for (const instance of placed.instances) {
+    const solid = built.get(instance.solidId)!;
+    if (triangles >= limit) {
+      overLimit = true;
+      break;
+    }
+    triangles += solid.indices.length / 3;
+    const representation = representationOfItem.get(instance.solidId);
+    const productName = representation === undefined ? "" : productNames.get(representation) ?? "";
+    const positionsMm: number[] = [];
+    for (let index = 0; index + 2 < solid.positionsMm.length; index += 3) {
+      positionsMm.push(...applyTransform(instance.transform, [solid.positionsMm[index]!, solid.positionsMm[index + 1]!, solid.positionsMm[index + 2]!]));
+    }
+    solids.push({ ...solid, positionsMm, productName, instanceName: instance.path.join("/") });
+  }
+  if (overLimit) warnings.push(`The file holds more than ${limit.toLocaleString("en-US")} triangles; only the first ${solids.length} bodies are shown.`);
+  if (placed.truncated) warnings.push("The assembly places more bodies than are expanded here; the rest were left out.");
+  if (placed.unplaced > 0) warnings.push(`${placed.unplaced} assembly occurrence${placed.unplaced === 1 ? " has" : "s have"} no placement this reader understands, so the part is shown about its own origin.`);
+  if (parsed.byName.has("MAPPED_ITEM")) warnings.push("The file places some shapes by mapped items, which are not expanded; check that nothing is missing or out of place.");
   if (solids.length === 0) {
     return {
       ok: false,
@@ -330,7 +356,7 @@ class ShapeReader {
     this.skipped.set(name, (this.skipped.get(name) ?? 0) + 1);
   }
 
-  solidOf(entity: StepEntity, part: StepEntityPart, keyword: string): Omit<StepSolidImport, "productName"> | undefined {
+  solidOf(entity: StepEntity, part: StepEntityPart, keyword: string): Omit<StepSolidImport, "productName" | "instanceName"> | undefined {
     const name = stringOf(argOf(part, 0), `body ${entity.id}`);
     if (keyword === "TESSELLATED_SOLID" || keyword === "TESSELLATED_SHELL") {
       const mesh: MeshBuilder = { positions: [], indices: [] };
@@ -487,7 +513,7 @@ class ShapeReader {
     return normalize([values[0] ?? 0, values[1] ?? 0, values[2] ?? 0]);
   }
 
-  private placementOf(id: number | undefined): StepPlacement | undefined {
+  placementOf(id: number | undefined): StepPlacement | undefined {
     if (id === undefined) return undefined;
     const part = partNamed(this.parsed.entities.get(id), "AXIS2_PLACEMENT_3D");
     if (part === undefined) return undefined;
