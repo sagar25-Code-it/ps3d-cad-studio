@@ -1168,6 +1168,15 @@
   max-height: calc(100dvh - 16px);
 }
 
+/*
+ * Several sheets remove a field's outline (the parameter fields, the two palette search boxes) and left a faint border tint or only the
+ * caret to show where typing goes. This outranks a class-and-element rule, so every field draws the one focus ring again.
+ */
+.studio-app :where(input, select, textarea):focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
+}
+
 @media (pointer: coarse) {
   .studio-app :where(.cad-menu > button, .workspace-tabs > button, .controller-group button, .navigation-bar button),
   .public-page :where(button, a, input, select) {

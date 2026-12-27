@@ -334,6 +334,11 @@ export const layoutWindowSizeTests: readonly TestCase[] = [
       // A ring drawn outside a row inside a scrolling panel is clipped away by the panel's edge, so those get an inward ring and a halo.
       assert(/outline-offset: calc\(var\(--ui-focus-offset\) \* -1\)/.test(css) && /var\(--ui-focus-halo\)/.test(css), "a focused row inside a scrolling panel still reads as focused");
       assert(/summary:focus-visible/.test(css), "a disclosure row, whose marker this app hides, gets a ring of its own");
+      // A sheet may take a field's outline away; the last sheet gives it back with a selector that outranks `.class input`.
+      assert(
+        /\.studio-app :where\(input, select, textarea\):focus-visible \{\s*outline: var\(--ui-focus-width\) solid var\(--ui-focus-color\);/.test(read(RESPONSIVE)),
+        "a field whose sheet removes its outline still shows the ring"
+      );
     }
   },
   {
