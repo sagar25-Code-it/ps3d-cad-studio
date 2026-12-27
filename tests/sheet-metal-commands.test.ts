@@ -41,6 +41,12 @@ function fakeApp(initial: WorkbenchProject, picks: readonly Vec3[], answers: rea
         recorder.committed = true;
         return true;
       },
+      commitUpdate: async (feature: DesignSolidFeature, body: GeneralSolidBody) => {
+        const changed = run(recorder.project, { kind: "update-design-solid", feature, body });
+        recorder.project = await replay(changed);
+        recorder.committed = true;
+        return true;
+      },
       say: (text) => { recorder.said.push(text); },
       download: (text, fileName) => { recorder.downloads.push({ text, fileName }); },
       openBendTable: (bodyId) => { recorder.opened = bodyId; }

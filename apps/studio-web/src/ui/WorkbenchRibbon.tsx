@@ -89,7 +89,8 @@ interface WorkbenchRibbonProps {
   readonly onPartCreate: (kind: "extrude" | "revolve") => void;
   /** Extrude or revolve the newest sketch up to a face, a solid or a vertex picked in the 3D view. */
   readonly onReachTo: (mode: "face" | "body" | "vertex" | "revolve-face") => void;
-  readonly onSheetMetal: (command: "miter-flange" | "jog" | "lofted-bend" | "bend-table" | "bend-table-csv") => void;
+  readonly onSheetMetal: (command: "miter-flange" | "jog" | "lofted-bend" | "bend-table" | "bend-table-csv" | "material-rule" | "material-rules-csv") => void;
+  readonly onWeldment: (command: "frame-from-sketch" | "frame-from-curve" | "cut-list-csv" | "profile-library") => void;
   readonly onFlatPattern: (format: "svg" | "dxf") => void;
   readonly zebra: { readonly axis: "x" | "y" | "z"; readonly frequency: number } | null;
   readonly onZebra: (next: { readonly axis: "x" | "y" | "z"; readonly frequency: number } | null) => void;
@@ -408,9 +409,18 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
         <RibbonButton icon="export" label="Bend Table" hint="K · allowance · deduction" onClick={() => props.onSheetMetal("bend-table")} />
         <RibbonButton icon="export" label="Bend Table CSV" hint="bends of the part" onClick={() => props.onSheetMetal("bend-table-csv")} />
         <RibbonButton icon="export" label="Flat Pattern SVG" hint="unfold · all bends" onClick={() => props.onFlatPattern("svg")} />
-        <RibbonButton icon="export" label="Flat Pattern DXF" hint="unfold · laser / CNC" onClick={() => props.onFlatPattern("dxf")} />
+        <RibbonButton icon="export" label="Flat Pattern DXF" hint="outline · bend · notes · grain" onClick={() => props.onFlatPattern("dxf")} />
+        <RibbonButton icon="export" label="Material Rules CSV" hint="K · radius · relief" onClick={() => props.onSheetMetal("material-rules-csv")} />
       </>}>
         <RibbonButton icon="bore" label="Edge Flange" hint="pick edge · bend" onClick={props.onEdgeFlange} />
+        <RibbonButton icon="sheet-base" label="Material Rule" hint="built-in · editable" onClick={() => props.onSheetMetal("material-rule")} />
+      </RibbonPanel>
+      <RibbonPanel label="Weldments" more={<>
+        <RibbonButton icon="weldment" label="Frame on 3D Path" hint="straight segments" onClick={() => props.onWeldment("frame-from-curve")} />
+        <RibbonButton icon="weldment-cutlist" label="Profile Library CSV" hint="sizes · kg/m" onClick={() => props.onWeldment("profile-library")} />
+      </>}>
+        <RibbonButton icon="weldment" label="Frame on Sketch" hint="lines · mitre / cope" onClick={() => props.onWeldment("frame-from-sketch")} />
+        <RibbonButton icon="weldment-cutlist" label="Cut List CSV" hint="length · angles · mass" onClick={() => props.onWeldment("cut-list-csv")} />
       </RibbonPanel>
       <RibbonPanel label="Output" more={<>
         <RibbonButton icon="json" label="Plate JSON" hint="plate only" onClick={props.onNativeDownload} />

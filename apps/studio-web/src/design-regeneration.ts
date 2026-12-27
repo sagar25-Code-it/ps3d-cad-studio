@@ -2,9 +2,10 @@ import type { DesignFeature, DesignSketchFeature, DesignSolidFeature, GeneralSol
 import { isReferenceKind, usesZUpPlane } from "../../../packages/workbench-core/src/index.js";
 import { baseFeatureOf, dependentsOf, designOf, HEALTH_NOTE_PREFIX, isHealthNote, isBodyEditFeature, isDirectEditFeature, isFeatureActive, modifiesBody, planeWorldCoordinate, splitPieceId, splitPieceName } from "../../../packages/workbench-core/src/index.js";
 import { detectSketchProfiles, lostProfileRefs, profileOutlineMm, resolveProfileRegion, sampleArc, sampleArcToBound, sampleSpline, sampleSplineToBound } from "../../../packages/workbench-sketch/src/index.js";
-import { attachEdgeFlange, attachMiterFlange, booleanMeshes, cutReliefNotch, developBend, flangeReliefs, holeCutter, jogSheetMesh, reliefCorners, snapToAxis, splitMeshPieces, threadBoreWall, isPlaced, placeDirection, placePositions, flatPatternOf, flatPatternOfPlate, layoutOfFlatPattern, sheetFrameOf, type BendRecord, type BentStripSpec, type FlatLayout, type HoleSpec } from "../../../packages/workbench-geometry/src/index.js";
+import { attachEdgeFlange, attachMiterFlange, booleanMeshes, cutReliefNotch, developBend, flangeReliefs, holeCutter, jogSheetMesh, reliefCorners, snapToAxis, splitMeshPieces, threadBoreWall, isPlaced, placeDirection, placePositions, flatPatternOf, flatPatternOfPlate, layoutOfFlatPattern, sheetFrameOf, annotatedLayoutOfDevelopment, hemFlatDevelopment, CLOSED_HEM_RADIUS_FACTOR, type BendAnnotation, type BendRecord, type BentStripSpec, type FlatLayout, type HoleSpec } from "../../../packages/workbench-geometry/src/index.js";
 import { flangeEdgesOf } from "../../../packages/workbench-core/src/index.js";
 import { bendResolverOfStep, loftedBendBody, loftedBendFlat, plateFlangesOf, plateJogsOf } from "./sheet-metal-features.js";
+import { weldmentBodyOfStep } from "./weldment-features.js";
 import { combineGeneralBodies, createGeneralSolidBody, type BuildPlane, type SketchPlane } from "./general-modeling.js";
 import { resolvedHolePosition } from "./hole-placement.js";
 import { applyPatternStep } from "./pattern-replay.js";
@@ -79,6 +80,12 @@ export async function rebuildSolidFeature(feature: DesignSolidFeature, sketchFea
     return { ok: false, message: "A direct-edit / indent step is applied during timeline replay, not through the sketch-driven builder." };
   }
   if (isReferenceKind(feature.kind)) return { ok: false, message: "A construction plane, axis, point or primitive step has no sketch to build a solid from; its item is derived from the step itself." };
+  // A weldment is laid along the path the step keeps, not around a sketch profile, so it is built before any profile is resolved.
+  if (feature.kind === "weldment") {
+    const frame = weldmentBodyOfStep(feature, color);
+    if (!frame.ok) return frame;
+    return { ok: true, body: frame.body, ...(frame.notes.length === 0 ? {} : { warnings: frame.notes }) };
+  }
   const sketch = sketchFeature.sketch;
   const profiles = detectSketchProfiles(sketch);
   const lost = lostProfileRefs(profiles, feature.profileIds);
@@ -771,7 +778,15 @@ export function applyDirectEdit(feature: DesignSolidFeature & { readonly kind: "
 }
 
 export type FlatPatternOutcome =
-  | { readonly ok: true; readonly layout: FlatLayout; readonly summary: string; readonly notes: readonly string[]; readonly bends: readonly BendRecord[] }
+  | {
+    readonly ok: true; readonly layout: FlatLayout; readonly summary: string; readonly notes: readonly string[]; readonly bends: readonly BendRecord[];
+    /**
+     * Each bend line with the angle, direction and radius it will be folded to. The annotated DXF and SVG writers take these, so
+     * a blank that leaves PS3D can tell a brake operator what to do with it rather than only where to cut.
+     */
+    readonly bendAnnotations: readonly BendAnnotation[];
+    readonly thicknessMm: number;
+  }
   | { readonly ok: false; readonly message: string };
 
 /**
@@ -799,18 +814,46 @@ export async function flatPatternForBody(project: WorkbenchProject, bodyId: stri
     if (!region.ok) return { ok: false, message: region.diagnostics[0]?.message ?? "The sketch has no closed profile for this flange." };
     const xs = profileOutlineMm(region.value.outer.boundary).map((point) => point[0]);
     const hem = base.kind === "sheet-hem";
+    const hemKind = base.hemStyle ?? "closed";
+    const legMm = Math.max(...xs) - Math.min(...xs);
+    const widthMm = Math.abs(base.valueMm);
+    if (hem && hemKind === "teardrop") {
+      // A teardrop hem is two bends, so it develops through the fold chain: the 180° fold and the bend that closes the mouth.
+      const development = hemFlatDevelopment(
+        { kind: "teardrop", thicknessMm: base.sheetThicknessMm ?? 0, legLengthMm: base.flangeLengthMm ?? 0, gapMm: Math.max(2 * (base.sheetBendRadiusMm ?? 0), (base.sheetThicknessMm ?? 0) / 10) },
+        legMm, resolve
+      );
+      if (!development.ok) return { ok: false, message: development.message };
+      const annotated = annotatedLayoutOfDevelopment(development.value, widthMm, ["Hem fold", "Hem close"]);
+      const flat = development.value;
+      return {
+        ok: true, layout: annotated, bendAnnotations: annotated.bends, thicknessMm: flat.thicknessMm,
+        summary: `${flat.flatLengthMm.toFixed(2)} x ${widthMm.toFixed(2)} mm blank, 2 bends, bend allowance ${flat.records.reduce((sum, record) => sum + record.bendAllowanceMm, 0).toFixed(2)} mm in all`,
+        notes: ["A teardrop hem is folded back and then closed, so the blank carries two bend lines."], bends: flat.records
+      };
+    }
     const spec: BentStripSpec = {
-      legMm: Math.max(...xs) - Math.min(...xs),
+      legMm,
       flangeLengthMm: base.flangeLengthMm ?? 0,
       angleDeg: hem ? 180 : base.flangeAngleDeg ?? 0,
-      innerRadiusMm: hem && (base.hemStyle ?? "closed") === "closed" ? 0.05 : base.sheetBendRadiusMm ?? 0,
+      innerRadiusMm: hem && hemKind === "closed" ? CLOSED_HEM_RADIUS_FACTOR * (base.sheetThicknessMm ?? 0) : base.sheetBendRadiusMm ?? 0,
       thicknessMm: base.sheetThicknessMm ?? 0,
-      widthMm: Math.abs(base.valueMm)
+      widthMm
     };
     if (!(spec.legMm > 0 && spec.flangeLengthMm > 0 && spec.thicknessMm > 0 && spec.widthMm > 0)) return { ok: false, message: "The flange has a zero dimension, so it cannot be unfolded." };
     const bend = developBend(resolve, spec.thicknessMm, spec.innerRadiusMm, spec.angleDeg);
     const pattern = flatPatternOf(spec, bend.kFactor);
-    return { ok: true, layout: layoutOfFlatPattern(pattern), summary: `${pattern.flatLengthMm.toFixed(2)} x ${pattern.widthMm.toFixed(2)} mm blank, 1 bend, bend allowance ${pattern.bendAllowanceMm.toFixed(2)} mm (K ${bend.kFactor.toFixed(3)}, ${bend.source === "default" ? "default" : "bend table"})`, notes: [], bends: [bend] };
+    const layout = layoutOfFlatPattern(pattern);
+    const bendLine = layout.bendLinesMm[0];
+    const annotations: readonly BendAnnotation[] = bendLine === undefined ? [] : [{
+      lineMm: bendLine, angleDeg: spec.angleDeg, innerRadiusMm: spec.innerRadiusMm, direction: "up",
+      bendAllowanceMm: pattern.bendAllowanceMm, label: hem ? `${hemKind} hem` : "Flange"
+    }];
+    return {
+      ok: true, layout, bendAnnotations: annotations, thicknessMm: spec.thicknessMm,
+      summary: `${pattern.flatLengthMm.toFixed(2)} x ${pattern.widthMm.toFixed(2)} mm blank, 1 bend, bend allowance ${pattern.bendAllowanceMm.toFixed(2)} mm (K ${bend.kFactor.toFixed(3)}, ${bend.source === "default" ? "default" : "bend table"})`,
+      notes: [], bends: [bend]
+    };
   }
   if (base.kind !== "sheet-base" && base.kind !== "extrude") return { ok: false, message: "Flat pattern needs a sheet-metal body: a Sheet base (or an extruded plate), optionally with edge flanges, or a Flange / Hem." };
   const rebuilt = await rebuildSolidFeature(base, sketchFeature);
@@ -829,7 +872,11 @@ export async function flatPatternForBody(project: WorkbenchProject, bodyId: stri
   const tableNote = base.sheetBendTable === undefined ? [] : [`${fromTable} of ${pattern.bends.length} bends developed from the bend table${pattern.bends.length - fromTable === 0 ? "" : `, ${pattern.bends.length - fromTable} with its default K-factor ${base.sheetBendTable.defaultKFactor}`}.`];
   const width = pattern.boundsMm.maxX - pattern.boundsMm.minX;
   const height = pattern.boundsMm.maxY - pattern.boundsMm.minY;
-  return { ok: true, layout: pattern, summary: `${width.toFixed(2)} x ${height.toFixed(2)} mm blank, ${pattern.bendCount} bend${pattern.bendCount === 1 ? "" : "s"}, ${frame.thicknessMm.toFixed(2)} mm thick`, notes: [...pattern.notes, ...tableNote], bends: pattern.bends };
+  return {
+    ok: true, layout: pattern, bendAnnotations: pattern.bendAnnotations, thicknessMm: frame.thicknessMm,
+    summary: `${width.toFixed(2)} x ${height.toFixed(2)} mm blank, ${pattern.bendCount} bend${pattern.bendCount === 1 ? "" : "s"}, ${frame.thicknessMm.toFixed(2)} mm thick`,
+    notes: [...pattern.notes, ...tableNote], bends: pattern.bends
+  };
 }
 
 export type HoleDrilling =

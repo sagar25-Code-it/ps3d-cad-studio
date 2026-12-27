@@ -1,5 +1,7 @@
 import type { DesignSolidFeature, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { bindFeatureExpressions, designOf, edgeBlendTitle, findBindableField, isReferenceKind, validSolidFeaturePayload } from "../../../packages/workbench-core/src/index.js";
+import { WELDMENT_ALIGNMENTS } from "../../../packages/workbench-core/src/index.js";
+import { WELDMENT_PROFILES } from "../../../packages/workbench-geometry/src/index.js";
 import { bodyEditFields, bodyEditName } from "./body-edit-parameters.js";
 import { referenceParameterFields } from "./reference-parameters.js";
 
@@ -32,6 +34,12 @@ function number(id: string, label: string, unit: string, read: (feature: DesignS
 }
 
 const positive = { min: 0, exclusiveMin: true } as const;
+
+/** The alignment a select's value names, falling back to the centre so an unknown value can never be stored on a step. */
+const weldmentAlignmentOf = (value: string): NonNullable<DesignSolidFeature["weldmentAlignment"]> => {
+  const found = WELDMENT_ALIGNMENTS.find((entry) => entry === value);
+  return found ?? "centre";
+};
 
 const handedness = (id: string, read: (feature: DesignSolidFeature) => string | undefined, write: (feature: DesignSolidFeature, value: "right" | "left") => DesignSolidFeature): ParameterField => ({
   id, label: "Handedness", unit: "", input: "select", options: [{ value: "right", label: "Right-handed" }, { value: "left", label: "Left-handed" }],
@@ -146,8 +154,8 @@ export function parameterFieldsOf(feature: DesignSolidFeature): readonly Paramet
       number("thickness", "Sheet thickness", "mm", (f) => f.sheetThicknessMm, (f, v) => ({ ...f, sheetThicknessMm: v }), { ...positive, max: 1000 }),
       number("radius", "Inner bend radius", "mm", (f) => f.sheetBendRadiusMm, (f, v) => ({ ...f, sheetBendRadiusMm: v }), { min: 0, max: 1000 }),
       number("length", "Hem length", "mm", (f) => f.flangeLengthMm, (f, v) => ({ ...f, flangeLengthMm: v }), { ...positive, max: 10_000 }),
-      { id: "style", label: "Hem style", unit: "", input: "select", options: [{ value: "closed", label: "Closed hem" }, { value: "open", label: "Open hem" }],
-        read: (f) => f.hemStyle ?? "closed", write: (f, v) => ({ ...f, hemStyle: v === "open" ? "open" : "closed" }) }
+      { id: "style", label: "Hem style", unit: "", input: "select", options: [{ value: "closed", label: "Closed hem" }, { value: "open", label: "Open hem" }, { value: "teardrop", label: "Teardrop hem" }],
+        read: (f) => f.hemStyle ?? "closed", write: (f, v) => ({ ...f, hemStyle: v === "open" ? "open" : v === "teardrop" ? "teardrop" : "closed" }) }
     ];
     case "sheet-edge-flange": return [
       { id: "edge", label: "Edge number", unit: "", input: "integer", min: 0, max: 1000, hint: "which edge of the original plate, as listed when the flange was made",
@@ -156,10 +164,12 @@ export function parameterFieldsOf(feature: DesignSolidFeature): readonly Paramet
       number("length", "Flange length", "mm", (f) => f.flangeLengthMm, (f, v) => ({ ...f, flangeLengthMm: v, valueMm: v }), { ...positive, max: 10_000 }),
       number("angle", "Bend angle", "°", (f) => f.flangeAngleDeg, (f, v) => ({ ...f, flangeAngleDeg: v }), { ...positive, max: 180 }),
       number("relief", "Corner relief", "mm", (f) => f.flangeReliefMm ?? 0, (f, v) => ({ ...f, flangeReliefMm: v }), { min: 0, max: 1000, hint: "size of the relief where this flange meets a neighbouring flange; 0 for none" }),
-      { id: "reliefShape", label: "Relief shape", unit: "", input: "select", options: [{ value: "straight", label: "Straight gap" }, { value: "square", label: "Square notch" }, { value: "round", label: "Round notch" }],
+      { id: "reliefShape", label: "Relief shape", unit: "", input: "select", options: [{ value: "straight", label: "Straight gap" }, { value: "square", label: "Square notch" }, { value: "round", label: "Round notch" }, { value: "tear", label: "Tear relief" }],
         read: (f) => f.flangeReliefShape ?? "straight", write: (f, v) => {
           const { flangeReliefShape: _drop, ...rest } = f; void _drop;
-          return v === "square" ? { ...rest, flangeReliefShape: "square" as const } : v === "round" ? { ...rest, flangeReliefShape: "round" as const } : rest;
+          if (v === "square") return { ...rest, flangeReliefShape: "square" as const };
+          if (v === "round") return { ...rest, flangeReliefShape: "round" as const };
+          return v === "tear" ? { ...rest, flangeReliefShape: "tear" as const } : rest;
         } }
     ];
     case "sheet-jog": return [
@@ -174,6 +184,26 @@ export function parameterFieldsOf(feature: DesignSolidFeature): readonly Paramet
       number("valueMm", "Height", "mm", (f) => Math.abs(f.valueMm), (f, v) => ({ ...f, valueMm: v }), positive),
       number("thickness", "Sheet thickness", "mm", (f) => f.sheetThicknessMm, (f, v) => ({ ...f, sheetThicknessMm: v }), { ...positive, max: 1000 }),
       ...(feature.loftTopScale !== undefined ? [number("scale", "Top scale", "×", (f) => f.loftTopScale, (f, v) => ({ ...f, loftTopScale: v }), { ...positive, max: 100 })] : [])
+    ];
+    case "weldment": return [
+      { id: "profile", label: "Structural size", unit: "", input: "select",
+        options: WELDMENT_PROFILES.map((entry) => ({ value: entry.id, label: entry.label })),
+        hint: "every member of this frame is cut from this size; changing it re-cuts them all",
+        read: (f) => f.weldmentProfileId ?? "", write: (f, v) => ({ ...f, weldmentProfileId: String(v) }) },
+      { id: "corner", label: "Corner treatment", unit: "", input: "select",
+        options: [{ value: "mitre", label: "Mitre both members" }, { value: "butt", label: "Butt against the next member" }, { value: "cope", label: "Cope (round members)" }, { value: "square", label: "Leave square" }],
+        read: (f) => f.weldmentCorner ?? "mitre",
+        write: (f, v) => ({ ...f, weldmentCorner: v === "butt" ? "butt" : v === "cope" ? "cope" : v === "square" ? "square" : "mitre" }) },
+      { id: "alignment", label: "Profile on the path", unit: "", input: "select",
+        options: WELDMENT_ALIGNMENTS.map((entry) => ({ value: entry, label: entry === "centre" ? "Centred on the path" : `${entry.replace("-", " ")} on the path` })),
+        read: (f) => f.weldmentAlignment ?? "centre",
+        write: (f, v) => ({ ...f, weldmentAlignment: weldmentAlignmentOf(String(v)) }) },
+      number("rotation", "Profile rotation", "°", (f) => f.weldmentRotationDeg ?? 0, (f, v) => ({ ...f, weldmentRotationDeg: v }), { min: -360, max: 360, hint: "turn of the profile about each member's own run" }),
+      ...(feature.weldmentEndCapThicknessMm !== undefined ? [number("endCap", "End cap thickness", "mm", (f) => f.weldmentEndCapThicknessMm, (f, v) => ({ ...f, weldmentEndCapThicknessMm: v }), { ...positive, max: 1000 })] : []),
+      ...(feature.weldmentGussetLegMm !== undefined ? [
+        number("gussetLeg", "Gusset leg", "mm", (f) => f.weldmentGussetLegMm, (f, v) => ({ ...f, weldmentGussetLegMm: v }), { ...positive, max: 10_000 }),
+        number("gussetThickness", "Gusset thickness", "mm", (f) => f.weldmentGussetThicknessMm, (f, v) => ({ ...f, weldmentGussetThicknessMm: v }), { ...positive, max: 1000 })
+      ] : [])
     ];
     case "hole": return [
       // HS-15: a hole placed from faces is edited by its two distances; a hole placed by a bare point by its coordinates.

@@ -156,8 +156,27 @@ export function sharedFlangeEnds(frame: SheetFrame, edgeIndex: number, flangedEd
   return { start, end };
 }
 
-/** How a corner relief is cut: a straight gap between the two flanges, or a square or round notch taken out of the plate's corner. */
-export type ReliefShape = "straight" | "square" | "round";
+/**
+ * How a corner relief is cut: a straight gap between the two flanges, a square or round notch taken out of the plate's corner, or
+ * a tear relief. A tear takes a round bite of the relief radius whose centre sits one radius along the corner's bisector, so the
+ * cut passes through the corner point itself and runs out tangentially into both bend lines; that is the relief a shop asks for
+ * when a square notch would start a crack at its inside corners.
+ */
+export type ReliefShape = "straight" | "square" | "round" | "tear";
+
+/** Beyond this half-angle a tear relief would undercut its own edges, so the corner is given a round relief instead. */
+export const MAX_TEAR_HALF_ANGLE_DEG = 50;
+
+/**
+ * How far from the corner each flange stops for a relief of this shape and size. A straight gap is shared half and half; a square
+ * or round notch takes the whole size from each flange; a tear's circle meets each edge at twice the radius times the cosine of
+ * the corner's half-angle, which is where its cut runs out.
+ */
+export function cornerReliefStopMm(shape: ReliefShape, sizeMm: number, halfAngleRad: number): number {
+  if (shape === "straight") return sizeMm / 2;
+  if (shape === "tear") return 2 * sizeMm * Math.cos(halfAngleRad);
+  return sizeMm;
+}
 
 /** A flange as far as corner relief goes: its edge and the relief it asks for at a corner it shares with another flange. */
 export interface ReliefFlange {
@@ -169,7 +188,7 @@ export interface ReliefFlange {
 
 /** The shape a corner takes when its two flanges disagree: the one asking for the larger relief wins, and a notch beats a gap on a tie. */
 export function cornerReliefShape(first: ReliefFlange, second: ReliefFlange): ReliefShape {
-  const rank = (shape: ReliefShape | undefined): number => (shape === "round" ? 2 : shape === "square" ? 1 : 0);
+  const rank = (shape: ReliefShape | undefined): number => (shape === "tear" ? 3 : shape === "round" ? 2 : shape === "square" ? 1 : 0);
   if (first.reliefMm !== second.reliefMm) return (first.reliefMm > second.reliefMm ? first : second).shape ?? "straight";
   return rank(first.shape) >= rank(second.shape) ? first.shape ?? "straight" : second.shape ?? "straight";
 }
@@ -183,10 +202,26 @@ export interface ReliefCorner {
   /** Unit vector along the edge that ends at the corner, pointing back from the corner. */
   readonly backMm: Vec3;
   readonly sizeMm: number;
-  readonly shape: "square" | "round";
+  readonly shape: "square" | "round" | "tear";
+  /** Half the interior angle between the two edges at this corner, in radians; a tear's cut is laid out from it. */
+  readonly halfAngleRad: number;
   /** The edge that starts at the corner, and the edge that ends at it. */
   readonly startEdge: number;
   readonly endEdge: number;
+}
+
+/** Half the interior angle between the edge leaving a corner and the edge arriving at it, from their unit directions. */
+export function cornerHalfAngleRad(alongMm: Vec3, backMm: Vec3): number {
+  return Math.acos(Math.max(-1, Math.min(1, dot3(alongMm, backMm)))) / 2;
+}
+
+/**
+ * The shape a corner is actually cut with. A tear's circle meets each edge at 2 × radius × cos(half-angle); past the limit those
+ * points run back over the arc itself, so the corner takes a round relief, which is the next safest shape, instead of an
+ * undercut one. Everything that lays a corner out goes through here so the blank and the solid agree on the shape.
+ */
+export function effectiveReliefShape(shape: ReliefShape, halfAngleRad: number): ReliefShape {
+  return shape === "tear" && halfAngleRad > MAX_TEAR_HALF_ANGLE_DEG * Math.PI / 180 ? "round" : shape;
 }
 
 /** The corners of the plate where two flanges meet and the relief is a notch (not a straight gap), in edge order. */
@@ -206,12 +241,12 @@ export function reliefCorners(frame: SheetFrame, flanges: readonly ReliefFlange[
       // Only a convex corner (the outline turns left, seen from the top face) has plate to cut a notch from.
       const turn = cross3(unit3([previous.endMm[0] - previous.startMm[0], previous.endMm[1] - previous.startMm[1], previous.endMm[2] - previous.startMm[2]]), unit3([edge.endMm[0] - edge.startMm[0], edge.endMm[1] - edge.startMm[1], edge.endMm[2] - edge.startMm[2]]));
       if (dot3(turn, frame.normal) <= 1e-9) continue;
-      corners.push({
-        pointMm: edge.startMm,
-        alongMm: unit3([edge.endMm[0] - edge.startMm[0], edge.endMm[1] - edge.startMm[1], edge.endMm[2] - edge.startMm[2]]),
-        backMm: unit3([previous.startMm[0] - previous.endMm[0], previous.startMm[1] - previous.endMm[1], previous.startMm[2] - previous.endMm[2]]),
-        sizeMm: size, shape, startEdge: own.edgeIndex, endEdge: other.edgeIndex
-      });
+      const along = unit3([edge.endMm[0] - edge.startMm[0], edge.endMm[1] - edge.startMm[1], edge.endMm[2] - edge.startMm[2]]);
+      const back = unit3([previous.startMm[0] - previous.endMm[0], previous.startMm[1] - previous.endMm[1], previous.startMm[2] - previous.endMm[2]]);
+      const halfAngleRad = cornerHalfAngleRad(along, back);
+      const cut = effectiveReliefShape(shape, halfAngleRad);
+      if (cut === "straight") continue;
+      corners.push({ pointMm: edge.startMm, alongMm: along, backMm: back, sizeMm: size, shape: cut, halfAngleRad, startEdge: own.edgeIndex, endEdge: other.edgeIndex });
     }
   }
   return corners;
@@ -230,16 +265,29 @@ export function flangeReliefs(frame: SheetFrame, edgeIndex: number, flanges: rea
   const endKey = pointKey(edge.endMm[0], edge.endMm[1], edge.endMm[2]);
   let start = 0;
   let end = 0;
+  const ownDirection = unit3([edge.endMm[0] - edge.startMm[0], edge.endMm[1] - edge.startMm[1], edge.endMm[2] - edge.startMm[2]]);
   for (const other of flanges) {
     if (other.edgeIndex === edgeIndex) continue;
     const neighbour = frame.edges[other.edgeIndex];
     if (neighbour === undefined) continue;
-    const keys = [pointKey(neighbour.startMm[0], neighbour.startMm[1], neighbour.startMm[2]), pointKey(neighbour.endMm[0], neighbour.endMm[1], neighbour.endMm[2])];
-    // A straight relief leaves a gap between the flanges, half from each; a notch relief stops each flange its whole size short of the corner.
+    const startsHere = pointKey(neighbour.startMm[0], neighbour.startMm[1], neighbour.startMm[2]);
+    const endsHere = pointKey(neighbour.endMm[0], neighbour.endMm[1], neighbour.endMm[2]);
+    const neighbourDirection = unit3([neighbour.endMm[0] - neighbour.startMm[0], neighbour.endMm[1] - neighbour.startMm[1], neighbour.endMm[2] - neighbour.startMm[2]]);
+    // A straight relief leaves a gap between the flanges, half from each; a notch relief stops each flange its whole size short
+    // of the corner; a tear's cut runs out further along the edge, which is what `cornerReliefStopMm` works out per shape.
     const gap = Math.max(own.reliefMm, other.reliefMm);
-    const stop = cornerReliefShape(own, other) === "straight" ? gap / 2 : gap;
-    if (keys.includes(startKey)) start = Math.max(start, stop);
-    if (keys.includes(endKey)) end = Math.max(end, stop);
+    const shape = cornerReliefShape(own, other);
+    const reversed = (vector: Vec3): Vec3 => [-vector[0], -vector[1], -vector[2]];
+    const stopAt = (corner: "start" | "end"): number => {
+      // Both directions are taken pointing away from the corner: this flange's own edge, and the neighbour's.
+      const along = corner === "start" ? ownDirection : reversed(ownDirection);
+      const key = corner === "start" ? startKey : endKey;
+      const back = startsHere === key ? neighbourDirection : reversed(neighbourDirection);
+      const halfAngleRad = cornerHalfAngleRad(along, back);
+      return cornerReliefStopMm(effectiveReliefShape(shape, halfAngleRad), gap, halfAngleRad);
+    };
+    if (startsHere === startKey || endsHere === startKey) start = Math.max(start, stopAt("start"));
+    if (startsHere === endKey || endsHere === endKey) end = Math.max(end, stopAt("end"));
   }
   return { startMm: start, endMm: end };
 }

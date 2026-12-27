@@ -1,4 +1,5 @@
 import { SHEET_FEATURE_KEYS, SHEET_FEATURE_KINDS, validSheetFeatureExtras } from "./sheet-features.js";
+import { WELDMENT_FEATURE_KEYS, WELDMENT_FEATURE_KINDS, validWeldmentFeatureExtras } from "./weldment-features.js";
 import type {
   DesignFeature,
   DesignHistory,
@@ -612,10 +613,10 @@ function validHolePlacement(value: unknown): boolean {
 export function validSolidFeaturePayload(value: unknown): value is DesignSolidFeature {
   // A construction plane, axis, point or primitive step has its own shape (no sketch, profiles or size); its item is checked with the part's lists.
   if (isRecord(value) && typeof value.kind === "string" && isReferenceKind(value.kind)) return validReferenceFeatureShape(value);
-  if (!isRecord(value) || !hasOnly(value, ["id", "name", "kind", "suppressed", "sketchFeatureId", "profileIds", "valueMm", "bodyId"], ["direction", "secondValueMm", "thinWallMm", "thinSide", "extentTarget", "edge", "operation", "extent", "health", "sweepDirectionMm", "sweepPathEntityId", "sweepTwistDeg", "sweepFrameTransport", "loftTopScale", "loftSecondaryProfileIds", "loftContinuity", "loftRailEntityId", "loftTangencyWeight", "moveDeltaMm", "scaleFactor", "targetFaceRole", "moveFaceDeltaMm", "offsetFaceMm", "helixRadiusMm", "helixPitchMm", "helixTurns", "helixHandedness", "edgeEndSizeMm", "threadPitchMm", "threadTurns", "threadDepthMm", "threadHandedness", "ribThicknessMm", "ribDirection", "domeHeightMm", "embossHeightMm", "indentToolBodyId", "sheetThicknessMm", "sheetBendRadiusMm", "flangeLengthMm", "flangeAngleDeg", "flangeEdgeIndex", "flangeReliefMm", "combineToolBodyIds", "combineMode", "combineKeepTools", "holeStyle", "holePositionMm", "holeNormal", "holeDiameterMm", "holeDepthMm", "holeCounterDiameterMm", "holeCounterDepthMm", "holeSinkDiameterMm", "holeSinkAngleDeg", "hemStyle", "shellOpenFace", "shellThicknessMm", "draftNeutralFace", "draftAngleDeg", "pattern", "expressions", "bodyEdit", "holeThread", "holePlacement", "flangeReliefShape", ...FEATURE_REF_KEYS, ...EDGE_BLEND_KEYS, ...SHEET_FEATURE_KEYS])) return false;
+  if (!isRecord(value) || !hasOnly(value, ["id", "name", "kind", "suppressed", "sketchFeatureId", "profileIds", "valueMm", "bodyId"], ["direction", "secondValueMm", "thinWallMm", "thinSide", "extentTarget", "edge", "operation", "extent", "health", "sweepDirectionMm", "sweepPathEntityId", "sweepTwistDeg", "sweepFrameTransport", "loftTopScale", "loftSecondaryProfileIds", "loftContinuity", "loftRailEntityId", "loftTangencyWeight", "moveDeltaMm", "scaleFactor", "targetFaceRole", "moveFaceDeltaMm", "offsetFaceMm", "helixRadiusMm", "helixPitchMm", "helixTurns", "helixHandedness", "edgeEndSizeMm", "threadPitchMm", "threadTurns", "threadDepthMm", "threadHandedness", "ribThicknessMm", "ribDirection", "domeHeightMm", "embossHeightMm", "indentToolBodyId", "sheetThicknessMm", "sheetBendRadiusMm", "flangeLengthMm", "flangeAngleDeg", "flangeEdgeIndex", "flangeReliefMm", "combineToolBodyIds", "combineMode", "combineKeepTools", "holeStyle", "holePositionMm", "holeNormal", "holeDiameterMm", "holeDepthMm", "holeCounterDiameterMm", "holeCounterDepthMm", "holeSinkDiameterMm", "holeSinkAngleDeg", "hemStyle", "shellOpenFace", "shellThicknessMm", "draftNeutralFace", "draftAngleDeg", "pattern", "expressions", "bodyEdit", "holeThread", "holePlacement", "flangeReliefShape", ...FEATURE_REF_KEYS, ...EDGE_BLEND_KEYS, ...SHEET_FEATURE_KEYS, ...WELDMENT_FEATURE_KEYS])) return false;
   if (Object.hasOwn(value, "operation") && !["new-body", "join", "cut", "intersect", "direct-edit"].includes(String(value.operation))) return false;
   if (!validExtent(value) || !validFeatureRefs(value)) return false;
-  if (!stable(value.id) || !shortText(value.name, 120) || !["extrude", "revolve", "sweep", "loft", "edge-fillet", "edge-chamfer", "shell", "draft", "move-body", "scale-body", "move-face", "offset-face", "helix", "thread", "rib", "dome", "emboss", "indent", "combine", "sheet-base", "sheet-flange", "sheet-hem", "sheet-edge-flange", "hole", "pattern", "edge-blend", ...BODY_EDIT_ONLY_KINDS, ...SHEET_FEATURE_KINDS].includes(String(value.kind)) || typeof value.suppressed !== "boolean") return false;
+  if (!stable(value.id) || !shortText(value.name, 120) || !["extrude", "revolve", "sweep", "loft", "edge-fillet", "edge-chamfer", "shell", "draft", "move-body", "scale-body", "move-face", "offset-face", "helix", "thread", "rib", "dome", "emboss", "indent", "combine", "sheet-base", "sheet-flange", "sheet-hem", "sheet-edge-flange", "hole", "pattern", "edge-blend", ...BODY_EDIT_ONLY_KINDS, ...SHEET_FEATURE_KINDS, ...WELDMENT_FEATURE_KINDS].includes(String(value.kind)) || typeof value.suppressed !== "boolean") return false;
   if (!stable(value.sketchFeatureId) || !stable(value.bodyId)) return false;
   if (!Array.isArray(value.profileIds) || value.profileIds.length > MAX_PROFILE_REFS || value.profileIds.some((id) => typeof id !== "string" || id.length === 0 || id.length > 160)) return false;
   if (typeof value.valueMm !== "number" || !Number.isFinite(value.valueMm) || value.valueMm === 0 || Math.abs(value.valueMm) > 100_000) return false;
@@ -758,7 +759,7 @@ export function validSolidFeaturePayload(value: unknown): value is DesignSolidFe
     if ((value.kind !== "sheet-flange" && value.kind !== "sheet-edge-flange") || typeof value.flangeAngleDeg !== "number" || !Number.isFinite(value.flangeAngleDeg) || value.flangeAngleDeg <= 0 || value.flangeAngleDeg > 180) return false;
   }
   if (Object.hasOwn(value, "hemStyle")) {
-    if (value.kind !== "sheet-hem" || !["closed", "open"].includes(String(value.hemStyle))) return false;
+    if (value.kind !== "sheet-hem" || !["closed", "open", "teardrop"].includes(String(value.hemStyle))) return false;
   }
   if (sheetKind && !Object.hasOwn(value, "sheetThicknessMm")) return false;
   if ((value.kind === "sheet-flange" || value.kind === "sheet-hem") && (!Object.hasOwn(value, "flangeLengthMm") || !Object.hasOwn(value, "sheetBendRadiusMm"))) return false;
@@ -770,8 +771,9 @@ export function validSolidFeaturePayload(value: unknown): value is DesignSolidFe
     if (value.kind !== "sheet-edge-flange" || typeof value.flangeReliefMm !== "number" || !Number.isFinite(value.flangeReliefMm) || value.flangeReliefMm < 0 || value.flangeReliefMm > 1000) return false;
   }
   if (Object.hasOwn(value, "flangeReliefShape")) {
-    // How a corner relief is cut: a straight gap between the flanges, or a square or round notch taken out of the plate's corner.
-    if (value.kind !== "sheet-edge-flange" || !["straight", "square", "round"].includes(String(value.flangeReliefShape))) return false;
+    // How a corner relief is cut: a straight gap between the flanges, a square or round notch taken out of the plate's corner, or
+    // a tear, whose round bite passes through the corner point itself.
+    if (value.kind !== "sheet-edge-flange" || !["straight", "square", "round", "tear"].includes(String(value.flangeReliefShape))) return false;
   }
   const holeKeys = ["holeThread", "holePlacement", "holeStyle", "holePositionMm", "holeNormal", "holeDiameterMm", "holeDepthMm", "holeCounterDiameterMm", "holeCounterDepthMm", "holeSinkDiameterMm", "holeSinkAngleDeg"];
   if (value.kind !== "hole" && holeKeys.some((key) => Object.hasOwn(value, key))) return false;
@@ -857,6 +859,7 @@ export function validSolidFeaturePayload(value: unknown): value is DesignSolidFe
   } else if ((BODY_EDIT_ONLY_KINDS as readonly string[]).includes(String(value.kind))) return false;
   if (Object.hasOwn(value, "health") && !(isRecord(value.health) && hasOnly(value.health, ["message"], []) && shortText(value.health.message, 400))) return false;
   if (!validSheetFeatureExtras(value)) return false;
+  if (!validWeldmentFeatureExtras(value)) return false;
   return true;
 }
 

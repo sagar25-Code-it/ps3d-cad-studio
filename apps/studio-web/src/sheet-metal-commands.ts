@@ -2,8 +2,9 @@ import type { DesignSketchFeature, DesignSolidFeature, GeneralSolidBody, Workben
 import { baseFeatureOf, designOf, isFeatureActive, flangeEdgesOf, validSolidFeaturePayload } from "../../../packages/workbench-core/src/index.js";
 import type { SheetBendTable } from "../../../packages/workbench-core/src/index.js";
 import {
-  bendReportCsv, jogProfile, miterChainBetween, miterChainOf, nearestFrameEdge, sharedFlangeEnds, sheetFrameOf,
-  type SheetFrame
+  bendReportCsv, bendTableOfMaterialRule, jogProfile, materialDefaultsAt, materialRuleWarnings, materialRulesCsv, miterChainBetween,
+  miterChainOf, nearestFrameEdge, sharedFlangeEnds, sheetFrameOf, SHEET_MATERIAL_RULES,
+  type SheetFrame, type SheetMaterialRule
 } from "../../../packages/workbench-geometry/src/index.js";
 import { flatPatternForBody, rebuildSolidFeature, sketchNormal } from "./design-regeneration.js";
 import { exportFileName } from "./file-names.js";
@@ -11,7 +12,7 @@ import { exportFileName } from "./file-names.js";
 type Vec3 = readonly [number, number, number];
 type Guide = readonly [Vec3, Vec3];
 
-export type SheetMetalCommand = "miter-flange" | "jog" | "lofted-bend" | "bend-table" | "bend-table-csv";
+export type SheetMetalCommand = "miter-flange" | "jog" | "lofted-bend" | "bend-table" | "bend-table-csv" | "material-rule" | "material-rules-csv";
 
 /** What the sheet-metal commands need from the app: asking, picking on the model, committing a step, and reporting. */
 export interface SheetCommandContext {
@@ -22,6 +23,8 @@ export interface SheetCommandContext {
   readonly highlight: (guides: readonly Guide[], active: number | null) => void;
   /** Adds the step and replays the timeline; resolves true when it applied. */
   readonly commit: (feature: DesignSolidFeature, body: GeneralSolidBody) => Promise<boolean>;
+  /** Changes a step that is already in the timeline and replays it, for a bend table or a material rule stored on a body. */
+  readonly commitUpdate: (feature: DesignSolidFeature, body: GeneralSolidBody) => Promise<boolean>;
   readonly say: (text: string, tone?: "ready" | "error") => void;
   readonly download: (text: string, fileName: string, mime: string) => void;
   readonly openBendTable: (bodyId: string) => void;
@@ -159,10 +162,34 @@ export function bendTableUpdate(project: WorkbenchProject, bodyId: string, table
   return { ok: true, feature, body };
 }
 
+/**
+ * Stores a built-in material rule on a body as its bend table: one row per thickness the material is stocked in, at that
+ * thickness's own default radius, with the rule's K-factor as the table's default.
+ *
+ * The rule is a starting point from published air-bend practice, not a measurement from a press brake; once it is on the body the
+ * user edits it in the Bend Table dialog, which is where a shop's own numbers belong.
+ */
+export function materialRuleUpdate(project: WorkbenchProject, bodyId: string, rule: SheetMaterialRule): BendTableUpdate {
+  const table = bendTableOfMaterialRule(rule);
+  return bendTableUpdate(project, bodyId, { name: table.name ?? rule.name, defaultKFactor: table.defaultKFactor, rows: table.rows });
+}
+
+/** What a material rule asks for at a thickness, as one line of plain text for the status bar. */
+export function materialRuleLine(rule: SheetMaterialRule, thicknessMm: number): string {
+  const defaults = materialDefaultsAt(rule, thicknessMm);
+  return `${rule.name} at ${thicknessMm} mm: K ${defaults.kFactor}, inner radius ${defaults.innerRadiusMm.toFixed(2)} mm, shortest flange ${defaults.minFlangeLengthMm.toFixed(1)} mm, smallest corner relief ${defaults.minReliefMm.toFixed(2)} mm. ${rule.grainAdvisory}`;
+}
+
 /** Runs one of the Sheet metal ribbon commands. */
 export async function runSheetMetalCommand(command: SheetMetalCommand, context: SheetCommandContext): Promise<void> {
-  const label = command === "miter-flange" ? "Miter flange" : command === "jog" ? "Jog" : command === "lofted-bend" ? "Lofted bend" : "Bend table";
+  const label = command === "miter-flange" ? "Miter flange" : command === "jog" ? "Jog" : command === "lofted-bend" ? "Lofted bend"
+    : command === "material-rule" || command === "material-rules-csv" ? "Material rule" : "Bend table";
   const { project } = context;
+  if (command === "material-rules-csv") {
+    context.download(materialRulesCsv(SHEET_MATERIAL_RULES), exportFileName(project.name, "sheet-material-rules", "csv"), "text/csv");
+    context.say(`Exported the ${SHEET_MATERIAL_RULES.length} built-in material rules. They are typical air-bend starting values from published practice, not measurements from a press brake: edit them to your own tooling before cutting.`, "ready");
+    return;
+  }
   if (command === "lofted-bend") {
     const bodies = project.part.generalBodies ?? [];
     const body = bodies.find((candidate) => candidate.id === context.selectedId);
@@ -181,6 +208,21 @@ export async function runSheetMetalCommand(command: SheetMetalCommand, context: 
   const target = targetOf(project, context.selectedId);
   if (typeof target === "string") { context.say(`${label}: ${target}`, "ready"); return; }
   if (command === "bend-table") { context.openBendTable(target.body.id); return; }
+  if (command === "material-rule") {
+    const names = SHEET_MATERIAL_RULES.map((rule) => rule.id.replace("material:", "")).join(", ");
+    const answer = (context.ask(`Material (one of: ${names}):`, "mild-steel-cr") ?? "").trim().toLowerCase();
+    const rule = SHEET_MATERIAL_RULES.find((candidate) => candidate.id === `material:${answer}` || candidate.id === answer);
+    if (rule === undefined) { context.say(`Material rule: there is no built-in rule "${answer}". Export the rules as CSV to see them all.`, "ready"); return; }
+    const framed = await frameOf(target);
+    const thicknessMm = typeof framed === "string" ? rule.thicknessesMm[0]! : framed.frame.thicknessMm;
+    const update = materialRuleUpdate(project, target.body.id, rule);
+    if (!update.ok) { context.say(`Material rule: ${update.message}`, "error"); return; }
+    const applied = await context.commitUpdate(update.feature, update.body);
+    if (!applied) return;
+    const warnings = materialRuleWarnings(rule, { thicknessMm, flanges: [], reliefsMm: [] });
+    context.say(`${materialRuleLine(rule, thicknessMm)}${warnings.length === 0 ? "" : ` ${warnings.join(" ")}`} Stored as this body's bend table (${update.feature.sheetBendTable?.rows.length ?? 0} rows); edit it in Bend Table to match your own tooling.`, "ready");
+    return;
+  }
   if (command === "bend-table-csv") {
     const outcome = await flatPatternForBody(project, target.body.id);
     if (!outcome.ok) { context.say(`Bend table: ${outcome.message}`, "ready"); return; }

@@ -19,6 +19,30 @@ export function reliefNotchCutter(frame: SheetFrame, corner: ReliefCorner, arcSe
   let footprint: Vec3[];
   if (corner.shape === "square") {
     footprint = [point(0, 0), point(n, 0), point(n, n), point(0, n)];
+  } else if (corner.shape === "tear") {
+    // A tear takes the whole disc of radius n whose centre sits one radius along the bisector, so the cut passes through the
+    // corner point and runs out where the flanges stop. A disc is convex, so the cap still fans from its first point.
+    const bisector: Vec3 = (() => {
+      const sum: Vec3 = [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+      const length = Math.hypot(sum[0], sum[1], sum[2]);
+      return length < 1e-9 ? [0, 0, 0] : [sum[0] / length, sum[1] / length, sum[2] / length];
+    })();
+    const projection = a[0] * bisector[0] + a[1] * bisector[1] + a[2] * bisector[2];
+    const sideways: Vec3 = (() => {
+      const w: Vec3 = [a[0] - bisector[0] * projection, a[1] - bisector[1] * projection, a[2] - bisector[2] * projection];
+      const length = Math.hypot(w[0], w[1], w[2]);
+      return length < 1e-9 ? [0, 0, 0] : [w[0] / length, w[1] / length, w[2] / length];
+    })();
+    const centre: Vec3 = [p[0] + bisector[0] * n, p[1] + bisector[1] * n, p[2] + bisector[2] * n];
+    footprint = [];
+    for (let step = 0; step < arcSegments * 2; step += 1) {
+      const angle = (Math.PI * 2 * step) / (arcSegments * 2);
+      footprint.push([
+        centre[0] + n * (Math.cos(angle) * bisector[0] + Math.sin(angle) * sideways[0]),
+        centre[1] + n * (Math.cos(angle) * bisector[1] + Math.sin(angle) * sideways[1]),
+        centre[2] + n * (Math.cos(angle) * bisector[2] + Math.sin(angle) * sideways[2])
+      ]);
+    }
   } else {
     // A sector of radius n about the corner, from the edge that starts there round to the edge that ends there.
     const cosTurn = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));

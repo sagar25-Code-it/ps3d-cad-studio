@@ -69,6 +69,8 @@ import { sheetMetalTests } from "./sheet-metal.test.js";
 import { sheetMetalAdvancedTests } from "./sheet-metal-advanced.test.js";
 import { sheetMetalTimelineTests } from "./sheet-metal-timeline.test.js";
 import { sheetMetalCommandTests } from "./sheet-metal-commands.test.js";
+import { sheetMetalFoldTests } from "./sheet-metal-fold.test.js";
+import { weldmentTests } from "./weldment.test.js";
 import { inspectTransformEdgeFlangeTests } from "./inspect-transform-edge-flange.test.js";
 import { solidOperationsIntegrationTests } from "./solid-operations-integration.test.js";
 import { domeParamsStretchFlatTests } from "./dome-params-stretch-flat.test.js";
@@ -318,6 +320,8 @@ const tests: readonly TestCase[] = [
   ...sheetMetalAdvancedTests,
   ...sheetMetalTimelineTests,
   ...sheetMetalCommandTests,
+  ...sheetMetalFoldTests,
+  ...weldmentTests,
   ...inspectTransformEdgeFlangeTests,
   ...reliefPickHoleDragTests,
   ...holeTests,
