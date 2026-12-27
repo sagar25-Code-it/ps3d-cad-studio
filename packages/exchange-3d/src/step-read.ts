@@ -43,9 +43,10 @@ import { applyTransform, placedInstances } from "./step-assembly.js";
  * ellipse, a polyline or a B-spline (rational included). Such a face is evaluated on its own surface, so the triangles
  * sit on the real surface to within the chord tolerance asked for, and curved edges come back curved.
  *
- * What is approximated, and counted as approximated so the user is told: a face on a B-spline surface, which this
- * reader meshes from its boundary instead of its own surface, and a face whose boundary cannot be triangulated as a
- * polygon (a full-turn face with a seam), which is meshed over the rectangle its parameters span.
+ * What is approximated, and counted as approximated so the user is told: a face on any other surface (a B-spline
+ * surface, for one), or one whose boundary cannot be laid out in its surface's parameters. Such a face is filled flat
+ * from the points of its outline, which its neighbours share, so the solid stays closed but its shape there is not the
+ * file's.
  *
  * What is not read at all is counted by entity name and reported, never guessed at: PS3D does not rebuild a feature
  * history, constraints or tolerances from a STEP file, and does not pretend the result is an exact B-rep body.

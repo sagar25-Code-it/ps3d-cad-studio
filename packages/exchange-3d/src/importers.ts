@@ -152,7 +152,7 @@ async function stepObject(source: string): Promise<{ readonly object: THREE.Obje
   if (stored > 0) notes.push(`${stored} ${stored === 1 ? "was" : "were"} already triangles in the file and ${stored === 1 ? "is" : "are"} shown as written.`);
   notes.push(...report.value.warnings);
   const skipped = Object.entries(report.value.skipped);
-  if (skipped.length > 0) notes.push(`Not read, so a body may have gaps: ${skipped.map(([name, total]) => `${name} (${total})`).join(", ")}.`);
+  if (skipped.length > 0) notes.push(`Not understood by this reader: ${skipped.map(([name, total]) => `${name} (${total})`).join(", ")}. What used them was filled flat or left out, so check the shape there.`);
   notes.push("PS3D holds what it imports as triangle meshes: the file's surfaces, history, constraints and tolerances are not kept.");
   return { object: root, solids: report.value.solids, notes };
 }

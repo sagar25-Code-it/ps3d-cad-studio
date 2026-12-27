@@ -84,8 +84,8 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
       </header>
 
       <nav className="exchange-tabs" aria-label="Exchange workflows">
-        <Tab id="import" active={tab === "import"} icon="import" label="Import" note="14 local families" onClick={setTab} />
-        <Tab id="export" active={tab === "export"} icon="export" label="Export" note="6 scene / mesh" onClick={setTab} />
+        <Tab id="import" active={tab === "import"} icon="import" label="Import" note="15 local families" onClick={setTab} />
+        <Tab id="export" active={tab === "export"} icon="export" label="Export" note="6 mesh formats + STEP" onClick={setTab} />
         <Tab id="pdf" active={tab === "pdf"} icon="pdf-3d" label="3D PDF" note="package + pass-through" onClick={setTab} />
         <Tab id="formats" active={tab === "formats"} icon="matrix" label="Format matrix" note="truthful support" onClick={setTab} />
       </nav>
@@ -102,7 +102,7 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
               <label htmlFor="exchange-files">
                 <span className="dropzone-icon"><CommandIcon name="import" /></span>
                 <strong>{files.length === 0 ? "Choose model + companions" : `${files.length} local file${files.length === 1 ? "" : "s"} selected`}</strong>
-                <small>Drop here or browse · GLB, glTF, OBJ, STL, PLY, 3MF, DAE, FBX, AMF, 3DS, VRML, VTK, USD family, G-code, XYZ</small>
+                <small>Drop here or browse · STEP, GLB, glTF, OBJ, STL, PLY, 3MF, DAE, FBX, AMF, 3DS, VRML, VTK, USD family, G-code, XYZ</small>
               </label>
               {files.length > 0 && <div className="exchange-file-list">
                 {files.slice(0, 6).map((file, index) => <div key={`${file.name}:${index}`}>
@@ -119,7 +119,7 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
               <div className="detected-format"><span>Detected</span><strong>{primaryFormat?.name ?? "waiting for file"}</strong><small>{primaryFormat?.fidelity ?? "Companion textures and buffers may be selected together."}</small></div>
               <button className="exchange-action primary" disabled={props.busy || files.length === 0 || primaryFormat?.support !== "local"} onClick={() => props.onImport(files, sourceUnit)}><CommandIcon name="import" /><span><strong>{props.busy ? "Parsing locally…" : "Import reference"}</strong><small>No upload · fit after load</small></span></button>
             </div>
-            <div className="exchange-truth-note"><CommandIcon name="inspect" /><p><strong>Reference geometry, not feature recovery.</strong> Imported meshes and scenes can be viewed, measured, selected, and re-exported. They do not become editable sketches, constraints, B-rep faces, or Fusion-style history features.</p></div>
+            <div className="exchange-truth-note"><CommandIcon name="inspect" /><p><strong>Reference geometry, not feature recovery.</strong> Imported meshes and scenes can be viewed, measured, selected, and re-exported. They do not become editable sketches, constraints, B-rep faces, or Fusion-style history features. The solids of a STEP file can be added to the part as triangle mesh bodies.</p></div>
           </section>
 
           <aside className="exchange-result-panel">
@@ -148,14 +148,14 @@ export function ExchangeCenter(props: ExchangeCenterProps): React.JSX.Element | 
             <div className="exchange-export-grid">
               <article data-format="step">
                 <header><span><CommandIcon name="solid" /></span><em>exact where known</em></header>
-                <h4>STEP AP242</h4><p>Planes, cylinders, cones, spheres, tori, extrusions and revolutions as real surfaces, with assembly structure, part names and the unit.</p>
+                <h4>STEP AP242</h4><p>Extrudes, revolves and primitives go out as real surfaces; bodies changed by later steps go out as triangles, each named. In Assembly, one part per component.</p>
                 <footer><small>{`unit: ${exportUnit === "in" ? "inch" : "mm"}`}</small><button data-testid="export-step" disabled={props.busy} onClick={() => props.onStepExport(exportUnit === "in" ? "in" : "mm")}>Export <CommandIcon name="arrow-right" /></button></footer>
               </article>
             </div>
           </section>
           <aside className="exchange-side-note">
             <span className="side-note-icon"><CommandIcon name="layers" /></span><h3>Fidelity boundary</h3>
-            <dl><div><dt>Included</dt><dd>Visible triangle geometry, transforms, and supported runtime materials. STEP adds exact surfaces for bodies whose features name them, plus assembly structure, names and units.</dd></div><div><dt>Not included</dt><dd>Sketch constraints, mates, parametric feature definitions, or licensed native-CAD records. A STEP file carries finished shape, not history.</dd></div><div><dt>Not yet checked</dt><dd>No STEP file written here has been opened in Siemens NX, SolidWorks or CATIA. What is checked is that every reference in the file resolves and that the round trip through this app's own reader returns the same geometry.</dd></div></dl>
+            <dl><div><dt>Included</dt><dd>Visible triangle geometry, transforms, and supported runtime materials. STEP adds exact surfaces where the history gives them, names, the unit, and the assembly when exported from the Assembly workspace.</dd></div><div><dt>Not included</dt><dd>Sketch constraints, mates, parametric feature definitions, or licensed native-CAD records. A STEP file carries finished shape, not history.</dd></div><div><dt>Not yet checked</dt><dd>No STEP file written here has been opened in Siemens NX, SolidWorks or CATIA. What is checked is that every reference in the file resolves and that the round trip through this app's own reader returns the same geometry.</dd></div></dl>
           </aside>
         </div>}
 
