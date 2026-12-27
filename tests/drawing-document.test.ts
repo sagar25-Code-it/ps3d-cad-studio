@@ -6,8 +6,10 @@ import {
   drawingSheetModeOf,
   validateWorkbenchProject,
   type ProductionDrawing,
+  type WorkbenchOperation,
   type WorkbenchProject
 } from "../packages/workbench-core/src/index.js";
+import { PS3D_AI_COMMAND_RECIPES, projectSummary } from "../packages/workbench-mcp/src/index.js";
 import { boxMesh } from "../packages/workbench-geometry/src/primitive-meshes.js";
 import { assert, equal, type TestCase } from "./test-kit.js";
 import { message, pipelineApply, pipelineRun } from "./pipeline-kit.js";
@@ -131,6 +133,21 @@ export const drawingDocumentTests: readonly TestCase[] = [
       const damaged = { ...project, drawing: { ...project.drawing, production: { ...defaultProductionDrawing(project, project.drawing), sheetSize: "A9" } } };
       const result = validateWorkbenchProject(JSON.parse(JSON.stringify(damaged)));
       assert(!result.ok && message(result).includes("sheet size"), message(result));
+    }
+  },
+  {
+    name: "Saved drawing: the MCP recipe's operation is accepted as written",
+    run: () => {
+      const recipe = PS3D_AI_COMMAND_RECIPES.find((candidate) => candidate.id === "ai-command:drawing-production");
+      assert(recipe !== undefined, "there is a recipe for the production drawing");
+      const template = (recipe.argumentTemplate as { readonly operation: Record<string, unknown> }).operation;
+      const project = projectWithBody();
+      const operation = { ...template, operationId: "operation:test-drawing-recipe", expectedRevision: project.revision } as unknown as WorkbenchOperation;
+      const applied = applyWorkbenchOperation(project, operation);
+      assert(applied.ok, `the recipe applies: ${message(applied)}`);
+      equal(applied.value.project.drawing.production?.frames.length, 1, "with its control");
+      const summary = projectSummary(applied.value.project) as { readonly drawing: { readonly mode: string } };
+      equal(summary.drawing.mode, "production", "and inspection says which sheet the project shows");
     }
   }
 ];
