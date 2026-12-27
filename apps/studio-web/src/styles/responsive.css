@@ -541,7 +541,8 @@
     top: 4.05rem;
     right: 0.5rem;
     left: 0.5rem;
-    grid-template-columns: minmax(0, 1fr) auto;
+    justify-content: space-between;
+    width: auto;
     max-width: none;
     transform: none;
   }
