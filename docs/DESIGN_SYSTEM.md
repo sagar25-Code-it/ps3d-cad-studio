@@ -5,16 +5,23 @@ This is the written-down half of the shell's appearance. The other half is
 here as a CSS custom property. If the two disagree, the stylesheet is what ships
 and this file is the bug.
 
-The rules in `tests/design-system.test.ts` read both, so a token that is renamed,
-removed, or dropped below its contrast ratio fails the suite rather than the
-release review.
+`tests/layout-window-size.test.ts` computes the contrast ratios, the type floor,
+the focus ring and the window bounds from the sheets, so a colour dropped below its
+ratio or a new 11px label fails the suite rather than the release review.
+`tests/design-system.test.ts` covers the hit targets, the ribbon and its overflow
+menu, the panel rails and motion. Both are static checks; neither draws a window.
 
 ## What this is not
 
-It is not a new look. Every value below was already somewhere in the app; the
-system gives it a name so the same decision is not re-made in thirty places. Four
-colours did move, and only because the old value did not reach the contrast ratio
-that its role requires. They are listed under **Colour roles**.
+It is not a new look. Nearly every value below was already somewhere in the app;
+the system gives it a name so the same decision is not re-made in thirty places.
+Five colour values did move, and only because the old value did not reach the
+contrast ratio that its role requires. They are listed under **Colour roles**.
+
+Nor is every old value gone. The six shell sheets read tokens for their font sizes
+and most of their corner radii; much of their spacing and many of their colours are still literal,
+and the workspace sheets use the tokens only for the type floor. New rules use the
+tokens; old ones move when they are next touched.
 
 ## Themes
 
@@ -49,31 +56,28 @@ which they are unreadable.
 
 ### The 12 px floor
 
-**Nothing a user has to read is smaller than `--ui-text-xs`.** Before this the
-shell set text as small as 0.41rem — 6.6px — in the browser's glyph tiles, 7.2px
-on the ribbon's panel names and the project facts, 8px on the body-size fields,
-and 9px on the named-face rows.
+**No HTML text a user has to read is smaller than `--ui-text-xs`.** Before this the
+app set text as small as 0.31rem (5px) in the vehicle workspace and 6.6px in the
+model browser's glyph tiles. CSS has no "minimum font size", so the floor is kept in
+three places:
 
-The floor is enforced in two places, because CSS has no "minimum font size":
+1. No style sheet declares an HTML font size below 12px, shell and workspaces alike.
+   The test reads every sheet named in its `FLOORED_SHEETS` list; a new sheet has to
+   be added to that list.
+2. `design-system.css` gives a `small`, `sub` or `sup` with no size of its own the
+   floor, because the browser's default is "smaller" than the parent.
+3. `responsive.css` pins a list of shell selectors to `var(--ui-text-xs)` with
+   `!important`. Because it is an exact size and not a minimum, a selector only
+   belongs there if its text was below 12px: adding a heading would shrink it.
 
-1. The shell's own sheets (`base.css`, `design-system.css`, `shell.css`,
-   `chrome.css`, `timeline.css`, `cad-light.css`, `theme-upgrade.css`,
-   `command-panel.css`, `responsive.css`) declare no font size below 12px at all.
-   Every one was mapped onto the scale above.
-2. `responsive.css` ends with a list of shell selectors pinned to
-   `var(--ui-text-xs)` with `!important`, which catches anything a workspace sheet
-   sets later.
-
-Because the floor is an exact size and not a minimum, a selector only belongs in
-list 2 if its text was *below* 12px. Adding a heading to that list shrinks it.
-
-Raising the floor made two rows taller, and both were resized in the same change:
-the ribbon button went from 70px to 76px (26px icon, 26px label, 16px hint), and
-the Drawing ribbon's two short rows went from 33px to 36px each.
+**The exception is text inside SVG drawings**: the vehicle's side sketch and
+orthographic view, the ViewCube's faces and the axis indicator. Those sizes are in
+the drawing's own `viewBox` units and scale with the drawing, so several of them
+render below 12px.
 
 ## Spacing
 
-A 4px base, six steps. Every gap, padding and inset in the shell is one of them.
+A 4px base, six steps, for new and reworked rules.
 
 `--ui-space-1` 4px · `--ui-space-2` 8px · `--ui-space-3` 12px ·
 `--ui-space-4` 16px · `--ui-space-5` 24px · `--ui-space-6` 32px
@@ -145,24 +149,35 @@ surface and that is short of AA.
 | studio `--line-strong` | `#979ea5` | `#747b82` | 2.48:1 for a control edge that needs 3:1 |
 | dark `--line-strong` | `#3e607e` | `#4a7194` | 2.87:1 for the same reason |
 
-Twenty-one further `color:` declarations in `cad-light.css` used a grey between
-`#858c92` and `#747c83` — 3.1:1 to 3.9:1 on white — for small labels. They now read
-`var(--ui-text-muted)`. Three exemptions were left alone and are correct: white on
-the red accent, the disabled selection-priority icon (WCAG exempts disabled
+The pale greys that small labels used in `cad-light.css` (3.1:1 to 3.9:1 on white)
+now read `var(--ui-text-muted)`. Three exemptions were left alone and are correct:
+white on the red accent, the disabled selection-priority icon (WCAG exempts disabled
 controls), and the view-cube label, which is white with a text shadow over the 3D
 view rather than over a surface.
 
 The old aliases (`--ink-0`…`--ink-4`, `--line`, `--muted`, `--text`, `--cyan`,
 `--amber`, `--green`, `--red`) still exist, because hundreds of rules read them.
-They are now *defined as* the roles, so changing `--ui-text-muted` once changes
-every `var(--muted)` in the app.
+Those with a matching role are now *defined as* it, so changing `--ui-text-muted`
+once changes every `var(--muted)` in the app.
+
+### Dark surfaces inside the light studio
+
+The sketch canvas, the Automate stage, the command palette, Design Health, the
+Exchange centre, the engineering review and shortcuts overlays, Smart Brain, the
+camera gesture panel, Render Studio's side panels, the diagnostic toast and the
+status bar's health chip are still drawn dark. One rule in `design-system.css` gives
+them the dark text, warning, success, danger and focus roles back. A new dark surface
+in the studio has to be added to that rule, or it gets dark ink on a dark ground.
+
+The ratios above are for the roles. Literal colours that rules still set by hand,
+mostly inside the workspaces, are not all checked.
 
 ## Focus
 
 One ring, drawn the same way on everything a keyboard can reach:
 `--ui-focus-width` (2px) solid `--ui-focus-color`, offset by `--ui-focus-offset`
-(2px). The colour is the amber in the dark theme and `#a91926` in the studio, each
-of which reads against its own chrome.
+(2px). The colour is amber in the dark theme and on the studio's dark surfaces, and
+`#a91926` on the studio's light chrome; each reads against what it is drawn on.
 
 `base.css` only covered `button`, `input`, `select` and `textarea`, so a link, a
 disclosure triangle, a menu item or anything carrying `tabindex` was focused
@@ -172,14 +187,22 @@ panel's edge clips an outward ring.
 
 ## Hit targets
 
-`--ui-hit-min` is 32px and is the floor for every control in the shell:
-header buttons, menu-bar items, menu items, workspace tabs, ribbon panel and
-overflow summaries, the panel rails, the navigator tabs, timeline controls and
-chips, status-bar buttons, palette results.
+`--ui-hit-min` is 32px and is the floor for the shell's controls: header buttons,
+menu-bar and menu items, workspace tabs, ribbon buttons, panel names and the More
+menu, the panel rails, the navigator tabs, timeline controls and chips, status-bar
+buttons, palette results, the ViewCube's Home and named views, and buttons, lists
+and text fields in the side panels, dialogs and overlays.
 
-`--ui-hit-touch` is 44px and replaces it under `@media (pointer: coarse)` — the
-question the app asks is whether the pointer is coarse, not how wide the window is,
-because a 1920px touch display is still touched with a finger.
+Three rules in `responsive.css` do it, weakest first: a list of shell controls; one
+for the controls inside panels and overlays that never lowers a taller minimum a
+sheet asks for; and a short list, by name, of controls whose own sheet asked for
+less than 32px. Checkboxes, radio buttons and sliders keep their native size; the
+label beside them is part of the target.
+
+`--ui-hit-touch` is 44px and replaces it under `@media (pointer: coarse)` for the
+menu bar, tabs, viewport controls, rails, timeline controls, header buttons and the
+More menu. The question the app asks is whether the pointer is coarse, not how
+wide the window is, because a 1920px touch display is still touched with a finger.
 
 `--ui-menubar-height` is 34px in both densities, because a 32px target has to fit
 inside the row.
@@ -202,20 +225,22 @@ What the four tokens drive: the side panels' padding, the browser row height
 height, and the gap between inspector cards. Nothing is hidden between the two
 densities.
 
-`--ui-ribbon-height` is **not** a density token. It is declared once on `:root` at
-112px and lowered inside the ribbon's own steps, because the ribbon follows its
-button and the compact density comes on earlier than the button's first step — at
-1366x768 a compact ribbon row would clip a two-line label. The three steps:
+`--ui-ribbon-height` and `--ui-ribbon-button` are **not** density tokens. They are
+declared on `:root` and lowered in the ribbon's own steps, because the compact
+density comes on earlier than the button's first step: at 1366x768 a compact ribbon
+row would clip a two-line label. Every group is one button over one 32px name row
+(a toolbar panel's name is itself a button, which opens the panel).
 
 | Window | Ribbon row | Button | Shows |
 | --- | --- | --- | --- |
-| taller than 820px | 112px | 76px | icon, two label lines, hint |
-| 701–820px tall | 102px | 66px | icon, two label lines, hint |
-| 700px or shorter, or 700px or narrower | 86px | 52px | icon, two label lines |
+| taller than 820px | 116px | 76px | icon, two label lines, hint |
+| 701 to 820px tall | 110px | 70px | icon, two label lines, hint |
+| 700px or shorter, or 700px or narrower | 92px | 52px | icon, two label lines |
 
 At the last step the hint line is dropped: at the 12px floor it cannot be set at
 all without taking the label's second line. It is still on the button's tooltip and
-in the panel's drop-down. **No command is removed at any step.**
+in the More menu. The Drawing ribbon keeps both lines and becomes one row of
+buttons instead of two. **No command is removed at any step.**
 
 ## Layout contract
 
@@ -232,20 +257,23 @@ narrower.
   keeps its cell and is hidden with `visibility`, which also takes its contents out
   of the tab order; a rail is drawn over the cell it left behind, carrying the
   button that brings it back. While the panel is open the same button sits in a
-  32px strip the panel reserves at its top, so it covers nothing. Each rail is
-  rendered next to its panel, so tabbing runs browser rail → browser → canvas →
-  inspector → inspector rail.
-- **The ribbon overflows into a menu.** A "More" control is sticky at the right end
-  of the ribbon and appears only when the ribbon's `scrollWidth` really does exceed
-  its `clientWidth`. Its menu lists every group in the ribbon, marks the ones the
-  window is cutting off right now, and scrolls the chosen one into view and focuses
-  its first command. The ribbon never wraps into a second row, and no group is
-  dropped.
-- **Nothing floating leaves the window.** Each popover, menu and dialog sets its
-  own `max-height` against `100dvh` and scrolls inside. `responsive.css` ends with
-  a zero-specificity fence — `:where(.studio-app) :where(…)` — that bounds any
-  floating surface which forgets to; because it carries no specificity, every
-  surface with its own tighter limit keeps it.
+  32px strip above it, so it covers nothing. Tabbing runs browser rail, browser,
+  canvas, inspector, inspector rail. Below 981px of width the panels are rows of a
+  scrolling page and there are no rails.
+- **The ribbon overflows into a menu** (`ui/RibbonOverflow.tsx`). It measures the
+  ribbon; what does not fit leaves it and is listed, by group, in a "More" menu at
+  the right end, where choosing a command clicks the real ribbon button. A plain
+  group splits between two buttons; a toolbar panel moves whole, with everything in
+  its drop-down. It works from the ribbon's own markup, so a new group or panel
+  needs no registration. The menu shows a command's on and disabled state, and the
+  More control is marked while a command in it is on.
+- **Nothing floating is larger than the window.** Each popover, menu and dialog
+  sets its own `max-height` against `100dvh` and scrolls inside. `responsive.css`
+  has a zero-specificity fence, `:where(.studio-app) :where(…)`, that bounds the
+  size of any floating surface which forgets to; because it carries no specificity,
+  every surface with its own tighter limit keeps it. It bounds size, not position.
+- **The bottom edge.** A diagnostic is raised above the timeline strip. At 701px of
+  width and up, the strip keeps room at its right end for the Smart Brain launcher.
 - **The stacking ladder** is chrome 15, timeline strip 30, ribbon drop-down and
   overflow menu 170, dialog backdrop 200, timeline step menu 240. The ribbon is its
   own stacking context at 9, so it is lifted to 170 while either kind of menu is
@@ -259,10 +287,11 @@ narrower.
 Static checks of all of this live in `tests/layout-window-size.test.ts` and
 `tests/design-system.test.ts`. The behaviour itself is checked in a real browser
 with `scripts/layout-probe.js` at the six window sizes above; an empty `problems`
-list at each one is the pass condition.
+list at each one is the pass condition. The static tests do not replace that run.
 
 ## Motion
 
 `prefers-reduced-motion: reduce` collapses every animation and transition to
-0.01ms in `responsive.css`. Anything new that moves inherits that; nothing in the
-shell depends on an animation to be usable.
+0.01ms in `responsive.css`. A scroll asked for by script is not reached by CSS, so
+it takes its behaviour from `scrollMotion()` in `apps/studio-web/src/motion.ts`.
+Nothing in the shell depends on an animation to be usable.
