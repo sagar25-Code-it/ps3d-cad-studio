@@ -1,7 +1,5 @@
-import { triangulateLoops } from "../../occt-kernel-adapter/src/polygon.js";
 import {
   add,
-  cross,
   curveDomain,
   closestCurveParameter,
   dot,
@@ -10,10 +8,8 @@ import {
   length3,
   normalize,
   perpendicularTo,
-  placementY,
   scale,
   subtract,
-  surfaceParametersOf,
   type StepCurve,
   type StepPlacement,
   type StepSurface,
@@ -36,6 +32,7 @@ import {
   type StepParseSuccess,
   type StepValue
 } from "./step-part21.js";
+import { meshStepFace, weldMesh, type StepFaceLoop } from "./step-mesh.js";
 
 /**
  * Reading STEP into the mesh-solid representation PS3D works in.
@@ -120,7 +117,7 @@ export function readStepFile(source: string, options: StepReadOptions = {}): Ste
 
   const unit = detectUnit(parsed);
   if (unit.source !== "file") warnings.push(`The file does not declare a length unit; ${unit.name} are assumed. Check the size of the model before you rely on it.`);
-  const reader = new ShapeReader(parsed, unit.mmPerUnit, options);
+  const reader = new ShapeReader(parsed, unit.mmPerUnit, detectAngleUnit(parsed), options);
   const productNames = productNameByRepresentation(parsed);
   const representationOfItem = itemToRepresentation(parsed);
 
@@ -197,6 +194,24 @@ function detectUnit(parsed: StepParseSuccess): { readonly name: string; readonly
     }
   }
   return { name: "millimetres", mmPerUnit: 1, source: "assumed" };
+}
+
+/** Radians per plane-angle unit: cone angles are written in whatever the file declares, which is sometimes degrees. */
+function detectAngleUnit(parsed: StepParseSuccess): number {
+  for (const id of parsed.byName.get("GLOBAL_UNIT_ASSIGNED_CONTEXT") ?? []) {
+    const part = partNamed(parsed.entities.get(id), "GLOBAL_UNIT_ASSIGNED_CONTEXT");
+    for (const unitId of refsOf(argOf(part ?? { name: "", args: [] }, 0))) {
+      const unit = parsed.entities.get(unitId);
+      if (partNamed(unit, "PLANE_ANGLE_UNIT") === undefined) continue;
+      const conversion = partNamed(unit, "CONVERSION_BASED_UNIT");
+      if (conversion === undefined) return 1;
+      const measureId = refOf(argOf(conversion, 1));
+      const measure = measureId === undefined ? undefined : parsed.entities.get(measureId);
+      const valued = partNamed(measure, "PLANE_ANGLE_MEASURE_WITH_UNIT") ?? partNamed(measure, "MEASURE_WITH_UNIT");
+      return valued === undefined ? Math.PI / 180 : numberOf(argOf(valued, 0), Math.PI / 180);
+    }
+  }
+  return 1;
 }
 
 function siLengthToMm(unit: StepEntity | undefined): number | undefined {
@@ -291,8 +306,10 @@ class ShapeReader {
   private readonly skipped = new Map<string, number>();
   private readonly tolerance: number;
   private readonly faceTriangleLimit: number;
+  /** Each edge is sampled once, so the two faces that share it get the very same points and the solid stays closed. */
+  private readonly edgeSamples = new Map<number, readonly StepVec3[]>();
 
-  constructor(private readonly parsed: StepParseSuccess, private readonly mmPerUnit: number, options: StepReadOptions) {
+  constructor(private readonly parsed: StepParseSuccess, private readonly mmPerUnit: number, private readonly radiansPerUnit: number, options: StepReadOptions) {
     this.tolerance = Math.max(0.0005, Math.min(5, options.chordToleranceMm ?? 0.05));
     this.faceTriangleLimit = Math.max(16, Math.min(200_000, options.maxTrianglesPerFace ?? 20_000));
   }
@@ -312,7 +329,8 @@ class ShapeReader {
       let sets = 0;
       for (const itemId of refsOf(argOf(part, 1))) sets += this.tessellatedSet(itemId, mesh) ? 1 : 0;
       if (mesh.indices.length === 0) return undefined;
-      return { name, source: "tessellated", positionsMm: mesh.positions, indices: mesh.indices, faceCount: sets, approximatedFaces: 0 };
+      const welded = weldMesh(mesh.positions, mesh.indices);
+      return { name, source: "tessellated", positionsMm: welded.positions, indices: welded.indices, faceCount: sets, approximatedFaces: 0 };
     }
     const shells: number[] = [];
     if (keyword === "SHELL_BASED_SURFACE_MODEL") shells.push(...refsOf(argOf(part, 1)));
@@ -335,7 +353,8 @@ class ShapeReader {
       }
     }
     if (mesh.indices.length === 0) return undefined;
-    return { name, source: "exact-brep", positionsMm: mesh.positions, indices: mesh.indices, faceCount, approximatedFaces: approximated };
+    const welded = weldMesh(mesh.positions, mesh.indices);
+    return { name, source: "exact-brep", positionsMm: welded.positions, indices: welded.indices, faceCount, approximatedFaces: approximated };
   }
 
   private resolveShell(shellId: number): { readonly faces: readonly number[]; readonly forward: boolean } | undefined {
@@ -373,7 +392,7 @@ class ShapeReader {
     const surfaceId = refOf(argOf(part, 2));
     const surface = surfaceId === undefined ? undefined : this.surfaceOf(surfaceId);
     const sameSense = flagOf(argOf(part, 3));
-    const bounds: { readonly points: readonly StepVec3[]; readonly outer: boolean }[] = [];
+    const loops: StepFaceLoop[] = [];
     for (const boundId of refsOf(argOf(part, 1))) {
       const bound = this.parsed.entities.get(boundId);
       const boundPart = partNamed(bound, "FACE_OUTER_BOUND") ?? partNamed(bound, "FACE_BOUND");
@@ -381,16 +400,16 @@ class ShapeReader {
       const loopId = refOf(argOf(boundPart, 1));
       if (loopId === undefined) continue;
       const points = this.loopPoints(loopId, flagOf(argOf(boundPart, 2)));
-      if (points.length >= 3) bounds.push({ points, outer: partNamed(bound, "FACE_OUTER_BOUND") !== undefined });
+      if (points.length >= 3) loops.push({ points, outer: partNamed(bound, "FACE_OUTER_BOUND") !== undefined });
     }
-    if (bounds.length === 0) return undefined;
-    const outward = sameSense === shellForward;
-    const tessellated = this.tessellateFace(surface, bounds, outward);
-    if (tessellated === undefined) return undefined;
+    // A whole ball or ring may be written with no edges at all; any other face without a boundary cannot be built.
+    if (loops.length === 0 && surface?.kind !== "sphere" && surface?.kind !== "torus") return undefined;
+    const meshed = meshStepFace({ surface, loops, sameSense, shellForward, toleranceMm: this.tolerance, maxTriangles: this.faceTriangleLimit });
+    if (meshed === undefined) return undefined;
     const offset = mesh.positions.length / 3;
-    mesh.positions.push(...tessellated.positions);
-    for (const index of tessellated.indices) mesh.indices.push(index + offset);
-    return { approximated: tessellated.approximated };
+    for (const point of meshed.points) mesh.positions.push(point[0], point[1], point[2]);
+    for (const index of meshed.triangles) mesh.indices.push(index + offset);
+    return { approximated: meshed.approximated };
   }
 
   private tessellatedSet(itemId: number, mesh: MeshBuilder): boolean {
@@ -486,7 +505,7 @@ class ShapeReader {
       if (keyword === "PLANE") return { kind: "plane", placement };
       if (keyword === "CYLINDRICAL_SURFACE") return { kind: "cylinder", placement, radiusMm: numberOf(argOf(part, 2)) * this.mmPerUnit };
       if (keyword === "SPHERICAL_SURFACE") return { kind: "sphere", placement, radiusMm: numberOf(argOf(part, 2)) * this.mmPerUnit };
-      if (keyword === "CONICAL_SURFACE") return { kind: "cone", placement, radiusMm: numberOf(argOf(part, 2)) * this.mmPerUnit, semiAngleRad: numberOf(argOf(part, 3)) };
+      if (keyword === "CONICAL_SURFACE") return { kind: "cone", placement, radiusMm: numberOf(argOf(part, 2)) * this.mmPerUnit, semiAngleRad: numberOf(argOf(part, 3)) * this.radiansPerUnit };
       return { kind: "torus", placement, majorRadiusMm: numberOf(argOf(part, 2)) * this.mmPerUnit, minorRadiusMm: numberOf(argOf(part, 3)) * this.mmPerUnit };
     }
     this.skip(entity.parts[entity.parts.length - 1]?.name ?? "surface");
@@ -606,15 +625,21 @@ class ShapeReader {
       this.skip(this.parsed.entities.get(edgeId)?.parts[0]?.name ?? "edge");
       return [];
     }
-    const start = this.vertexPoint(refOf(argOf(edge, 1)));
-    const end = this.vertexPoint(refOf(argOf(edge, 2)));
-    const curveId = refOf(argOf(edge, 3));
-    const curve = curveId === undefined ? undefined : this.curveOf(curveId);
-    if (start === undefined || end === undefined) return [];
-    const sameSense = flagOf(argOf(edge, 4));
-    const sampled = curve === undefined ? [start, end] : this.sampleEdge(curve, start, end, sameSense);
-    const runsForward = orientation === loopForward;
-    return runsForward ? sampled : [...sampled].reverse();
+    let sampled = this.edgeSamples.get(edgeId);
+    if (sampled === undefined) {
+      const start = this.vertexPoint(refOf(argOf(edge, 1)));
+      const end = this.vertexPoint(refOf(argOf(edge, 2)));
+      if (start === undefined || end === undefined) return [];
+      const curveId = refOf(argOf(edge, 3));
+      const curve = curveId === undefined ? undefined : this.curveOf(curveId);
+      const along = curve === undefined ? [start, end] : [...this.sampleEdge(curve, start, end, flagOf(argOf(edge, 4)))];
+      // The ends are the vertices themselves, so neighbouring edges meet exactly whatever the file's rounding.
+      along[0] = start;
+      along[along.length - 1] = end;
+      sampled = along;
+      this.edgeSamples.set(edgeId, sampled);
+    }
+    return orientation === loopForward ? sampled : [...sampled].reverse();
   }
 
   private vertexPoint(id: number | undefined): StepVec3 | undefined {
@@ -645,10 +670,30 @@ class ShapeReader {
     const [domainStart, domainEnd] = curveDomain(curve);
     const first = closed ? domainStart : closestCurveParameter(curve, sameSense ? start : end);
     const second = closed ? domainEnd : closestCurveParameter(curve, sameSense ? end : start);
-    const steps = Math.max(2, Math.min(256, curve.controls.length * 8));
-    const points: StepVec3[] = [];
-    for (let index = 0; index <= steps; index += 1) points.push(evaluateCurve(curve, first + ((second - first) * index) / steps));
+    const points = this.sampleSpline(curve, first, second);
     return sameSense ? points : points.reverse();
+  }
+
+  /** A spline sampled until every chord sits within the tolerance of the curve. */
+  private sampleSpline(curve: Extract<StepCurve, { kind: "bspline" }>, from: number, to: number): StepVec3[] {
+    const pieces = Math.max(4, Math.min(64, curve.degree === 1 ? curve.controls.length - 1 : curve.controls.length * 2));
+    const points: StepVec3[] = [evaluateCurve(curve, from)];
+    const refine = (a: number, b: number, depth: number): void => {
+      const head = evaluateCurve(curve, a);
+      const tail = evaluateCurve(curve, b);
+      const chord = scale(add(head, tail), 0.5);
+      const middle = (a + b) / 2;
+      if (depth < 8 && length3(subtract(evaluateCurve(curve, middle), chord)) > this.tolerance) {
+        refine(a, middle, depth + 1);
+        refine(middle, b, depth + 1);
+        return;
+      }
+      points.push(tail);
+    };
+    // A polyline is already straight between its corners, which sit on whole knot values.
+    if (curve.degree === 1) for (const corner of curve.controls.slice(1)) points.push(corner);
+    else for (let index = 0; index < pieces; index += 1) refine(from + ((to - from) * index) / pieces, from + ((to - from) * (index + 1)) / pieces, 0);
+    return points;
   }
 
   private angularSteps(sweep: number, radiusMm: number): number {
@@ -656,373 +701,10 @@ class ShapeReader {
     // Chord sag of a circular arc split into equal steps: r(1 - cos(step/2)); solve for the step that meets the tolerance.
     const ratio = Math.max(-1, Math.min(1, 1 - this.tolerance / radiusMm));
     const step = 2 * Math.acos(ratio);
-    return Math.max(2, Math.min(720, Math.ceil(Math.abs(sweep) / Math.max(step, 1e-4))));
+    // Never more than an eighth of a turn per step, so a full circle cannot be mistaken for its own chord.
+    const fewest = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 8) - 1e-9));
+    return Math.max(fewest, Math.min(720, Math.ceil(Math.abs(sweep) / Math.max(step, 1e-4))));
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Face meshing
-  // -------------------------------------------------------------------------------------------------------------------
-
-  private tessellateFace(
-    surface: StepSurface | undefined,
-    bounds: readonly { readonly points: readonly StepVec3[]; readonly outer: boolean }[],
-    outward: boolean
-  ): { readonly positions: readonly number[]; readonly indices: readonly number[]; readonly approximated: boolean } | undefined {
-    const fitted = surface ?? planeThrough(bounds[0]!.points);
-    if (fitted === undefined) return undefined;
-    const ordered = [...bounds].sort((left, right) => Number(right.outer) - Number(left.outer));
-    const loops = ordered.map((bound) => unwrapped(fitted, bound.points));
-    const outer = loops[0];
-    if (outer === undefined || outer.length < 3) return undefined;
-    alignLoops(fitted, loops);
-    const box = boundingBoxOf(loops.flat());
-    if (box === undefined) return undefined;
-
-    // How finely each parameter has to be stepped is a property of the surface, not of the boundary, and the two
-    // directions usually differ by a lot: the long way round a bore needs many more steps than its depth needs.
-    const cellsU = fitted.kind === "plane" ? 1 : axisCells(fitted, box, 0, this.tolerance);
-    const cellsV = fitted.kind === "plane" ? 1 : axisCells(fitted, box, 1, this.tolerance);
-    const budget = Math.max(1, Math.floor(this.faceTriangleLimit / 2));
-    const overBudget = cellsU * cellsV > budget;
-    const shrink = overBudget ? Math.sqrt(budget / (cellsU * cellsV)) : 1;
-    const gridU = Math.max(1, Math.floor(cellsU * shrink));
-    const gridV = Math.max(1, Math.floor(cellsV * shrink));
-
-    let points: readonly (readonly [number, number])[];
-    let indices: readonly number[];
-    let approximated = surface === undefined || overBudget;
-    const clipped = clippedTriangles(outer, loops.slice(1));
-    if (loops.length === 1 && fillsBoundingBox(outer, box) && (gridU > 1 || gridV > 1)) {
-      // The common analytic face covers a whole rectangle of parameter space, so a grid over that rectangle is the
-      // face itself, stepped as finely as each direction needs and with no sliver triangles to refine away.
-      const grid = parameterGrid(box, gridU, gridV);
-      points = grid.points;
-      indices = grid.indices;
-    } else if (clipped !== undefined) {
-      const level = Math.ceil(Math.log2(Math.max(2, gridU, gridV)));
-      const refined = subdivide(outer.concat(...loops.slice(1)), clipped, level, this.faceTriangleLimit);
-      points = refined.points;
-      indices = refined.indices;
-      // Splitting whole triangles refines both directions at once, so a face that needs very different steps in the
-      // two directions is met in the coarser one only; that is an approximation and is counted as one.
-      if (refined.level < level) approximated = true;
-    } else {
-      // A boundary that is not a simple polygon in parameter space (a seam face from another system) is meshed over
-      // the rectangle its parameters cover. That is the real surface, but its edges follow the rectangle.
-      const grid = parameterGrid(box, Math.max(4, gridU), Math.max(4, gridV));
-      points = grid.points;
-      indices = grid.indices;
-      approximated = true;
-    }
-
-    const positions: number[] = [];
-    const corners: StepVec3[] = [];
-    for (const [u, v] of points) {
-      const point = evaluateSurface(fitted, u, v);
-      corners.push(point);
-      positions.push(point[0], point[1], point[2]);
-    }
-    const triangles: number[] = [];
-    for (let index = 0; index + 2 < indices.length; index += 3) {
-      const [a, b, c] = [indices[index]!, indices[index + 1]!, indices[index + 2]!];
-      // A grid row that runs into a pole or a cone apex collapses to a single point; those triangles carry no area.
-      const edge1 = subtract(corners[b]!, corners[a]!);
-      const edge2 = subtract(corners[c]!, corners[a]!);
-      if (length3(cross(edge1, edge2)) <= 1e-18) continue;
-      // Counter-clockwise in parameter space faces along the surface normal; flip it when the face does not.
-      if (outward) triangles.push(a, b, c);
-      else triangles.push(a, c, b);
-    }
-    if (triangles.length === 0) return undefined;
-    return { positions, indices: triangles, approximated };
-  }
-}
-
-/** The parameter rectangle a boundary covers. */
-function boundingBoxOf(points: readonly (readonly [number, number])[]): ParameterBox | undefined {
-  if (points.length === 0) return undefined;
-  let minU = Infinity;
-  let maxU = -Infinity;
-  let minV = Infinity;
-  let maxV = -Infinity;
-  for (const [u, v] of points) {
-    minU = Math.min(minU, u);
-    maxU = Math.max(maxU, u);
-    minV = Math.min(minV, v);
-    maxV = Math.max(maxV, v);
-  }
-  if (!Number.isFinite(minU) || !Number.isFinite(minV) || !Number.isFinite(maxU) || !Number.isFinite(maxV)) return undefined;
-  return { minU, maxU, minV, maxV };
-}
-
-interface ParameterBox {
-  readonly minU: number;
-  readonly maxU: number;
-  readonly minV: number;
-  readonly maxV: number;
-}
-
-/** How many steps one parameter direction needs so the straight chord between two steps stays within the tolerance. */
-function axisCells(surface: StepSurface, box: ParameterBox, axis: 0 | 1, tolerance: number): number {
-  const span = axis === 0 ? box.maxU - box.minU : box.maxV - box.minV;
-  if (!(Math.abs(span) > 0)) return 1;
-  const at = (along: number, across: number): StepVec3 =>
-    axis === 0 ? evaluateSurface(surface, along, across) : evaluateSurface(surface, across, along);
-  const start = axis === 0 ? box.minU : box.minV;
-  const acrossValues = [0, 0.5, 1].map((fraction) =>
-    axis === 0 ? box.minV + (box.maxV - box.minV) * fraction : box.minU + (box.maxU - box.minU) * fraction
-  );
-  for (let cells = 1; cells <= 512; cells *= 2) {
-    let worst = 0;
-    for (const across of acrossValues) {
-      for (let cell = 0; cell < cells; cell += 1) {
-        const a = start + (span * cell) / cells;
-        const b = start + (span * (cell + 1)) / cells;
-        const chord = scale(add(at(a, across), at(b, across)), 0.5);
-        worst = Math.max(worst, length3(subtract(at((a + b) / 2, across), chord)));
-      }
-      if (worst > tolerance) break;
-    }
-    if (worst <= tolerance) return cells;
-  }
-  return 512;
-}
-
-/** Whether a loop covers the whole rectangle its parameters span, which is what an ordinary analytic face does. */
-function fillsBoundingBox(loop: readonly (readonly [number, number])[], box: ParameterBox): boolean {
-  const area = (box.maxU - box.minU) * (box.maxV - box.minV);
-  if (!(area > 0)) return false;
-  let twice = 0;
-  for (let index = 0; index < loop.length; index += 1) {
-    const here = loop[index]!;
-    const next = loop[(index + 1) % loop.length]!;
-    twice += here[0] * next[1] - next[0] * here[1];
-  }
-  return Math.abs(twice / 2) >= area * 0.98;
-}
-
-/** The ear-clipped triangles of a boundary, or undefined when the boundary is not a simple polygon. */
-function clippedTriangles(
-  outer: readonly (readonly [number, number])[],
-  holes: readonly (readonly (readonly [number, number])[])[]
-): readonly number[] | undefined {
-  try {
-    return triangulateLoops(outer, holes);
-  } catch {
-    return undefined;
-  }
-}
-
-/** A plane through a loop of points, used only when the face's own surface cannot be evaluated. */
-function planeThrough(points: readonly StepVec3[]): StepSurface | undefined {
-  if (points.length < 3) return undefined;
-  const centre = scale(points.reduce((total, point) => add(total, point), [0, 0, 0] as StepVec3), 1 / points.length);
-  let normal: StepVec3 = [0, 0, 0];
-  for (let index = 0; index < points.length; index += 1) {
-    const here = points[index]!;
-    const next = points[(index + 1) % points.length]!;
-    normal = add(normal, cross(subtract(here, centre), subtract(next, centre)));
-  }
-  const axis = normalize(normal);
-  if (axis === undefined) return undefined;
-  const reference = normalize(subtract(points[0]!, centre)) ?? perpendicularTo(axis);
-  const sideways = normalize(subtract(reference, scale(axis, dot(reference, axis)))) ?? perpendicularTo(axis);
-  return { kind: "plane", placement: { origin: centre, axis, refDirection: sideways } };
-}
-
-/**
- * The period of each of a surface's two parameters, or zero where the parameter does not repeat. A swept curve's
- * parameter repeats too when the curve closes on itself, which is how an extruded circle comes back to its own start.
- */
-function parameterPeriods(surface: StepSurface): readonly [number, number] {
-  const turn = Math.PI * 2;
-  switch (surface.kind) {
-    case "plane":
-      return [0, 0];
-    case "cylinder":
-    case "cone":
-      return [turn, 0];
-    case "sphere":
-    case "torus":
-      return [turn, turn];
-    case "linear-extrusion":
-      return [closedCurvePeriod(surface.curve), 0];
-    case "revolution":
-      return [turn, closedCurvePeriod(surface.curve)];
-  }
-}
-
-/** The parameter length of a curve that returns to its own start, or zero for one that does not. */
-function closedCurvePeriod(curve: StepCurve): number {
-  if (curve.kind === "circle" || curve.kind === "ellipse") return Math.PI * 2;
-  if (curve.kind !== "bspline") return 0;
-  const [start, end] = curveDomain(curve);
-  const first = evaluateCurve(curve, start);
-  const last = evaluateCurve(curve, end);
-  return length3(subtract(first, last)) <= 1e-7 ? end - start : 0;
-}
-
-/** Whether a point sits where one of the surface's parameters has no value of its own: a pole, an apex, or the axis. */
-function parameterUndefinedAt(surface: StepSurface, point: StepVec3): boolean {
-  const axial = (placement: { readonly origin: StepVec3; readonly axis: StepVec3 }): number => {
-    const offset = subtract(point, placement.origin);
-    return length3(subtract(offset, scale(placement.axis, dot(offset, placement.axis))));
-  };
-  switch (surface.kind) {
-    case "plane":
-    case "linear-extrusion":
-    case "torus":
-      return false;
-    case "cylinder":
-    case "cone":
-    case "sphere":
-      return axial(surface.placement) <= 1e-6;
-    case "revolution":
-      return axial({ origin: surface.axisOrigin, axis: surface.axisDirection }) <= 1e-6;
-  }
-}
-
-/**
- * The boundary in parameter space. Repeating parameters are unwrapped so a loop that crosses the seam stays
- * continuous, and a point where a parameter has no value of its own takes the value of its neighbours: at a sphere's
- * pole that means the point appears once for each side of the face that meets there, which keeps the face a rectangle.
- */
-function unwrapped(surface: StepSurface, points: readonly StepVec3[]): (readonly [number, number])[] {
-  const [periodU, periodV] = parameterPeriods(surface);
-  const raw = points.map((point) => ({ uv: surfaceParametersOf(surface, point), undefinedU: parameterUndefinedAt(surface, point) }));
-  const anchor = raw.findIndex((entry) => !entry.undefinedU);
-  if (anchor < 0) return [];
-  const count = raw.length;
-  const settled: ([number, number] | undefined)[] = new Array<[number, number] | undefined>(count).fill(undefined);
-  let previous: [number, number] = [raw[anchor]!.uv[0], raw[anchor]!.uv[1]];
-  settled[anchor] = previous;
-  for (let step = 1; step < count; step += 1) {
-    const index = (anchor + step) % count;
-    const entry = raw[index]!;
-    if (entry.undefinedU) continue;
-    const next: [number, number] = [
-      periodU > 0 ? unwrapNext(previous[0], entry.uv[0], periodU) : entry.uv[0],
-      periodV > 0 ? unwrapNext(previous[1], entry.uv[1], periodV) : entry.uv[1]
-    ];
-    settled[index] = next;
-    previous = next;
-  }
-  const result: (readonly [number, number])[] = [];
-  for (let step = 0; step < count; step += 1) {
-    const index = (anchor + step) % count;
-    const here = settled[index];
-    if (here !== undefined) {
-      result.push(here);
-      continue;
-    }
-    const before = nearestSettled(settled, index, -1);
-    const after = nearestSettled(settled, index, 1);
-    if (before === undefined || after === undefined) continue;
-    const v = raw[index]!.uv[1];
-    result.push([before[0], v] as const);
-    if (Math.abs(after[0] - before[0]) > 1e-9) result.push([after[0], v] as const);
-  }
-  return result;
-}
-
-/** The nearest parameter pair that does have a value, walking the loop in the given direction. */
-function nearestSettled(
-  settled: readonly ([number, number] | undefined)[],
-  from: number,
-  step: 1 | -1
-): readonly [number, number] | undefined {
-  const count = settled.length;
-  for (let offset = 1; offset <= count; offset += 1) {
-    const at = (((from + step * offset) % count) + count) % count;
-    const found = settled[at];
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-function unwrapNext(previous: number, value: number, period: number): number {
-  const half = period / 2;
-  let next = value;
-  while (next - previous > half) next -= period;
-  while (previous - next > half) next += period;
-  return next;
-}
-
-/** Shifts each hole loop by whole periods so it falls inside the range the outer loop covers. */
-function alignLoops(surface: StepSurface, loops: (readonly [number, number])[][]): void {
-  const [periodU, periodV] = parameterPeriods(surface);
-  const outer = loops[0];
-  if (outer === undefined || (periodU === 0 && periodV === 0)) return;
-  const middle = (values: readonly number[]): number => (Math.min(...values) + Math.max(...values)) / 2;
-  const centreU = middle(outer.map((entry) => entry[0]));
-  const centreV = middle(outer.map((entry) => entry[1]));
-  for (let index = 1; index < loops.length; index += 1) {
-    const loop = loops[index]!;
-    const shiftU = periodU > 0 ? Math.round((centreU - middle(loop.map((entry) => entry[0]))) / periodU) * periodU : 0;
-    const shiftV = periodV > 0 ? Math.round((centreV - middle(loop.map((entry) => entry[1]))) / periodV) * periodV : 0;
-    if (shiftU === 0 && shiftV === 0) continue;
-    loops[index] = loop.map((entry) => [entry[0] + shiftU, entry[1] + shiftV] as const);
-  }
-}
-
-/** A grid of the given size over a rectangle of parameter space, wound counter-clockwise in that space. */
-function parameterGrid(
-  box: ParameterBox,
-  cellsU: number,
-  cellsV: number
-): { readonly points: readonly (readonly [number, number])[]; readonly indices: readonly number[] } {
-  const grid: (readonly [number, number])[] = [];
-  for (let row = 0; row <= cellsV; row += 1) {
-    for (let column = 0; column <= cellsU; column += 1) {
-      grid.push([box.minU + ((box.maxU - box.minU) * column) / cellsU, box.minV + ((box.maxV - box.minV) * row) / cellsV] as const);
-    }
-  }
-  const indices: number[] = [];
-  for (let row = 0; row < cellsV; row += 1) {
-    for (let column = 0; column < cellsU; column += 1) {
-      const base = row * (cellsU + 1) + column;
-      indices.push(base, base + 1, base + cellsU + 2, base, base + cellsU + 2, base + cellsU + 1);
-    }
-  }
-  return { points: grid, indices };
-}
-
-/** Splits every triangle `level` times into four, so a curved face is met within the chord tolerance without cracks. */
-function subdivide(
-  points: readonly (readonly [number, number])[],
-  indices: readonly number[],
-  level: number,
-  triangleLimit: number
-): { readonly points: readonly (readonly [number, number])[]; readonly indices: readonly number[]; readonly level: number } {
-  let effective = level;
-  while (effective > 0 && (indices.length / 3) * 4 ** effective > triangleLimit) effective -= 1;
-  if (effective <= 0) return { points, indices, level: effective };
-  const output: (readonly [number, number])[] = [...points];
-  const midpoints = new Map<string, number>();
-  const midpoint = (a: number, b: number): number => {
-    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-    const existing = midpoints.get(key);
-    if (existing !== undefined) return existing;
-    const left = output[a]!;
-    const right = output[b]!;
-    const index = output.length;
-    output.push([(left[0] + right[0]) / 2, (left[1] + right[1]) / 2] as const);
-    midpoints.set(key, index);
-    return index;
-  };
-  let current = [...indices];
-  for (let round = 0; round < effective; round += 1) {
-    const next: number[] = [];
-    for (let index = 0; index + 2 < current.length; index += 3) {
-      const [a, b, c] = [current[index]!, current[index + 1]!, current[index + 2]!];
-      const ab = midpoint(a, b);
-      const bc = midpoint(b, c);
-      const ca = midpoint(c, a);
-      next.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
-    }
-    current = next;
-  }
-  return { points: output, indices: current, level: effective };
 }
 
 /** Every entity reference in a written file resolves; this is the check the exchange tests run on their own output. */

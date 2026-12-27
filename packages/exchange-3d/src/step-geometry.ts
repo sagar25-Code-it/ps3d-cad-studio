@@ -359,6 +359,8 @@ function revolutionReference(surface: Extract<StepSurface, { kind: "revolution" 
 
 /** The curve parameter whose point is nearest `target`, found by sampling and then bisecting; good to about 1e-6 of the span. */
 export function closestCurveParameter(curve: StepCurve, target: StepVec3): number {
+  // A line has no ends of its own, so its parameter is the projection rather than a search over a range.
+  if (curve.kind === "line") return dot(subtract(target, curve.origin), curve.direction) / (dot(curve.direction, curve.direction) || 1);
   const [start, end] = curveDomain(curve);
   const samples = 64;
   let best = start;

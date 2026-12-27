@@ -12,6 +12,7 @@ import type { StepModel, StepSolid, StepVec3 } from "../packages/exchange-3d/src
 import { readStepFile, stepReferencesResolve, type StepImportReport } from "../packages/exchange-3d/src/step-read.js";
 import { parseStepText, partNamed, argOf, numbersOf, refsOf, stringOf } from "../packages/exchange-3d/src/step-part21.js";
 import { writeStepFile } from "../packages/exchange-3d/src/step-write.js";
+import { checkMesh } from "../packages/workbench-geometry/src/mesh-check.js";
 import { assert, equal, near, type TestCase } from "./test-kit.js";
 
 const XY_PLANE: ProfilePlane = { originMm: [0, 0, 0], uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1] };
@@ -57,10 +58,124 @@ function meshFacts(positionsMm: readonly number[], indices: readonly number[]): 
   return { min, max, volumeMm3: volume, areaMm2: area };
 }
 
+/** A solid that came back with a crack or a flipped face is not a solid, however good its volume looks. */
+function assertClosed(report: StepImportReport): void {
+  for (const solid of report.solids) {
+    const check = checkMesh(solid.positionsMm, solid.indices, { selfIntersection: false });
+    equal(check.counts.openEdges, 0, `${solid.name}: no edge is left open where two faces meet`);
+    equal(check.counts.nonManifoldEdges, 0, `${solid.name}: no edge is shared by more than two triangles`);
+    equal(check.counts.inconsistentWindingEdges, 0, `${solid.name}: every triangle faces the same way out`);
+  }
+}
+
 function readBack(text: string): StepImportReport {
   const result = readStepFile(text, { chordToleranceMm: 0.01 });
   if (!result.ok) throw new Error(`the written STEP did not read back: ${result.message}`);
+  assertClosed(result.value);
   return result.value;
+}
+
+/**
+ * A STEP file as another system would write it, entity by entity. Only what the reader needs is here: the point is the
+ * topology, in particular the seams, poles and full turns that this writer never produces but other CAD systems do.
+ */
+class ForeignFile {
+  private readonly lines: string[] = [];
+  private next = 100;
+
+  add(entity: string): string {
+    const id = `#${this.next++}`;
+    this.lines.push(`${id}=${entity};`);
+    return id;
+  }
+
+  private static numbers(values: readonly number[]): string {
+    return `(${values.map((value) => (Number.isInteger(value) ? `${value}.` : String(value))).join(",")})`;
+  }
+
+  point(at: StepVec3): string {
+    return this.add(`CARTESIAN_POINT('',${ForeignFile.numbers(at)})`);
+  }
+
+  private direction(along: StepVec3): string {
+    return this.add(`DIRECTION('',${ForeignFile.numbers(along)})`);
+  }
+
+  placement(origin: StepVec3, axis: StepVec3, reference: StepVec3): string {
+    return this.add(`AXIS2_PLACEMENT_3D('',${this.point(origin)},${this.direction(axis)},${this.direction(reference)})`);
+  }
+
+  vertex(at: StepVec3): string {
+    return this.add(`VERTEX_POINT('',${this.point(at)})`);
+  }
+
+  circle(origin: StepVec3, axis: StepVec3, reference: StepVec3, radius: number): string {
+    return this.add(`CIRCLE('',${this.placement(origin, axis, reference)},${radius})`);
+  }
+
+  line(origin: StepVec3, along: StepVec3): string {
+    return this.add(`LINE('',${this.point(origin)},${this.add(`VECTOR('',${this.direction(along)},1.)`)})`);
+  }
+
+  edge(start: string, end: string, curve: string): string {
+    return this.add(`EDGE_CURVE('',${start},${end},${curve},.T.)`);
+  }
+
+  loop(...walk: readonly (readonly [string, boolean])[]): string {
+    const oriented = walk.map(([edge, forward]) => this.add(`ORIENTED_EDGE('',*,*,${edge},${forward ? ".T." : ".F."})`));
+    return this.add(`EDGE_LOOP('',(${oriented.join(",")}))`);
+  }
+
+  face(surface: string, sameSense: boolean, ...loops: readonly string[]): string {
+    const bounds = loops.map((loop, index) => this.add(`${index === 0 ? "FACE_OUTER_BOUND" : "FACE_BOUND"}('',${loop},.T.)`));
+    return this.add(`ADVANCED_FACE('',(${bounds.join(",")}),${surface},${sameSense ? ".T." : ".F."})`);
+  }
+
+  solid(name: string, faces: readonly string[]): string {
+    return this.add(`MANIFOLD_SOLID_BREP('${name}',${this.add(`CLOSED_SHELL('',(${faces.join(",")}))`)})`);
+  }
+
+  text(angleUnit: "radian" | "degree" = "radian"): string {
+    const units = [
+      "#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));",
+      "#2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));",
+      "#3=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#2);",
+      "#4=DIMENSIONAL_EXPONENTS(0.,0.,0.,0.,0.,0.,0.);",
+      "#5=(CONVERSION_BASED_UNIT('DEGREE',#3)NAMED_UNIT(#4)PLANE_ANGLE_UNIT());",
+      `#6=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,${angleUnit === "degree" ? "#5" : "#2"}))REPRESENTATION_CONTEXT('',''));`
+    ];
+    return ["ISO-10303-21;", "HEADER;", "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));", "ENDSEC;", "DATA;", ...units, ...this.lines, "ENDSEC;", "END-ISO-10303-21;", ""].join("\n");
+  }
+}
+
+/** A radius 5, height 10 cylinder with flat ends, its round face written one of the two ways CAD systems write it. */
+function foreignCylinder(style: "seam" | "two-bounds", window = false): string {
+  const file = new ForeignFile();
+  const low = file.vertex([5, 0, 0]);
+  const high = file.vertex([5, 0, 10]);
+  const bottom = file.edge(low, low, file.circle([0, 0, 0], [0, 0, 1], [1, 0, 0], 5));
+  const top = file.edge(high, high, file.circle([0, 0, 10], [0, 0, 1], [1, 0, 0], 5));
+  const seam = file.edge(low, high, file.line([5, 0, 0], [0, 0, 1]));
+  const loops = style === "seam"
+    ? [file.loop([bottom, true], [seam, true], [top, false], [seam, false])]
+    : [file.loop([bottom, true]), file.loop([top, false])];
+  if (window) {
+    // An opening from 150 to 210 degrees, straight across the place a seam would naively go.
+    const at = (degrees: number, z: number): StepVec3 => [5 * Math.cos((degrees * Math.PI) / 180), 5 * Math.sin((degrees * Math.PI) / 180), z];
+    const corners = [file.vertex(at(150, 3)), file.vertex(at(210, 3)), file.vertex(at(210, 7)), file.vertex(at(150, 7))] as const;
+    const lower = file.edge(corners[0], corners[1], file.circle([0, 0, 3], [0, 0, 1], [1, 0, 0], 5));
+    const upper = file.edge(corners[3], corners[2], file.circle([0, 0, 7], [0, 0, 1], [1, 0, 0], 5));
+    const right = file.edge(corners[1], corners[2], file.line(at(210, 3), [0, 0, 1]));
+    const left = file.edge(corners[0], corners[3], file.line(at(150, 3), [0, 0, 1]));
+    loops.push(file.loop([left, true], [upper, true], [right, false], [lower, false]));
+  }
+  const faces = [
+    file.face(file.add(`CYLINDRICAL_SURFACE('',${file.placement([0, 0, 0], [0, 0, 1], [1, 0, 0])},5.)`), true, ...loops),
+    file.face(file.add(`PLANE('',${file.placement([0, 0, 0], [0, 0, -1], [1, 0, 0])})`), true, file.loop([bottom, false])),
+    file.face(file.add(`PLANE('',${file.placement([0, 0, 10], [0, 0, 1], [1, 0, 0])})`), true, file.loop([top, true]))
+  ];
+  file.solid("Foreign cylinder", faces);
+  return file.text();
 }
 
 /** Every surface keyword that appears in a written file, so a test can insist a cylinder really was written as one. */
@@ -107,7 +222,8 @@ export const stepExchangeTests: readonly TestCase[] = [
       assert(surfaceKeywords(written.text).has("CYLINDRICAL_SURFACE"), "the file carries a cylindrical surface, not triangles");
       const report = readBack(written.text);
       const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
-      near(facts.volumeMm3, Math.PI * 36 * 12, Math.PI * 36 * 12 * 0.002, "the cylinder volume comes back within two parts in a thousand");
+      // A 0.01 mm chord tolerance on a 6 mm radius allows the meshed circle to fall short by about 0.22 percent of its area.
+      near(facts.volumeMm3, Math.PI * 36 * 12, Math.PI * 36 * 12 * 0.0025, "the cylinder volume comes back as close as the chord tolerance allows");
       equal(report.solids[0]!.approximatedFaces, 0, "every face of a cylinder sits on its own surface");
     }
   },
@@ -359,6 +475,96 @@ export const stepExchangeTests: readonly TestCase[] = [
       equal(report.solids.length, 2, "both bodies come back");
       const names = report.solids.map((solid) => solid.productName).sort();
       equal(names.join(","), "Base block,Dowel pin", "each body is attributed to its own product");
+    }
+  },
+  {
+    name: "step: a full cylinder written by another system, with a seam edge or with two bare circles, reads back closed",
+    run: () => {
+      for (const style of ["seam", "two-bounds"] as const) {
+        const report = readBack(foreignCylinder(style));
+        const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
+        near(facts.volumeMm3, Math.PI * 25 * 10, Math.PI * 25 * 10 * 0.005, `${style}: the cylinder has its volume`);
+        near(facts.areaMm2, 2 * Math.PI * 5 * 10 + 2 * Math.PI * 25, 2, `${style}: the round face is meshed once, not twice`);
+        equal(report.solids[0]!.approximatedFaces, 0, `${style}: no face had to be approximated`);
+      }
+    }
+  },
+  {
+    name: "step: an opening across the seam of a full cylinder stays an opening",
+    run: () => {
+      const result = readStepFile(foreignCylinder("two-bounds", true), { chordToleranceMm: 0.01 });
+      assert(result.ok, "the file reads");
+      if (!result.ok) return;
+      const solid = result.value.solids[0]!;
+      const facts = meshFacts(solid.positionsMm, solid.indices);
+      const opening = 5 * (Math.PI / 3) * 4;
+      near(facts.areaMm2, 2 * Math.PI * 5 * 10 + 2 * Math.PI * 25 - opening, 2, "the opening is missing from the area");
+      equal(solid.approximatedFaces, 0, "the face with the opening is still evaluated on its own surface");
+      const check = checkMesh(solid.positionsMm, solid.indices, { selfIntersection: false });
+      assert(check.counts.openEdges > 0, "the walls of the opening were not given, so its rim is open");
+      equal(check.counts.inconsistentWindingEdges, 0, "and nothing is inside out");
+    }
+  },
+  {
+    name: "step: a ball written with only a seam, or with no edge at all, reads back as a closed ball",
+    run: () => {
+      for (const style of ["seam", "vertex-loop"] as const) {
+        const file = new ForeignFile();
+        const south = file.vertex([0, 0, -8]);
+        const north = file.vertex([0, 0, 8]);
+        const surface = file.add(`SPHERICAL_SURFACE('',${file.placement([0, 0, 0], [0, 0, 1], [1, 0, 0])},8.)`);
+        let loop: string;
+        if (style === "seam") {
+          const meridian = file.edge(south, north, file.circle([0, 0, 0], [0, -1, 0], [1, 0, 0], 8));
+          loop = file.loop([meridian, true], [meridian, false]);
+        } else {
+          loop = file.add(`VERTEX_LOOP('',${north})`);
+        }
+        file.solid("Ball", [file.face(surface, true, loop)]);
+        const report = readBack(file.text());
+        const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
+        const volume = (4 / 3) * Math.PI * 8 ** 3;
+        near(facts.volumeMm3, volume, volume * 0.01, `${style}: the ball has its volume`);
+        equal(report.solids[0]!.approximatedFaces, 0, `${style}: the sphere is evaluated exactly`);
+      }
+    }
+  },
+  {
+    name: "step: a cone that runs to its apex reads back closed, with its angle written in degrees",
+    run: () => {
+      const file = new ForeignFile();
+      const rim = file.vertex([10, 0, 0]);
+      const apex = file.vertex([0, 0, 25]);
+      const circle = file.edge(rim, rim, file.circle([0, 0, 0], [0, 0, 1], [1, 0, 0], 10));
+      const slant = file.edge(rim, apex, file.line([10, 0, 0], [-10 / Math.hypot(10, 25), 0, 25 / Math.hypot(10, 25)]));
+      // The axis points away from the apex, so the radius grows along it, as the standard's positive semi-angle asks.
+      const degrees = (Math.atan(10 / 25) * 180) / Math.PI;
+      const surface = file.add(`CONICAL_SURFACE('',${file.placement([0, 0, 0], [0, 0, -1], [1, 0, 0])},10.,${degrees})`);
+      file.solid("Cone", [
+        file.face(surface, true, file.loop([circle, true], [slant, true], [slant, false])),
+        file.face(file.add(`PLANE('',${file.placement([0, 0, 0], [0, 0, -1], [1, 0, 0])})`), true, file.loop([circle, false]))
+      ]);
+      const report = readBack(file.text("degree"));
+      const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
+      const volume = (Math.PI * 100 * 25) / 3;
+      near(facts.volumeMm3, volume, volume * 0.01, "the cone has its volume, so the degrees were read as degrees");
+      near(facts.max[2], 25, 1e-6, "it reaches its apex");
+      assert(report.solids[0]!.indices.length / 3 < 600, `a cone needs no thousands of triangles: ${report.solids[0]!.indices.length / 3}`);
+    }
+  },
+  {
+    name: "step: a whole ring written as one face with two seams reads back closed",
+    run: () => {
+      const file = new ForeignFile();
+      const start = file.vertex([25, 0, 0]);
+      const around = file.edge(start, start, file.circle([0, 0, 0], [0, 0, 1], [1, 0, 0], 25));
+      const tube = file.edge(start, start, file.circle([20, 0, 0], [0, -1, 0], [1, 0, 0], 5));
+      const surface = file.add(`TOROIDAL_SURFACE('',${file.placement([0, 0, 0], [0, 0, 1], [1, 0, 0])},20.,5.)`);
+      file.solid("Ring", [file.face(surface, true, file.loop([around, true], [tube, true], [around, false], [tube, false]))]);
+      const report = readBack(file.text());
+      const facts = meshFacts(report.solids[0]!.positionsMm, report.solids[0]!.indices);
+      const volume = 2 * Math.PI * Math.PI * 20 * 25;
+      near(facts.volumeMm3, volume, volume * 0.01, "the ring has its volume");
     }
   },
   {
