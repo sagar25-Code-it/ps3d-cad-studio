@@ -185,7 +185,7 @@
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: start;
-  gap: 4px;
+  gap: var(--ui-space-1);
   border-right-color: #c2c7cc;
   box-shadow: inset 4px 0 0 var(--ui-accent);
   padding: 0.35rem 0.65rem 0.35rem 0.75rem;
@@ -294,7 +294,7 @@
 .studio-app .tree-section > summary {
   align-items: flex-start;
   min-height: 32px;
-  padding-block: 4px;
+  padding-block: var(--ui-space-1);
 }
 .studio-app .tree-section > summary > strong {
   min-width: 0;
@@ -579,16 +579,16 @@
 .studio-app .preview-body-create button { min-width: 0; display: grid; place-items: center; gap: 3px; padding: 6px 3px; text-transform: capitalize; font-size: var(--ui-text-xs); }
 .studio-app .preview-body-create .command-icon { width: 18px; height: 18px; color: #a41c28; }
 .studio-app .preview-body-empty { padding: 0.7rem; border: 1px dashed #c7ccd1; border-radius: var(--ui-radius-2); color: var(--ui-text-muted); text-align: center; font-size: var(--ui-text-xs); }
-.studio-app .preview-body-list { display: grid; gap: 4px; }
+.studio-app .preview-body-list { display: grid; gap: var(--ui-space-1); }
 .studio-app .preview-body-list > button { width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: center; gap: 7px; padding: 6px 7px; text-align: left; }
 .studio-app .preview-body-list > button > i { width: 12px; height: 12px; border: 1px solid #90979d; border-radius: var(--ui-radius-1); }
 .studio-app .preview-body-list > button > span { min-width: 0; display: grid; gap: 1px; }
 .studio-app .preview-body-list strong { overflow: hidden; color: #30363b; font-size: var(--ui-text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .studio-app .preview-body-list small { color: var(--ui-text-muted); font-size: var(--ui-text-xs); text-transform: capitalize; }
 .studio-app .preview-body-list > button.active { border-color: var(--ui-accent); background: #fae9eb; box-shadow: inset 3px 0 0 var(--ui-accent); }
-.studio-app .named-face-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.studio-app .named-face-list { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ui-space-1); }
 .studio-app .named-face-list > button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; text-align: left; }
-.studio-app .named-face-role { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: #30363b; font: 600 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.studio-app .named-face-role { display: inline-flex; align-items: center; gap: var(--ui-space-1); min-width: 0; overflow: hidden; color: #30363b; font: 600 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .studio-app .named-face-list small { color: var(--ui-text-muted); font: 600 var(--ui-text-xs) var(--mono); }
 .studio-app .named-face-list > button.active { border-color: #b7791f; background: #fbf1dc; box-shadow: inset 3px 0 0 #e0a92e; }
 .studio-app .named-face-list > button.active .named-face-role { color: #7a4e07; }
@@ -599,21 +599,21 @@
 .studio-app .preview-body-editor-title > div { min-width: 0; display: grid; gap: 1px; }
 .studio-app .preview-body-editor-title small { color: #a41c28; font: 700 var(--ui-text-xs) var(--mono); letter-spacing: 0.06em; }
 .studio-app .preview-body-editor-title strong { overflow: hidden; color: #2d3338; font-size: var(--ui-text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.studio-app .preview-body-feature-summary { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; padding: 7px 8px; border-left: 3px solid #1b6ca8; border-radius: var(--ui-radius-1); background: #eaf4fa; }
+.studio-app .preview-body-feature-summary { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--ui-space-2); padding: 7px var(--ui-space-2); border-left: 3px solid #1b6ca8; border-radius: var(--ui-radius-1); background: #eaf4fa; }
 .studio-app .preview-body-feature-summary strong { color: #23475e; font-size: var(--ui-text-xs); }
 .studio-app .preview-body-feature-summary span { overflow: hidden; color: #314957; font: 600 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .studio-app .preview-body-feature-summary small { grid-column: 1 / -1; overflow: hidden; color: #5b6d78; font: 500 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .studio-app .preview-body-editor fieldset { display: grid; gap: 0.45rem; margin: 0; padding: 0.55rem; border: 1px solid #d2d6da; border-radius: var(--ui-radius-2); }
 .studio-app .preview-body-editor legend { padding: 0 0.28rem; color: #555d64; font-size: var(--ui-text-xs); }
-.studio-app .preview-body-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.studio-app .preview-body-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-1); }
 .studio-app .preview-body-fields label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: 2px; }
 .studio-app .preview-body-fields label > span { grid-column: 1 / -1; color: #666e75; font-size: var(--ui-text-xs); }
-.studio-app .preview-body-fields input { min-width: 0; width: 100%; padding: 4px; }
+.studio-app .preview-body-fields input { min-width: 0; width: 100%; padding: var(--ui-space-1); }
 .studio-app .preview-body-fields small { align-self: center; color: var(--ui-text-muted); font-size: var(--ui-text-xs); }
 .studio-app .preview-body-appearance { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 5px; }
 .studio-app .preview-body-appearance label { display: grid; grid-template-columns: minmax(0, 1fr) 35px; align-items: center; gap: 5px; color: #596168; font-size: var(--ui-text-xs); }
 .studio-app .preview-body-appearance input { width: 35px; height: 27px; padding: 2px; }
-.studio-app .preview-body-appearance button { display: inline-flex; align-items: center; gap: 4px; padding: 6px 7px; }
+.studio-app .preview-body-appearance button { display: inline-flex; align-items: center; gap: var(--ui-space-1); padding: 6px 7px; }
 .studio-app .preview-body-appearance .command-icon { width: 12px; height: 12px; }
 .studio-app .preview-body-appearance button.danger { border-color: #d6a2a7; color: #a41c28; background: #fff4f5; }
 
@@ -628,7 +628,7 @@
   grid-auto-flow: column;
   grid-auto-columns: 112px;
   align-items: stretch;
-  gap: 4px;
+  gap: var(--ui-space-1);
 }
 .studio-app[data-workspace="drawing"] .ribbon-button {
   width: 112px;

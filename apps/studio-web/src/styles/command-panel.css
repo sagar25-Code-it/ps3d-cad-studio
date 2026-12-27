@@ -11,8 +11,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px 12px;
+  gap: var(--ui-space-2);
+  padding: 10px var(--ui-space-3) var(--ui-space-3);
   border: 1px solid var(--line, #3a4148);
   border-radius: var(--ui-radius-3);
   background: var(--panel, #22272c);
@@ -26,7 +26,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .command-panel header span {
@@ -42,13 +42,13 @@
 
 .command-panel header button {
   flex: 0 0 auto;
-  padding: 4px 6px;
+  padding: var(--ui-space-1) 6px;
 }
 
 .command-panel-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .command-panel-label {
@@ -62,7 +62,7 @@
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--ui-text-xs);
-  padding: 4px 6px;
+  padding: var(--ui-space-1) 6px;
 }
 
 .command-panel-selection {
@@ -89,7 +89,7 @@
 
 .command-panel-clear {
   flex: 0 0 auto;
-  padding: 0 8px;
+  padding: 0 var(--ui-space-2);
   line-height: 1.4;
 }
 
@@ -108,7 +108,7 @@
 .command-panel footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ui-space-2);
   margin-top: 2px;
 }
 
@@ -185,13 +185,13 @@
   flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--ui-space-2);
   width: 100%;
   min-width: 0;
   height: auto;
   min-height: 32px;
   grid-template-rows: none;
-  padding: 4px 8px;
+  padding: var(--ui-space-1) var(--ui-space-2);
   overflow: hidden;
   text-align: left;
   font-size: var(--ui-text-xs);
@@ -243,7 +243,7 @@
 .command-panel-profiles label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ui-space-2);
   padding: 3px 6px;
   border-radius: var(--ui-radius-1);
   font-size: var(--ui-text-xs);

@@ -24,7 +24,7 @@
   min-width: 168px;
   max-width: 260px;
   height: 70px;
-  padding: 2px 8px;
+  padding: 2px var(--ui-space-2);
   border: 1px solid #9ec3da;
   border-radius: var(--ui-radius-2);
   color: #155ead;
@@ -46,7 +46,7 @@
   left: 0.72rem;
   height: auto;
   min-width: 0;
-  padding: 4px 10px;
+  padding: var(--ui-space-1) 10px;
   box-shadow: 0 4px 12px #15191d33;
 }
 

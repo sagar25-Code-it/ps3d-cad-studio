@@ -18,10 +18,11 @@ the system gives it a name so the same decision is not re-made in thirty places.
 Five colour values did move, and only because the old value did not reach the
 contrast ratio that its role requires. They are listed under **Colour roles**.
 
-Nor is every old value gone. The six shell sheets read tokens for their font sizes
-and most of their corner radii; much of their spacing and many of their colours are still literal,
-and the workspace sheets use the tokens only for the type floor. New rules use the
-tokens; old ones move when they are next touched.
+Nor is every old value gone. The six shell sheets read tokens for their font sizes,
+most of their corner radii and the pixel spacing that was already one of the six
+steps. Spacing set in `rem` or off the scale, many colours and the shadows are still
+literal, and the workspace sheets use the tokens only for the type floor. New rules
+use the tokens; old ones move when they are next touched.
 
 ## Themes
 
