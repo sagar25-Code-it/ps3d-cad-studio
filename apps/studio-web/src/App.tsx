@@ -2834,7 +2834,7 @@ export function App(): React.JSX.Element {
     window.setTimeout(() => {
       const panel = globalThis.document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
       if (panel === null) return;
-      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      panel.scrollIntoView({ behavior: scrollMotion(), block: "start" });
       panel.classList.add("palette-reveal");
       window.setTimeout(() => panel.classList.remove("palette-reveal"), 1400);
     }, 60);
