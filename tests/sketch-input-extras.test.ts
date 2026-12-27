@@ -740,9 +740,15 @@ export const sketchInputExtrasTests: readonly TestCase[] = [
       const onFirst = sampleSpline(spline.fitPoints)[8]!;
       const snapped = inferSketchPoint(onFirst, sketch, { toleranceMm: 1 });
       assert(snapped.snapped && snapped.primary?.entityId === "entity:s", "the curve under the pointer is still snapped to");
+      // Judged against this machine's own speed rather than a number of milliseconds, which a loaded build runner would miss for no
+      // fault of the code. Without the gate a pointer move flattens every curve, so it costs more than doing that once.
+      const flattenStarted = performance.now();
+      for (let round = 0; round < 10; round += 1) for (const entity of many) if (entity.kind === "spline") sampleSpline(entity.fitPoints);
+      const flattenEverything = (performance.now() - flattenStarted) / 10;
       const started = performance.now();
       for (let call = 0; call < 50; call += 1) inferSketchPoint([onFirst[0], onFirst[1] + call * 0.001], sketch, { toleranceMm: 1 });
-      assert((performance.now() - started) / 50 < 8, "and 400 far splines are not flattened on every pointer move");
+      const perMove = (performance.now() - started) / 50;
+      assert(perMove < flattenEverything / 2, `400 far splines are not flattened on every pointer move (${perMove.toFixed(1)} ms a move, ${flattenEverything.toFixed(1)} ms to flatten them all)`);
     }
   },
   {
