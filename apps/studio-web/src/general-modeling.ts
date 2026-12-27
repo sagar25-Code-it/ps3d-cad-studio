@@ -1,6 +1,6 @@
 import type { GeneralSolidBody } from "../../../packages/workbench-core/src/index.js";
 import { MAX_BODY_MESH_NUMBERS, MAX_BODY_VERTICES, splitPieceId, splitPieceName } from "../../../packages/workbench-core/src/index.js";
-import { adaptiveFacetCount, booleanMeshes, splitMeshPieces, revolveAxisRelation, revolveSegmentsForRadius, tessellateDome, tessellateExtrude, tessellateHelix, tessellateLoft, tessellateLoftTwoProfiles, tessellateBentStrip, tessellateRevolve, tessellateRevolveRegion, tessellateSweep, tessellateSweepPath, type BooleanMode, type TessellatePlane } from "../../../packages/workbench-geometry/src/index.js";
+import { adaptiveFacetCount, booleanMeshes, splitMeshPieces, revolveAxisRelation, revolveSegmentsForRadius, tessellateDome, tessellateExtrude, tessellateHelix, tessellateLoft, tessellateLoftTwoProfiles, tessellateBentStrip, tessellateRevolve, tessellateRevolveRegion, tessellateSweep, tessellateSweepPath, hemSection, CLOSED_HEM_RADIUS_FACTOR, type BooleanMode, type TessellatePlane } from "../../../packages/workbench-geometry/src/index.js";
 import { evaluateProfilePrism, evaluateProfileRevolution, stableFaceKey } from "../../../packages/occt-kernel-adapter/src/reference-runtime.js";
 import { profileOutlineMm, stableEntityToken, type SketchProfile } from "../../../packages/workbench-sketch/src/index.js";
 import type { ProfileEdgeGroup, ProfileHole } from "../../../packages/occt-kernel-adapter/src/reference-runtime.js";
@@ -175,7 +175,7 @@ export interface CreateGeneralSolidRequest {
   readonly sheetBendRadiusMm?: number;
   readonly flangeLengthMm?: number;
   readonly flangeAngleDeg?: number;
-  readonly hemStyle?: "closed" | "open";
+  readonly hemStyle?: "closed" | "open" | "teardrop";
 }
 
 /** Maps a hole profile to the kernel's hole loop; the id comes from its sketch entities so wall names survive edits. */
@@ -367,7 +367,17 @@ export async function createGeneralSolidBody(request: CreateGeneralSolidRequest)
     // The profile's X extent is the flat leg that stays in the sketch plane; valueMm is the strip width.
     const xs = polygonMm.map((point) => point[0]);
     const leg = Math.max(...xs) - Math.min(...xs);
-    const innerRadius = isHem && (request.hemStyle ?? "closed") === "closed" ? 0.05 : radius;
+    const hemKind = request.hemStyle ?? "closed";
+    if (isHem && hemKind === "teardrop") {
+      // A teardrop hem is two bends, not one, so it comes from the fold chain rather than the single-bend strip: the 180° fold
+      // and then the bend that closes the mouth. Its gap is the bend radius doubled, which is how the radius was asked for.
+      const section = hemSection({ kind: "teardrop", thicknessMm: thickness, legLengthMm: flangeLength, gapMm: Math.max(2 * radius, thickness / 10) }, leg);
+      if (!section.ok) return { ok: false, message: section.message };
+      const teardrop = tessellateExtrude(section.value, Math.abs(request.valueMm), plane);
+      if (teardrop.positionsMm.length < 9 || teardrop.indices.length < 3) return { ok: false, message: "The teardrop hem could not be built. Check the leg, hem length, thickness and width are positive." };
+      return { ok: true, body: { ...base, positionsMm: Array.from(teardrop.positionsMm), indices: Array.from(teardrop.indices) } };
+    }
+    const innerRadius = isHem && hemKind === "closed" ? CLOSED_HEM_RADIUS_FACTOR * thickness : radius;
     const mesh = tessellateBentStrip({ legMm: leg, flangeLengthMm: flangeLength, angleDeg: angle, innerRadiusMm: innerRadius, thicknessMm: thickness, widthMm: Math.abs(request.valueMm) }, plane);
     if (mesh.positionsMm.length < 9 || mesh.indices.length < 3) return { ok: false, message: "The flange could not be built. Check the leg, flange length, thickness and width are positive." };
     return { ok: true, body: { ...base, positionsMm: Array.from(mesh.positionsMm), indices: Array.from(mesh.indices) } };

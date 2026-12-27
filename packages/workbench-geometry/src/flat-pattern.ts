@@ -3,6 +3,8 @@ import { bendResolverOf, developBend, type BendKResolver, type BendRecord, type 
 import { jogProfile } from "./sheet-jog.js";
 import { mitreTangent } from "./sheet-miter.js";
 import { flangeReliefs, reliefCorners, type ReliefShape, type SheetFrame } from "./sheet-edge-flange.js";
+import type { BendAnnotation } from "./flat-annotations.js";
+import type { FoldDirection } from "./sheet-fold-chain.js";
 
 type Point2 = readonly [number, number];
 type Vec3 = readonly [number, number, number];
@@ -35,6 +37,11 @@ export interface SheetFlatPattern extends FlatLayout {
   readonly notes: readonly string[];
   /** Every bend of the part with the K-factor it was developed with and where that K-factor came from. */
   readonly bends: readonly BendRecord[];
+  /**
+   * Each bend line paired with the angle, direction and radius it will be folded to. A blank only tells a brake operator what to
+   * do once the lines carry these, so they are built where both the line and its bend record are known rather than zipped later.
+   */
+  readonly bendAnnotations: readonly BendAnnotation[];
 }
 
 export interface PlateFlange {
@@ -65,6 +72,10 @@ const KEY_SCALE = 1e4;
 /** A round corner relief is drawn as this many chords. */
 export const NOTCH_ARC_SEGMENTS = 16;
 const keyOf = (point: Point2): string => `${Math.round(point[0] * KEY_SCALE)},${Math.round(point[1] * KEY_SCALE)}`;
+const unit2 = (vector: Point2): Point2 => {
+  const length = Math.hypot(vector[0], vector[1]);
+  return length < 1e-12 ? [0, 0] : [vector[0] / length, vector[1] / length];
+};
 
 function loopArea(points: readonly Point2[]): number {
   let area = 0;
@@ -175,6 +186,7 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
   }
   const bendLines: (readonly [Point2, Point2])[] = [];
   const bends: BendRecord[] = [];
+  const bendAnnotations: BendAnnotation[] = [];
   const reliefFlanges = [...flangeByEdge.values()].map((flange) => ({ edgeIndex: flange.edgeIndex, reliefMm: flange.reliefMm ?? 0, ...(flange.reliefShape === undefined ? {} : { shape: flange.reliefShape }) }));
   // Corners cut as a notch: the blank has the notch's outline there instead of a gap that runs into the corner.
   const notchAt = new Map(reliefCorners(frame, reliefFlanges).map((corner) => [corner.startEdge, corner] as const));
@@ -218,7 +230,22 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
         const along = planeCoordinates(notch.alongMm, plane);
         const back = planeCoordinates(notch.backMm, plane);
         if (notch.shape === "square") points.push([edge.a[0] + (along[0] + back[0]) * notch.sizeMm, edge.a[1] + (along[1] + back[1]) * notch.sizeMm]);
-        else {
+        else if (notch.shape === "tear") {
+          // The tear's circle has its centre one radius along the bisector, so it passes through the corner point and meets each
+          // edge where the flanges stop. Laying it out in the (bisector, perpendicular) frame keeps the sweep exactly ±2 × the
+          // half-angle either side of the bisector, whichever way round the corner's edges run.
+          const bisector = unit2([along[0] + back[0], along[1] + back[1]]);
+          const sideways = unit2([back[0] - bisector[0] * (back[0] * bisector[0] + back[1] * bisector[1]), back[1] - bisector[1] * (back[0] * bisector[0] + back[1] * bisector[1])]);
+          const centre: Point2 = [edge.a[0] + bisector[0] * notch.sizeMm, edge.a[1] + bisector[1] * notch.sizeMm];
+          const span = 2 * notch.halfAngleRad;
+          for (let step = 1; step < NOTCH_ARC_SEGMENTS; step += 1) {
+            const phi = span - (2 * span * step) / NOTCH_ARC_SEGMENTS;
+            points.push([
+              centre[0] + notch.sizeMm * (Math.cos(phi) * bisector[0] + Math.sin(phi) * sideways[0]),
+              centre[1] + notch.sizeMm * (Math.cos(phi) * bisector[1] + Math.sin(phi) * sideways[1])
+            ]);
+          }
+        } else {
           const startAngle = Math.atan2(back[1], back[0]);
           let sweep = Math.atan2(along[1], along[0]) - startAngle;
           while (sweep > Math.PI) sweep -= Math.PI * 2;
@@ -236,7 +263,10 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
       if (mitreEnd !== undefined) for (const rho of [...mitreRhos].reverse()) points.push(endPoint(rho));
       if (reliefEnd > 0) points.push([edge.b[0] - dir[0] * reliefEnd, edge.b[1] - dir[1] * reliefEnd]);
       const mid = allowance / 2;
-      bendLines.push([startPoint(mid), endPoint(mid)]);
+      const line: readonly [Point2, Point2] = [startPoint(mid), endPoint(mid)];
+      bendLines.push(line);
+      // A flange is bent away from the plate's top face, which on the blank is up; the plate itself stays flat on the brake.
+      bendAnnotations.push({ lineMm: line, angleDeg: flange.angleDeg, innerRadiusMm: flange.innerRadiusMm, direction: "up", bendAllowanceMm: allowance, label: `Edge ${index}` });
     });
     return points;
   });
@@ -255,6 +285,7 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
     const length = Math.hypot(reference.b[0] - reference.a[0], reference.b[1] - reference.a[1]);
     const lateral: Point2 = [(reference.b[0] - reference.a[0]) / length, (reference.b[1] - reference.a[1]) / length];
     let shift = 0;
+    let jogNumber = 0;
     for (const jog of jogs) {
       const made = jogProfile(jog, frame.thicknessMm);
       if (!made.ok) return { error: made.message };
@@ -262,8 +293,17 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
       const bend = developBend(resolver, frame.thicknessMm, jog.innerRadiusMm, jog.angleDeg);
       const flatZone = 2 * bend.bendAllowanceMm + profile.webMm;
       const start = jog.positionMm + shift;
+      jogNumber += 1;
       applyJogToLayout(outlines, bendLines as (readonly [Point2, Point2])[], reference.a, inward, start, profile.zoneMm, flatZone);
-      for (const w of [start + bend.bendAllowanceMm / 2, start + bend.bendAllowanceMm * 1.5 + profile.webMm]) bendLines.push(...segmentsAcross(outlines, reference.a, inward, lateral, w));
+      // A jog is two bends that turn opposite ways: the first takes the sheet off its line, the second brings it back parallel.
+      const directions: readonly FoldDirection[] = jog.offsetMm > 0 ? ["up", "down"] : ["down", "up"];
+      [start + bend.bendAllowanceMm / 2, start + bend.bendAllowanceMm * 1.5 + profile.webMm].forEach((w, half) => {
+        const segments = segmentsAcross(outlines, reference.a, inward, lateral, w);
+        bendLines.push(...segments);
+        for (const line of segments) {
+          bendAnnotations.push({ lineMm: line, angleDeg: jog.angleDeg, innerRadiusMm: jog.innerRadiusMm, direction: directions[half]!, bendAllowanceMm: bend.bendAllowanceMm, label: `Jog ${jogNumber} bend ${half + 1}` });
+        }
+      });
       bends.push(bend, bend);
       totalAllowance += 2 * bend.bendAllowanceMm;
       totalDeduction += 2 * bend.bendDeductionMm;
@@ -280,7 +320,8 @@ export function flatPatternOfPlate(frame: SheetFrame, plane: SheetPlane, flanges
     totalBendDeductionMm: totalDeduction,
     thicknessMm: frame.thicknessMm,
     notes,
-    bends
+    bends,
+    bendAnnotations
   };
 }
 

@@ -1341,7 +1341,7 @@ export interface HolePlacement {
 }
 
 export interface DesignSolidFeature extends DesignFeatureBase {
-  readonly kind: "extrude" | "revolve" | "sweep" | "loft" | "edge-fillet" | "edge-chamfer" | "shell" | "draft" | "move-body" | "scale-body" | "move-face" | "offset-face" | "helix" | "thread" | "rib" | "dome" | "emboss" | "indent" | "combine" | "sheet-base" | "sheet-flange" | "sheet-hem" | "sheet-edge-flange" | "hole" | "pattern" | "edge-blend" | "offset-region" | "replace-face" | "web" | "wrap" | "flex" | "sheet-jog" | "sheet-lofted-bend" | "construction-plane" | "construction-axis" | "construction-point" | "primitive" | "curve3d";
+  readonly kind: "extrude" | "revolve" | "sweep" | "loft" | "edge-fillet" | "edge-chamfer" | "shell" | "draft" | "move-body" | "scale-body" | "move-face" | "offset-face" | "helix" | "thread" | "rib" | "dome" | "emboss" | "indent" | "combine" | "sheet-base" | "sheet-flange" | "sheet-hem" | "sheet-edge-flange" | "hole" | "pattern" | "edge-blend" | "offset-region" | "replace-face" | "web" | "wrap" | "flex" | "sheet-jog" | "sheet-lofted-bend" | "weldment" | "construction-plane" | "construction-axis" | "construction-point" | "primitive" | "curve3d";
   /**
    * A construction plane, axis, point or primitive step (kinds "construction-plane", "construction-axis", "construction-point" and
    * "primitive"): what it is built from. The step owns the definition; the plane, axis, point or preview body of the part that has the id
@@ -1578,14 +1578,39 @@ export interface DesignSolidFeature extends DesignFeatureBase {
    */
   readonly holePlacement?: HolePlacement;
   readonly holeThread?: { readonly mode: "cosmetic" | "modelled"; readonly pitchMm: number; readonly majorDiameterMm: number; readonly lengthMm?: number; readonly handedness: "right" | "left" };
-  /** Sheet-edge-flange only: how the corner relief is cut where this flange meets a neighbour: a straight gap (default), or a square or round notch in the plate's corner of the relief's size. */
-  readonly flangeReliefShape?: "straight" | "square" | "round";
+  /**
+   * Sheet-edge-flange only: how the corner relief is cut where this flange meets a neighbour. A straight gap (the default) leaves
+   * the flanges apart; a square or round notch takes the relief's size out of the plate's corner; a tear takes a round bite whose
+   * centre sits one radius along the corner's bisector, so the cut passes through the corner itself and runs out into both bends.
+   */
+  readonly flangeReliefShape?: "straight" | "square" | "round" | "tear";
   /** Sheet-flange only: length of the flange in millimetres (how far the flange extends from the edge). */
   readonly flangeLengthMm?: number;
   /** Sheet-flange only: bend angle in degrees (90 is a right-angle flange). */
   readonly flangeAngleDeg?: number;
-  /** Sheet-hem only: hem style — "closed" folds the flange back against the base, "open" leaves a gap of sheetThicknessMm. */
-  readonly hemStyle?: "closed" | "open";
+  /**
+   * Sheet-hem only: hem style. "closed" folds the flange back against the base, "open" leaves a gap of sheetThicknessMm, and
+   * "teardrop" folds it back and then closes the mouth, which is what a coated or work-hardening material takes instead of a
+   * closed hem because its tip is never crushed flat.
+   */
+  readonly hemStyle?: "closed" | "open" | "teardrop";
+  /** Weldment only: which profile of the structural library every member of this frame is cut from. */
+  readonly weldmentProfileId?: string;
+  /** Weldment only: the run lines the members follow, in order; each pair of neighbouring points becomes one member. */
+  readonly weldmentPathMm?: readonly (readonly [number, number, number])[];
+  /** Weldment only: true joins the last point back to the first, which is what makes a closed frame. */
+  readonly weldmentPathClosed?: boolean;
+  /** Weldment only: how far the profile is turned about each member's own run, in degrees. */
+  readonly weldmentRotationDeg?: number;
+  /** Weldment only: which point of the profile's bounding box sits on the run line. */
+  readonly weldmentAlignment?: "centre" | "top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  /** Weldment only: how the members are cut where two runs meet. */
+  readonly weldmentCorner?: "mitre" | "butt" | "cope" | "square";
+  /** Weldment only: thickness of the plate that caps every open end of the frame; absent leaves the ends open. */
+  readonly weldmentEndCapThicknessMm?: number;
+  /** Weldment only: the leg length and thickness of a triangular gusset at every corner; both are given together or neither is. */
+  readonly weldmentGussetLegMm?: number;
+  readonly weldmentGussetThicknessMm?: number;
   /**
    * Numbers of this step that an expression drives, by field ID (`{ distance: "2 * pin_r" }`). The plain property (`valueMm` and so on) keeps
    * the last value the expression gave, so a step whose expression later fails still builds from its previous good number.

@@ -290,6 +290,8 @@ function geometry(name: string): React.ReactNode {
     case "sheet-edge-flange": return <><path d="M3 19h14l4-4H7z" /><path d="M17 19V7l4-4v12" /></>;
     case "sheet-jog": return <><path d="M3 16h6l3-6h9" /><path d="M3 19h7l3-6h8" /></>;
     case "sheet-lofted-bend": return <><path d="M4 6h16M7 18h10" /><path d="M4 6c0 6 3 12 3 12M20 6c0 6-3 12-3 12" /><path d="M12 6v12" /></>;
+    case "weldment": return <><path d="M4 20V8l4-4h12" /><path d="M7 20V9l3-3h10" /><path d="M4 8h4m0 1v11" /><path d="m16 4 4 4" /></>;
+    case "weldment-cutlist": return <><path d="M4 5h16M4 10h16M4 15h10M4 20h10" /><path d="m15 17 2 2 4-4" /></>;
     case "help": return <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.7 2.7 0 1 1 4.2 2.3c-1.3.8-1.7 1.3-1.7 2.7M12 18h.01" /></>;
     default: return <><path d="M5 5h14v14H5z" /><path d="M8 12h8M12 8v8" /></>;
   }

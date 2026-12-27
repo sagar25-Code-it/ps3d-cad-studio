@@ -4,7 +4,7 @@ import { storedPlaneOf } from "./general-modeling.js";
 import { profileOutlineMm, resolveProfileRegion, type SketchProfile } from "../../../packages/workbench-sketch/src/index.js";
 import {
   bendResolverOf, circleOfOutline, coneDevelopment, developBend, miterChainOf, tessellateLoftedBend,
-  type BendKResolver, type BendRecord, type FlatLayout, type PlateFlange, type PlateJog, type SheetFrame, type TessellatePlane
+  type BendAnnotation, type BendKResolver, type BendRecord, type FlatLayout, type PlateFlange, type PlateJog, type SheetFrame, type TessellatePlane
 } from "../../../packages/workbench-geometry/src/index.js";
 
 type Point2 = readonly [number, number];
@@ -92,7 +92,10 @@ export function loftedBendBody(feature: DesignSolidFeature, profiles: readonly S
 }
 
 export type LoftedBendFlat =
-  | { readonly ok: true; readonly layout: FlatLayout; readonly summary: string; readonly notes: readonly string[]; readonly bends: readonly BendRecord[] }
+  | {
+    readonly ok: true; readonly layout: FlatLayout; readonly summary: string; readonly notes: readonly string[]; readonly bends: readonly BendRecord[];
+    readonly bendAnnotations: readonly BendAnnotation[]; readonly thicknessMm: number;
+  }
   | { readonly ok: false; readonly message: string };
 
 /**
@@ -114,5 +117,6 @@ export function loftedBendFlat(feature: DesignSolidFeature, profiles: readonly S
   const summary = development.sectorDeg === 0
     ? `${development.outerArcMm.toFixed(2)} x ${Math.abs(feature.valueMm).toFixed(2)} mm rectangle (cylinder), K ${bend.kFactor.toFixed(3)}`
     : `annular sector of ${development.sectorDeg.toFixed(1)}°, radii ${development.innerRadiusMm.toFixed(2)} to ${development.outerRadiusMm.toFixed(2)} mm, K ${bend.kFactor.toFixed(3)}`;
-  return { ok: true, layout: development.layout, summary, notes: ["The cone is rolled from this blank; its seam runs along the straight cut."], bends: [bend] };
+  // A rolled cone has no bend lines: it is formed on rolls, not folded on a brake, so there is nothing to annotate on the blank.
+  return { ok: true, layout: development.layout, summary, notes: ["The cone is rolled from this blank; its seam runs along the straight cut."], bends: [bend], bendAnnotations: [], thicknessMm: thickness };
 }

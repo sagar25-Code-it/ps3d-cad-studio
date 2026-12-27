@@ -86,7 +86,7 @@ import {
 } from "../../../packages/workbench-core/src/index.js";
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
-import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
+import { analyzeFaces, annotatedFlatDxf, annotatedFlatSvg, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis, SHEET_MATERIAL_RULES, type AnnotatedFlatLayout } from "../../../packages/workbench-geometry/src/index.js";
 import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
@@ -143,6 +143,7 @@ import { FeatureEditDialog } from "./ui/FeatureEditDialog.js";
 import { ChangeParametersDialog } from "./ui/ChangeParametersDialog.js";
 import { BendTableDialog } from "./ui/BendTableDialog.js";
 import { bendTableUpdate, runSheetMetalCommand, type SheetMetalCommand } from "./sheet-metal-commands.js";
+import { runWeldmentCommand, type WeldmentCommand } from "./weldment-commands.js";
 import { CombineDialog, type CombineChoice } from "./ui/CombineDialog.js";
 import { PatternDialog, type PatternKind } from "./ui/PatternDialog.js";
 import { addPattern, editPattern, patternGroups, patternableFeatures, previewPattern, requestOfGroup, type PatternRequest } from "./pattern-commit.js";
@@ -1805,8 +1806,8 @@ export function App(): React.JSX.Element {
     const needsRelief = meetsNeighbour.start || meetsNeighbour.end;
     const relief = needsRelief ? Number.parseFloat(ask(`Edge ${edgeIndex} meets another flange at a corner. Corner relief size (mm, 0 for none):`, frame.thicknessMm.toFixed(2)) ?? "") : 0;
     if (!Number.isFinite(relief) || relief < 0) { setStatus("ready"); setStatusText("Edge flange: enter a corner relief of 0 or more."); return; }
-    const shapeRaw = relief > 0 ? (ask("Corner relief shape (straight gap, square notch, round notch):", "square") ?? "").trim().toLowerCase() : "straight";
-    if (!["straight", "square", "round"].includes(shapeRaw)) { setStatus("ready"); setStatusText("Edge flange: enter straight, square or round for the corner relief."); return; }
+    const shapeRaw = relief > 0 ? (ask("Corner relief shape (straight gap, square notch, round notch, tear):", "square") ?? "").trim().toLowerCase() : "straight";
+    if (!["straight", "square", "round", "tear"].includes(shapeRaw)) { setStatus("ready"); setStatusText("Edge flange: enter straight, square, round or tear for the corner relief."); return; }
     const feature: DesignSolidFeature = {
       id: `feature:sheet-edge-flange-${crypto.randomUUID()}`,
       name: `Edge flange ${edgeIndex} (${angle.toFixed(0)}°, ${length.toFixed(0)} mm)`,
@@ -1815,7 +1816,7 @@ export function App(): React.JSX.Element {
       valueMm: Math.max(0.01, length), bodyId: body.id, operation: "direct-edit",
       flangeEdgeIndex: edgeIndex, sheetBendRadiusMm: radius, flangeLengthMm: length, flangeAngleDeg: angle,
       ...(relief > 0 ? { flangeReliefMm: relief } : {}),
-      ...(relief > 0 && shapeRaw !== "straight" ? { flangeReliefShape: shapeRaw as "square" | "round" } : {})
+      ...(relief > 0 && shapeRaw !== "straight" ? { flangeReliefShape: shapeRaw as "square" | "round" | "tear" } : {})
     };
     void commitWithReplay({ kind: "add-design-solid", feature, body }, feature.id).then((ok) => { if (ok) setSelectedId(body.id); });
   };
@@ -1830,9 +1831,22 @@ export function App(): React.JSX.Element {
       pick: (instruction, guides) => requestViewportPick(instruction, guides),
       highlight: (guides, active) => { viewportRef.current?.setGuideSegments(guides, active); window.setTimeout(() => viewportRef.current?.setGuideSegments([]), 1500); },
       commit: (feature, body) => commitWithReplay({ kind: "add-design-solid", feature, body }, feature.id).then((ok) => { if (ok) setSelectedId(feature.bodyId); return ok; }),
+      commitUpdate: (feature, body) => commitWithReplay({ kind: "update-design-solid", feature, body }, feature.id),
       say: (text, tone) => { setStatus(tone === "error" ? "error" : "ready"); setStatusText(text); },
       download: (text, fileName, mime) => downloadBlob(new Blob([text], { type: mime }), fileName),
       openBendTable: (bodyId) => setBendTableBodyId(bodyId)
+    });
+  };
+
+  /** Frames from a sketch path or a 3D path, the cut list and the profile library: the commands live in weldment-commands.ts. */
+  const handleWeldment = (command: WeldmentCommand): void => {
+    void runWeldmentCommand(command, {
+      project: projectRef.current,
+      selectedId,
+      ask: (label, defaultValue) => (typeof window === "undefined" ? defaultValue : window.prompt(label, defaultValue)),
+      commit: (feature, body) => commitWithReplay({ kind: "add-design-solid", feature, body }, feature.id).then((ok) => { if (ok) setSelectedId(feature.bodyId); return ok; }),
+      say: (text, tone) => { setStatus(tone === "error" ? "error" : "ready"); setStatusText(text); },
+      download: (text, fileName, mime) => downloadBlob(new Blob([text], { type: mime }), fileName)
     });
   };
 
@@ -1856,10 +1870,24 @@ export function App(): React.JSX.Element {
     setStatus("working");
     const outcome = await flatPatternForBody(current, body.id);
     if (!outcome.ok) { setStatus("ready"); setStatusText(`Flat pattern: ${outcome.message}`); return; }
-    const text = format === "svg" ? flatLayoutSvg(outcome.layout) : flatLayoutDxf(outcome.layout);
+    // The blank carries the bend notes and, when the user gives one, the grain direction; the material rule stored on the body as
+    // its bend table supplies the advisory that goes beside the grain arrow.
+    const askGrain = (label: string, defaultValue: string): string | null => (typeof window === "undefined" ? defaultValue : window.prompt(label, defaultValue));
+    const grainAnswer = (askGrain("Grain (rolling) direction across the blank, in degrees. Leave blank for none:", "0") ?? "").trim();
+    const grainDeg = grainAnswer === "" ? undefined : Number.parseFloat(grainAnswer);
+    if (grainDeg !== undefined && (!Number.isFinite(grainDeg) || Math.abs(grainDeg) > 360)) { setStatus("ready"); setStatusText("Flat pattern: the grain direction must be an angle between -360° and 360°, or blank for none."); return; }
+    const base = baseFeatureOf(designOf(current), body.id);
+    const rule = SHEET_MATERIAL_RULES.find((candidate) => candidate.name === base?.sheetBendTable?.name);
+    const annotated: AnnotatedFlatLayout = {
+      ...outcome.layout, bends: outcome.bendAnnotations, thicknessMm: outcome.thicknessMm,
+      ...(base?.sheetBendTable?.name === undefined ? {} : { materialName: base.sheetBendTable.name }),
+      ...(grainDeg === undefined ? {} : { grain: { angleDeg: grainDeg, ...(rule === undefined ? {} : { advisory: rule.grainAdvisory }) } })
+    };
+    const text = format === "svg" ? annotatedFlatSvg(annotated) : annotatedFlatDxf(annotated);
     downloadBlob(new Blob([text], { type: format === "svg" ? "image/svg+xml" : "application/dxf" }), exportFileName(current.name, `${body.name}-flat-pattern`, format));
     setStatus("ready");
-    setStatusText(`Exported the flat pattern of ${body.name} as ${format.toUpperCase()}: ${outcome.summary}.${outcome.notes.length === 0 ? "" : ` Note: ${outcome.notes.join(" ")}`}`);
+    const layers = format === "dxf" ? ` Layers: OUTLINE, BEND, BEND_NOTE${grainDeg === undefined ? "" : ", GRAIN"}.` : "";
+    setStatusText(`Exported the flat pattern of ${body.name} as ${format.toUpperCase()}: ${outcome.summary}, ${outcome.bendAnnotations.length} bend line${outcome.bendAnnotations.length === 1 ? "" : "s"} noted with their angle, direction and radius.${layers}${outcome.notes.length === 0 ? "" : ` Note: ${outcome.notes.join(" ")}`}`);
   };
 
   const handleIndent = (): void => {
@@ -3019,7 +3047,7 @@ export function App(): React.JSX.Element {
       readonly sheetBendRadiusMm?: number;
       readonly flangeLengthMm?: number;
       readonly flangeAngleDeg?: number;
-      readonly hemStyle?: "closed" | "open";
+      readonly hemStyle?: "closed" | "open" | "teardrop";
       readonly shellThicknessMm?: number;
       readonly shellOpenFace?: "top" | "bottom" | "none";
       readonly draftAngleDeg?: number;
@@ -4888,6 +4916,7 @@ export function App(): React.JSX.Element {
       onPartCreate={(kind) => void startPartCreate(kind)}
       onReachTo={(mode) => void handleReachTo(mode)}
       onSheetMetal={handleSheetMetal}
+      onWeldment={handleWeldment}
       onIndent={handleIndent}
       onFlatPattern={(format) => void handleFlatPattern(format)}
       onDirectEdit={handleDirectEdit}

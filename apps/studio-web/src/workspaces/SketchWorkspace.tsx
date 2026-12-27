@@ -277,7 +277,7 @@ interface SketchWorkspaceProps {
       readonly sheetBendRadiusMm?: number;
       readonly flangeLengthMm?: number;
       readonly flangeAngleDeg?: number;
-      readonly hemStyle?: "closed" | "open";
+      readonly hemStyle?: "closed" | "open" | "teardrop";
       /** Extrude and revolve: the size as typed when it is an expression (HS-07); the new step is bound to it. */
       readonly valueExpression?: string;
     }
@@ -528,7 +528,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
   const [sheetBendRadius, setSheetBendRadius] = useSketchPref("sheetBendRadius", "2");
   const [flangeLength, setFlangeLength] = useSketchPref("flangeLength", "20");
   const [flangeAngle, setFlangeAngle] = useSketchPref("flangeAngle", "90");
-  const [hemStyle, setHemStyle] = useSketchPref<"closed" | "open">("hemStyle", "closed");
+  const [hemStyle, setHemStyle] = useSketchPref<"closed" | "open" | "teardrop">("hemStyle", "closed");
   const [modifierEdgeSize, setModifierEdgeSize] = useSketchPref("modifierEdgeSize", "1");
   const [shellThickness, setShellThickness] = useSketchPref("shellThickness", "2");
   const [shellOpenFace, setShellOpenFace] = useSketchPref<"top" | "bottom" | "none">("shellOpenFace", "top");
@@ -2787,9 +2787,10 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
               <input aria-label="Flange bend angle in degrees" type="number" min={1} max={180} step={5} value={flangeAngle} onChange={(event) => setFlangeAngle(event.target.value)} />
               <small>°</small>
             </>}
-            {solidOp === "sheet-hem" && <select aria-label="Hem style" value={hemStyle} onChange={(event) => setHemStyle(event.target.value === "open" ? "open" : "closed")}>
+            {solidOp === "sheet-hem" && <select aria-label="Hem style" value={hemStyle} onChange={(event) => setHemStyle(event.target.value === "open" ? "open" : event.target.value === "teardrop" ? "teardrop" : "closed")}>
               <option value="closed">Closed hem</option>
               <option value="open">Open hem</option>
+              <option value="teardrop">Teardrop hem</option>
             </select>}
             {solidOp !== "sheet-base" && <small>Profile X-extent = flat leg · height field = strip width</small>}
           </div>}
