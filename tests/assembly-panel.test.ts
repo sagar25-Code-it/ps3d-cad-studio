@@ -269,8 +269,9 @@ export const assemblyPanelTests: readonly TestCase[] = [
       assert(html.includes("30.0000 mm"), `the gap is shown: ${html.slice(html.indexOf("Gap"), html.indexOf("Gap") + 80)}`);
       // The two near faces are parallel, so every aligned pair of points on them is 30 mm apart; the walk reports the
       // corner pair it reaches first. What matters for the panel is that both points sit on those two faces.
-      assert(html.includes("5.00, 5.00, 5.00"), `the point on the first body is on its +X face: ${html.slice(html.indexOf("On the first"), html.indexOf("On the first") + 60)}`);
-      assert(html.includes("35.00, 5.00, 5.00"), "and the point on the second is on its -X face");
+      // Which of the equally near corners is named depends on the order of the walk, so only the faces are asserted.
+      assert(/>5\.00, -?5\.00, -?5\.00 mm/.test(html), `the point on the first body is on its +X face: ${html.slice(html.indexOf("On the first"), html.indexOf("On the first") + 60)}`);
+      assert(/>35\.00, -?5\.00, -?5\.00 mm/.test(html), "and the point on the second is on its -X face");
       assert(html.includes("not on their bounding boxes"), "and the panel says what it measured");
     }
   },

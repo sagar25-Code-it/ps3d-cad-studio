@@ -33,7 +33,9 @@ import {
   visitCloseTrianglePairs,
   type SurfaceBvh,
   type TriangleGap,
-  type TriangleSoup
+  type TriangleSoup,
+  separatedByPlane,
+  triangleBoxGap
 } from "./surface-bvh.js";
 
 /**
@@ -313,6 +315,7 @@ export function clashBetween(first: ClashBody, second: ClashBody, toleranceMm: n
     triangleTests += 1;
     const [a0, a1, a2] = triangleOf(first.bvh.soup, leftTriangle);
     const [b0, b1, b2] = triangleOf(second.bvh.soup, rightTriangle);
+    if (separatedByPlane(a0, a1, a2, b0, b1, b2, toleranceMm)) return true;
     const result = classifyTrianglePair(a0, a1, a2, b0, b1, b2, toleranceMm);
     if (result.state === "clear") return true;
     if (interfaceFirst.size < maxDepthSamples) interfaceFirst.add(leftTriangle);
@@ -600,16 +603,22 @@ export function closestGapBetween(left: SurfaceBvh, right: SurfaceBvh): Triangle
         const [a0, a1, a2] = triangleOf(left.soup, left.order[leftStart + i]!);
         for (let j = 0; j < right.nodeCount[rightNode]!; j += 1) {
           const [b0, b1, b2] = triangleOf(right.soup, right.order[rightStart + j]!);
+          // Neither test can exceed the true distance, so a pair they rule out could not have been nearer.
+          if (triangleBoxGap(a0, a1, a2, b0, b1, b2) >= bestDistance) continue;
+          if (bestDistance < Infinity && separatedByPlane(a0, a1, a2, b0, b1, b2, bestDistance)) continue;
           const gap = triangleDistance(a0, a1, a2, b0, b1, b2);
           if (gap.distanceMm < bestDistance) { bestDistance = gap.distanceMm; best = gap; }
         }
       }
       continue;
     }
+    // The nearer half goes on last so that it is opened first: a good distance found early prunes far more.
     if (rightChild < 0 || (leftChild >= 0 && nodeSpan(left, leftNode) >= nodeSpan(right, rightNode))) {
-      stack.push(leftChild, rightNode, leftChild + 1, rightNode);
+      const nearer = nodeGap(left, leftChild, right, rightNode) <= nodeGap(left, leftChild + 1, right, rightNode) ? leftChild : leftChild + 1;
+      stack.push(nearer === leftChild ? leftChild + 1 : leftChild, rightNode, nearer, rightNode);
     } else {
-      stack.push(leftNode, rightChild, leftNode, rightChild + 1);
+      const nearer = nodeGap(left, leftNode, right, rightChild) <= nodeGap(left, leftNode, right, rightChild + 1) ? rightChild : rightChild + 1;
+      stack.push(leftNode, nearer === rightChild ? rightChild + 1 : rightChild, leftNode, nearer);
     }
   }
   return best;

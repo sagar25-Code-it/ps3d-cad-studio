@@ -400,6 +400,41 @@ export function classifyTrianglePair(
   };
 }
 
+/**
+ * A cheap proof that two triangles are clear of each other: every corner of one lies on the same side of the other's
+ * plane, further from it than `gapMm`. It is what keeps two nearly coincident surfaces affordable, where thousands of
+ * triangle boxes overlap although no triangle comes near another. False means only that this test cannot tell.
+ */
+export function separatedByPlane(firstA: V3, firstB: V3, firstC: V3, secondA: V3, secondB: V3, secondC: V3, gapMm: number): boolean {
+  return beyondPlane(firstA, firstB, firstC, secondA, secondB, secondC, gapMm)
+    || beyondPlane(secondA, secondB, secondC, firstA, firstB, firstC, gapMm);
+}
+
+function beyondPlane(a: V3, b: V3, c: V3, p: V3, q: V3, r: V3, gapMm: number): boolean {
+  const normal = cross(subtract(b, a), subtract(c, a));
+  const size = length(normal);
+  if (size <= 1e-12) return false;
+  const limit = gapMm * size;
+  const first = dot(normal, subtract(p, a));
+  const second = dot(normal, subtract(q, a));
+  const third = dot(normal, subtract(r, a));
+  return (first > limit && second > limit && third > limit) || (first < -limit && second < -limit && third < -limit);
+}
+
+/** The gap between the axis-aligned boxes of two triangles: never more than the distance between the triangles. */
+export function triangleBoxGap(firstA: V3, firstB: V3, firstC: V3, secondA: V3, secondB: V3, secondC: V3): number {
+  let total = 0;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const gap = Math.max(
+      0,
+      Math.min(firstA[axis]!, firstB[axis]!, firstC[axis]!) - Math.max(secondA[axis]!, secondB[axis]!, secondC[axis]!),
+      Math.min(secondA[axis]!, secondB[axis]!, secondC[axis]!) - Math.max(firstA[axis]!, firstB[axis]!, firstC[axis]!)
+    );
+    total += gap * gap;
+  }
+  return Math.sqrt(total);
+}
+
 /** True when the three signed distances put at least one corner clearly on each side. */
 function straddles(distances: V3, toleranceMm: number): boolean {
   return distances.some((value) => value > toleranceMm) && distances.some((value) => value < -toleranceMm);

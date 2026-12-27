@@ -12,7 +12,8 @@ import {
   componentTriangleSoup,
   DEFAULT_CLASH_TOLERANCE_MM
 } from "../packages/workbench-geometry/src/assembly-clash.js";
-import { buildSurfaceBvh, closestPointOnSurface, pointInsideSurface, classifyTrianglePair } from "../packages/workbench-geometry/src/surface-bvh.js";
+import { buildSurfaceBvh, closestPointOnSurface, pointInsideSurface, classifyTrianglePair, separatedByPlane, triangleDistance, triangleOf } from "../packages/workbench-geometry/src/surface-bvh.js";
+import { closestGapBetween } from "../packages/workbench-geometry/src/assembly-clash.js";
 import { assert, equal, near, type TestCase } from "./test-kit.js";
 
 function box(id: string, translationMm: Vec3, sizeMm: Vec3, rotationDeg: Vec3 = [0, 0, 0]): ComponentInstance {
@@ -328,6 +329,29 @@ export const assemblyClashTests: readonly TestCase[] = [
       equal(pointInsideSurface(bvh, towardsCorner), true, "a point aimed at a corner is inside");
       equal(pointInsideSurface(bvh, towardsEdge), true, "and one aimed at an edge");
       equal(pointInsideSurface(bvh, [30, 0, 0]), false, "while a point outside is outside");
+    }
+  },
+  {
+    name: "the shortcuts of the clash and clearance walks never change the answer: the same gap as testing every triangle pair",
+    run: () => {
+      // Two tilted, turned boxes of different sizes, so that no two faces are parallel.
+      const first = componentTriangleSoup(box("first", [0, 0, 0], [40, 30, 20], [12, 25, 37]), 0)!;
+      const second = componentTriangleSoup(box("second", [61, 17, -9], [10, 50, 8], [-31, 8, 64]), 0)!;
+      let exhaustive = Infinity;
+      for (let i = 0; i < first.indices.length / 3; i += 1) {
+        for (let j = 0; j < second.indices.length / 3; j += 1) {
+          const a = triangleOf(first, i);
+          const b = triangleOf(second, j);
+          const gap = triangleDistance(...a, ...b).distanceMm;
+          exhaustive = Math.min(exhaustive, gap);
+          assert(!separatedByPlane(...a, ...b, gap + 1e-9), "a plane never claims a pair is further apart than it is");
+        }
+      }
+      near(closestGapBetween(buildSurfaceBvh(first), buildSurfaceBvh(second))!.distanceMm, exhaustive, 1e-9, "the pruned walk finds the same shortest distance");
+      const flat = [[0, 0, 0], [10, 0, 0], [0, 10, 0]] as const;
+      const above = [[1, 1, 3], [4, 1, 3.5], [1, 4, 4]] as const;
+      assert(separatedByPlane(...flat, ...above, 2), "three corners 3 mm or more above a face are more than 2 mm from it");
+      assert(!separatedByPlane(...flat, ...above, 5), "but the test cannot say they are more than 5 mm away");
     }
   }
 ];
