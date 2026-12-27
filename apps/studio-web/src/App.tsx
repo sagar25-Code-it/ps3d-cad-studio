@@ -256,6 +256,7 @@ import { planeFollowFrames, planeIdOfFrame, planeSketchFrame } from "./reference
 import { followCurves3d } from "./curve3d-follow.js";
 import { useCurve3dTools } from "./curve3d-tools.js";
 import { settleCurves3d } from "./curve3d-settle.js";
+import { scrollMotion } from "./motion.js";
 
 type WithoutEnvelope<T> = T extends unknown ? Omit<T, "operationId" | "expectedRevision"> : never;
 type OperationIntent = WithoutEnvelope<WorkbenchOperation>;
@@ -2723,7 +2724,7 @@ export function App(): React.JSX.Element {
       window.setTimeout(() => {
         const panel = globalThis.document.querySelector<HTMLElement>(nets ? ".electrical-wire-card" : ".electrical-erc-card");
         if (panel === null) { setStatusText(nets ? "The net editor is the Create net card in the Electrical panel." : "The electrical rule check card is in the Electrical panel."); return; }
-        panel.scrollIntoView({ behavior: "smooth", block: "center" });
+        panel.scrollIntoView({ behavior: scrollMotion(), block: "center" });
         panel.classList.add("palette-reveal");
         window.setTimeout(() => panel.classList.remove("palette-reveal"), 1400);
         const erc = projectRef.current.electrical;

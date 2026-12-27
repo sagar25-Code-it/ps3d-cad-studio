@@ -131,6 +131,28 @@
 }
 
 /*
+ * Surfaces that are still drawn dark inside the light studio: the sketch canvas, the command palette, Design Health, the Exchange centre and
+ * the other overlays listed here. The light theme above points the roles and their aliases at dark inks, which on these surfaces would be
+ * dark on dark (a selected sketch curve, a muted line of help, the focus ring), so each of them gets the dark roles back. Aliases are
+ * repeated because a custom property that reads another is resolved where it is declared, not where it is used.
+ */
+.studio-app :where(svg[data-sketch-canvas], .automate-stage, .palette-backdrop, .design-health-backdrop, .exchange-backdrop, .engineering-confirmation-backdrop, .shortcuts-overlay, .fault-brain-shell, .diagnostic-toast, .status-health, .camera-gesture-panel, .render-scene-browser, .render-properties, .render-gallery) {
+  --ui-text: #edf5fb;
+  --ui-text-muted: #7f94a8;
+  --ui-warning: #f7c35f;
+  --ui-danger: #ff6f7d;
+  --ui-success: #5ee6b4;
+  --ui-focus-color: #f7c35f;
+  --ui-focus-halo: #f7c35f3d;
+  --text: var(--ui-text);
+  --soft: #b3c3d1;
+  --muted: var(--ui-text-muted);
+  --amber: var(--ui-warning);
+  --green: var(--ui-success);
+  --red: var(--ui-danger);
+}
+
+/*
  * Compact density. A CAD window loses its usable height first: at 768 px of window the chrome above the canvas is already a third of the
  * screen. Compact takes a step out of every padding and a few pixels off every row rather than hiding commands.
  */

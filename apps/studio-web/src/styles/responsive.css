@@ -569,8 +569,6 @@
   .studio-app .viewbox {
     top: 4.1rem;
     right: 0.35rem;
-    width: 132px;
-    height: 167px;
     transform: none;
   }
 
@@ -960,9 +958,12 @@
     border-inline: 0;
   }
 
-  /* Each open panel reserves a strip at its top for the handle, so the handle covers none of the panel's own content. */
-  .studio-app[data-browser="open"] .project-tree { padding-top: calc(var(--ui-panel-pad) + var(--ui-hit-min)); }
-  .studio-app[data-inspector="open"] .inspector-panel { padding-top: calc(var(--ui-panel-pad) + var(--ui-hit-min)); }
+  /*
+   * Each open panel starts below a strip for its handle. A margin rather than padding: the panel's own scroll box begins under the handle,
+   * so nothing it scrolls, including a focused row or a sticky title, can slide underneath it.
+   */
+  .studio-app[data-browser="open"] .project-tree,
+  .studio-app[data-inspector="open"] .inspector-panel { margin-top: var(--ui-hit-min); }
 
   .studio-app .panel-rail {
     position: absolute;
@@ -983,8 +984,8 @@
     background: var(--ui-surface);
   }
 
-  .studio-app[data-browser="open"] .panel-rail-browser { grid-column: 1; justify-content: flex-end; }
-  .studio-app[data-inspector="open"] .panel-rail-inspector { grid-column: 3; justify-content: flex-start; }
+  .studio-app[data-browser="open"] .panel-rail-browser { grid-column: 1; justify-content: flex-end; border-right: 1px solid var(--ui-border); }
+  .studio-app[data-inspector="open"] .panel-rail-inspector { grid-column: 3; justify-content: flex-start; border-left: 1px solid var(--ui-border); }
 
   .studio-app[data-browser="rail"] .panel-rail-browser,
   .studio-app[data-inspector="rail"] .panel-rail-inspector {
@@ -1069,12 +1070,81 @@
 .studio-app :where(.header-icon-button, .panel-rail-button, .timeline-controls button, .app-status button) { min-width: var(--ui-hit-min); }
 
 /*
+ * The same floor for the controls inside panels, dialogs and overlays. It carries one class of specificity and no more, so it lifts a
+ * control that states no minimum and never lowers one that asks for more (a 76 px template card, a 44 px touch row).
+ */
+.studio-app :where(.inspector-panel, .viewport-controller, .navigation-bar, .camera-gesture-panel, .command-panel, .sketch-stage, .curve3d-panel, .save-project-dialog, .engineering-confirmation-dialog, .design-health-dialog, .exchange-center, .command-palette, .shortcuts-panel, .fault-brain-shell, .update-banner, .diagnostic-toast, .timeline-bar, .timeline-menu, .workbench-context-menu) :where(button, select, input[type="text"], input[type="number"], input[type="search"], input:not([type])) {
+  min-height: var(--ui-hit-min);
+}
+
+/* Controls whose own sheet asks for less than the floor, by name, each with a selector strong enough to say otherwise. */
+.studio-app .tree-section > summary,
+.studio-app .command-filter-row > button,
+.studio-app .context-command-list button,
+.studio-app .camera-actions button,
+.studio-app .explode-controls button,
+.studio-app .edge-pick-form select,
+.studio-app .exchange-import-controls select,
+.studio-app .sheet-view-toolbar button,
+.studio-app .master-cart-view-controls button,
+.studio-app .master-cart-unit-toggle button,
+.studio-app .audit-controls button,
+.studio-app .sketch-stage .dimension-mode-banner.relax-fix-prompt button,
+.studio-app .sketch-text-panel :is(button, select, input[type="text"], input[type="number"], input:not([type])),
+.studio-app .workspace-health .design-health-status,
+.studio-app .mate-builder select { min-height: var(--ui-hit-min); }
+
+/* Square or icon-only controls, which need the width as well. */
+.studio-app .timeline-bar .timeline-group-toggle,
+.studio-app .tree-row > .tree-eye,
+.studio-app .camera-gesture-panel > header button,
+.studio-app .display-popover > header button,
+.studio-app .curve3d-panel .curve3d-row > button,
+.studio-app .sketch-text-panel .sketch-text-close,
+.studio-app .render-view-presets button,
+.studio-app .update-banner button,
+.studio-app .diagnostic-toast button,
+.studio-app .controller-group button,
+.studio-app .navigation-bar button { min-width: var(--ui-hit-min); min-height: var(--ui-hit-min); }
+
+.studio-app .appearance-swatches button,
+.studio-app .preview-body-appearance input,
+.studio-app .body-color-picker input[type="color"],
+.studio-app .render-property-content input[type="color"] { min-height: var(--ui-hit-min); }
+
+/*
+ * The ViewCube's own buttons. Six named views and Home were seven slivers across 132 px; they are a 4 x 2 grid of 32 px cells now, with
+ * Home in the last two, and the box grew to hold it.
+ */
+.studio-app .viewbox { width: 144px; height: 198px; }
+.studio-app .viewbox .viewcube-svg { left: 13px; }
+.studio-app .viewbox .viewbox-more { top: 104px; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--ui-hit-min); }
+.studio-app .viewbox .viewbox-more button { min-height: var(--ui-hit-min); padding: 0; }
+.studio-app .viewbox > .viewcube-home { top: 143px; left: 73px; width: 66px; height: var(--ui-hit-min); }
+.studio-app .viewbox > small { top: 182px; }
+
+/*
+ * Two things that live at the bottom right and used to disappear under the timeline strip or sit on top of it. A diagnostic is raised
+ * above the strip and above the chrome; the Smart Brain launcher moves into the strip's own height, and the strip keeps that room free.
+ */
+.studio-app[data-timeline="on"] .app-status .diagnostic-toast { bottom: calc(100% + 46px + var(--ui-space-2)); }
+.studio-app .app-status:has(.diagnostic-toast) { z-index: 170; }
+
+@media (min-width: 701px) {
+  .studio-app[data-timeline="on"] .timeline-bar { padding-right: 196px; }
+  .studio-app[data-timeline="on"] .fault-brain-shell { bottom: 39px; }
+  .studio-app[data-timeline="on"] .fault-brain-launcher { width: 176px; min-width: 0; min-height: var(--ui-hit-min); padding-block: 4px; }
+  .studio-app[data-timeline="on"] .fault-brain-launcher small { display: none; }
+}
+
+/*
  * What the two densities actually change. Comfortable is the default; compact comes on below 821 px of window height or 1367 px of width
  * (design-system.css), and can also be pinned with data-density. Nothing is hidden between them: a row loses four pixels, a panel loses a
  * step of padding, and every one of them stays above the 32 px hit floor.
  */
 .studio-app .project-tree { padding-inline: var(--ui-panel-pad); }
 .studio-app .inspector-panel { padding: var(--ui-panel-pad); }
+.studio-app .sticky-inspector-title { top: calc(-1 * var(--ui-panel-pad)); margin: calc(-1 * var(--ui-panel-pad)) calc(-1 * var(--ui-panel-pad)) 0; border-bottom-color: var(--ui-border); background: #f7f8f9f5; }
 .studio-app .tree-item { min-height: max(var(--ui-hit-min), calc(var(--ui-row-height) + 12px)); }
 .studio-app .parameter-control > div { min-height: var(--ui-control-height); }
 .studio-app :where(.inspector-section, .selection-card, .tool-detail, .explode-card, .view-list, .security-list) { margin-top: calc(var(--ui-gap) + var(--ui-space-1)); }
@@ -1093,7 +1163,7 @@
  * `:where()` on both sides so it carries no specificity at all: every surface that states its own, tighter limit keeps it, and this only
  * decides the case of a new floating surface that states none.
  */
-:where(.studio-app) :where(.cad-menu-popover, .ribbon-panel-drop, .ribbon-overflow-drop, .display-popover, .timeline-menu, .workbench-context-menu, [role="dialog"], [role="menu"]) {
+:where(.studio-app) :where(.cad-menu-popover, .ribbon-panel-drop, .ribbon-overflow-drop, .display-popover, .timeline-menu, .workbench-context-menu, [role="dialog"]:not(.shortcuts-overlay), [role="menu"]) {
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { scrollMotion } from "../apps/studio-web/src/motion.js";
 import { PanelRail } from "../apps/studio-web/src/ui/PanelRails.js";
 import { planRibbonFit, RibbonOverflow } from "../apps/studio-web/src/ui/RibbonOverflow.js";
 import { assert, type TestCase } from "./test-kit.js";
@@ -140,6 +141,33 @@ export const designSystemTests: readonly TestCase[] = [
         for (const [ink, fill] of [["--ui-on-accent", "--ui-accent"], ["--ui-on-danger", "--ui-danger"], ["--ui-on-success", "--ui-success"]] as const) {
           const ratio = contrast(set.get(ink) ?? "#000000", set.get(fill) ?? "#ffffff");
           assert(ratio >= 4.5, `${theme} ${ink} on ${fill} is ${ratio.toFixed(2)}:1, under AA for the words it carries`);
+        }
+      }
+    }
+  },
+  {
+    name: "Surfaces drawn dark inside the light studio get the dark roles back, and those still reach AA on them",
+    run: () => {
+      const css = read(TOKENS);
+      const island = /\.studio-app :where\((svg\[data-sketch-canvas\][^{]*)\) \{([^}]*)\}/.exec(css);
+      assert(island !== null, "the dark surfaces are named in one rule");
+      for (const surface of ["svg[data-sketch-canvas]", ".palette-backdrop", ".design-health-backdrop", ".exchange-backdrop", ".engineering-confirmation-backdrop", ".shortcuts-overlay", ".status-health"]) {
+        assert((island?.[1] ?? "").includes(surface), `${surface} is one of them`);
+      }
+      const roles = tokensOf(island?.[2] ?? "");
+      const dark = themeRoles(":root");
+      for (const name of ["--ui-text", "--ui-text-muted", "--ui-warning", "--ui-danger", "--ui-success", "--ui-focus-color"]) {
+        assert(roles.get(name) === dark.get(name), `${name} on a dark surface is the dark theme's value: ${roles.get(name) ?? "(missing)"}`);
+      }
+      // The aliases older rules read are resolved where they are declared, so they have to be declared again beside the roles.
+      for (const [alias, role] of [["--text", "--ui-text"], ["--muted", "--ui-text-muted"], ["--amber", "--ui-warning"], ["--green", "--ui-success"], ["--red", "--ui-danger"]] as const) {
+        assert(roles.get(alias) === `var(${role})`, `${alias} follows ${role} on a dark surface`);
+      }
+      // The darkest and the lightest of the dark surfaces these words sit on.
+      for (const surface of ["#07101b", "#0d211e", "#102536"]) {
+        for (const name of ["--ui-text", "--ui-text-muted", "--ui-warning", "--ui-danger", "--ui-success"]) {
+          const ratio = contrast(roles.get(name) ?? "#000000", surface);
+          assert(ratio >= 4.5, `${name} on ${surface} is ${ratio.toFixed(2)}:1`);
         }
       }
     }
@@ -323,9 +351,8 @@ export const designSystemTests: readonly TestCase[] = [
       assert(/padding: 0/.test(hidden) && /overflow: hidden/.test(hidden), "a collapsed panel paints nothing inside the rail's 36 px");
       // The rails only exist where there are three columns. Narrower than that the panels are rows, reached by scrolling the page.
       assert(read(RESPONSIVE).includes("@media (max-width: 980px) {\n  .studio-app .panel-rail { display: none; }\n}"), "below the three-column layout the rails are hidden");
-      // While a panel is open its handle sits in a strip the panel reserves, so it covers none of the panel's own content.
-      assert(/\[data-browser="open"\] \.project-tree \{ padding-top: calc\(var\(--ui-panel-pad\) \+ var\(--ui-hit-min\)\); \}/.test(css), "an open browser reserves the strip its handle sits in");
-      assert(/\[data-inspector="open"\] \.inspector-panel \{ padding-top: calc\(var\(--ui-panel-pad\) \+ var\(--ui-hit-min\)\); \}/.test(css), "an open inspector reserves the strip its handle sits in");
+      // While a panel is open its handle sits in a strip above the panel, so neither the panel's content nor its focus ring goes under it.
+      assert(/\[data-browser="open"\] \.project-tree,\s*\.studio-app\[data-inspector="open"\] \.inspector-panel \{ margin-top: var\(--ui-hit-min\); \}/.test(css), "an open panel starts below the strip its handle sits in");
     }
   },
   {
@@ -400,18 +427,41 @@ export const designSystemTests: readonly TestCase[] = [
     }
   },
   {
+    name: "A scroll asked for by script is not animated for someone who asked their system for less motion",
+    run: () => {
+      const before = globalThis.window as unknown;
+      const set = (value: unknown): void => { Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value }); };
+      try {
+        set({ matchMedia: (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }) });
+        assert(scrollMotion() === "auto", "reduced motion scrolls at once");
+        set({ matchMedia: () => ({ matches: false }) });
+        assert(scrollMotion() === "smooth", "otherwise the scroll is animated");
+        set(undefined);
+        assert(scrollMotion() === "smooth", "with no window there is nothing to ask");
+      } finally {
+        set(before);
+      }
+      for (const file of ["App.tsx", "workspaces/AutomateWorkspace.tsx", "workspaces/SketchWorkspace.tsx"]) {
+        const text = read(`apps/studio-web/src/${file}`);
+        assert(!/behavior: "smooth"/.test(text) && /behavior: scrollMotion\(\)/.test(text), `${file} asks before it animates a scroll`);
+      }
+    }
+  },
+  {
     name: "Nothing that floats can leave the window, and a surface with its own tighter limit keeps it",
     run: () => {
       const css = read(RESPONSIVE);
-      const fence = /:where\(\.studio-app\) :where\(([^)]*\[role="dialog"\][^)]*)\) \{([^}]*)\}/.exec(css);
+      const fence = /:where\(\.studio-app\) :where\(((?:[^()]|\([^()]*\))*\[role="dialog"\](?:[^()]|\([^()]*\))*)\) \{([^}]*)\}/.exec(css);
       assert(fence !== null, "the shell has a last fence for floating surfaces");
       assert(/max-height: calc\(100dvh/.test(fence?.[2] ?? "") && /max-width: calc\(100vw/.test(fence?.[2] ?? ""), "the fence bounds both directions by the window");
       // Written with :where() on both sides the fence carries no specificity, so it never overrides a surface's own, better limit.
       assert((fence?.[0] ?? "").startsWith(":where(.studio-app) :where("), "the fence carries no specificity of its own");
       const names = (fence?.[1] ?? "").split(",").map((part) => part.trim());
-      for (const surface of [".cad-menu-popover", ".ribbon-panel-drop", ".ribbon-overflow-drop", ".display-popover", ".timeline-menu", '[role="dialog"]', '[role="menu"]']) {
+      for (const surface of [".cad-menu-popover", ".ribbon-panel-drop", ".ribbon-overflow-drop", ".display-popover", ".timeline-menu", '[role="dialog"]:not(.shortcuts-overlay)', '[role="menu"]']) {
         assert(names.includes(surface), `the fence covers ${surface}`);
       }
+      // The shortcuts overlay is itself a dialog, but it is the full-window backdrop: fencing it would leave a strip of live app around it.
+      assert(!names.includes('[role="dialog"]'), "the full-window shortcuts backdrop is left out of the fence");
       // The display popover used to be the one unbounded surface: on a short window its lower half was off screen.
       const popover = block(read(`${STYLES}/cad-light.css`), ".studio-app .display-popover");
       assert(/max-height: min\(/.test(popover) && /100dvh/.test(popover), "the display popover is bounded by the window, not only by its parent");
