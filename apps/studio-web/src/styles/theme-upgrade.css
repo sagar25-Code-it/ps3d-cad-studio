@@ -157,7 +157,7 @@ button.primary:hover:not(:disabled) {
   display: grid !important;
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--workspace-accent) 50%, var(--line));
-  border-radius: 6px;
+  border-radius: var(--ui-radius-2);
   color: var(--workspace-accent);
   background: var(--workspace-faint);
 }
@@ -207,7 +207,7 @@ button.primary:hover:not(:disabled) {
   align-items: center;
   gap: 0.34rem;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--ui-radius-1);
   padding: 0 0.55rem;
   color: #9eb1c1;
   background: transparent;
@@ -251,7 +251,7 @@ button.primary:hover:not(:disabled) {
   font-size: var(--ui-text-xs);
 }
 .cad-menu-popover > button:hover:not(:disabled) { border-color: #35536b; background: var(--workspace-faint); }
-.menu-item-icon { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #355068; border-radius: 6px; color: var(--workspace-accent); background: #102337; }
+.menu-item-icon { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #355068; border-radius: var(--ui-radius-2); color: var(--workspace-accent); background: #102337; }
 .menu-item-icon .command-icon { width: 15px; height: 15px; }
 .cad-menu-popover kbd { justify-self: end; }
 
@@ -302,7 +302,7 @@ button.primary:hover:not(:disabled) {
   display: grid;
   place-items: center;
   border: 1px solid #314a60;
-  border-radius: 5px;
+  border-radius: var(--ui-radius-2);
   color: var(--item-accent, #71889b);
   background: color-mix(in srgb, var(--item-accent, #71889b) 8%, #0a1724);
 }
@@ -341,7 +341,7 @@ button.primary:hover:not(:disabled) {
   min-width: 66px;
   height: 49px;
   grid-template-rows: 27px 13px 8px;
-  border-radius: 7px;
+  border-radius: var(--ui-radius-3);
   padding: 0.2rem 0.3rem;
 }
 .ribbon-button.tone-create { --tool-color: var(--action-create); }
@@ -353,7 +353,7 @@ button.primary:hover:not(:disabled) {
   width: 30px;
   height: 26px;
   border-color: color-mix(in srgb, var(--tool-color) 55%, #29445b);
-  border-radius: 7px;
+  border-radius: var(--ui-radius-3);
   color: var(--tool-color);
   background: linear-gradient(145deg, color-mix(in srgb, var(--tool-color) 13%, #12283a), #091621);
   box-shadow: inset 0 1px 0 #ffffff0a;
@@ -455,9 +455,9 @@ button.primary:hover:not(:disabled) {
 .command-filter-row > button .command-icon { width: 13px; height: 13px; color: var(--item-accent, #8399ab); }
 .command-filter-row > button.active { border-color: var(--item-accent, var(--workspace-accent)); color: #f4f8fb; background: color-mix(in srgb, var(--item-accent, var(--workspace-accent)) 16%, #102234); }
 .command-results { max-height: min(52vh, 440px); padding: 0.55rem; }
-.command-results > button { grid-template-columns: 42px minmax(0, 1fr) auto; min-height: 59px; gap: 0.78rem; border-radius: 8px; padding: 0.45rem 0.55rem; }
+.command-results > button { grid-template-columns: 42px minmax(0, 1fr) auto; min-height: 59px; gap: 0.78rem; border-radius: var(--ui-radius-3); padding: 0.45rem 0.55rem; }
 .command-results > button.active { border-color: color-mix(in srgb, var(--item-accent) 55%, #35536a); background: color-mix(in srgb, var(--item-accent) 10%, #102033); box-shadow: inset 3px 0 0 var(--item-accent); }
-.command-code { width: 38px; height: 38px; border-color: color-mix(in srgb, var(--item-accent) 55%, #3d6079); border-radius: 8px; color: var(--item-accent); background: color-mix(in srgb, var(--item-accent) 10%, #0c1b29); }
+.command-code { width: 38px; height: 38px; border-color: color-mix(in srgb, var(--item-accent) 55%, #3d6079); border-radius: var(--ui-radius-3); color: var(--item-accent); background: color-mix(in srgb, var(--item-accent) 10%, #0c1b29); }
 .command-code .command-icon { width: 20px; height: 20px; }
 .command-results strong { color: #e9f1f7; font-size: var(--ui-text-xs); }
 .command-results small { color: #8297a9; font-size: var(--ui-text-xs); }
@@ -470,12 +470,12 @@ button.primary:hover:not(:disabled) {
 .command-browser-main .command-results { max-height: min(61vh, 600px); border-right: 1px solid #263e53; }
 .command-guide { min-width: 0; max-height: min(61vh, 600px); display: grid; align-content: start; gap: 0.72rem; overflow: auto; padding: 0.9rem; background: linear-gradient(145deg, #0b1927, #08131e); }
 .command-guide > header { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 0.65rem; padding-bottom: 0.7rem; border-bottom: 1px solid #2a4356; }
-.command-guide-icon { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--item-accent, var(--workspace-accent)); border-radius: 8px; color: var(--item-accent, var(--workspace-accent)); background: color-mix(in srgb, var(--item-accent, var(--workspace-accent)) 11%, #0c1b29); }
+.command-guide-icon { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--item-accent, var(--workspace-accent)); border-radius: var(--ui-radius-3); color: var(--item-accent, var(--workspace-accent)); background: color-mix(in srgb, var(--item-accent, var(--workspace-accent)) 11%, #0c1b29); }
 .command-guide-icon .command-icon { width: 21px; height: 21px; }
 .command-guide > header > div { min-width: 0; display: grid; gap: 0.18rem; }
 .command-guide > header small { overflow: hidden; color: #6f8799; font: 700 var(--ui-text-xs) var(--mono); text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
 .command-guide > header strong { color: #edf4f8; font-size: var(--ui-text-md); }
-.command-guide section { display: grid; gap: 0.3rem; padding: 0.65rem; border: 1px solid #263e53; border-radius: 7px; background: #0c1b29; }
+.command-guide section { display: grid; gap: 0.3rem; padding: 0.65rem; border: 1px solid #263e53; border-radius: var(--ui-radius-3); background: #0c1b29; }
 .command-guide h3 { margin: 0; color: var(--item-accent, var(--workspace-accent)); font: 700 var(--ui-text-xs) var(--mono); letter-spacing: 0.09em; text-transform: uppercase; }
 .command-guide p, .command-guide li { margin: 0; color: #9cafbd; font-size: var(--ui-text-xs); line-height: 1.5; }
 .command-guide ol { display: grid; gap: 0.35rem; margin: 0; padding-left: 1.15rem; }
