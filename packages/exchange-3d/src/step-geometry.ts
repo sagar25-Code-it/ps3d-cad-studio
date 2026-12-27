@@ -247,8 +247,16 @@ export function evaluateCurve(curve: StepCurve, u: number): StepVec3 {
       return add(curve.placement.origin, add(scale(curve.placement.refDirection, curve.semiAxis1Mm * Math.cos(u)), scale(y, curve.semiAxis2Mm * Math.sin(u))));
     }
     case "bspline":
-      return evaluateBspline(curve, u);
+      return evaluateBspline(curve, wrappedParameter(curve, u));
   }
+}
+
+/** A closed B-spline goes round again past its end; a face whose boundary crosses the join asks for such parameters. */
+function wrappedParameter(curve: Extract<StepCurve, { kind: "bspline" }>, u: number): number {
+  const [start, end] = curveDomain(curve);
+  if ((u >= start && u <= end) || !(end > start)) return u;
+  if (length3(subtract(evaluateBspline(curve, start), evaluateBspline(curve, end))) > 1e-6) return u;
+  return start + ((((u - start) % (end - start)) + (end - start)) % (end - start));
 }
 
 /** Rotates `point` about the line through `origin` along the unit `axis` by `angle` radians (Rodrigues). */

@@ -219,7 +219,8 @@ function unwrapLoop(surface: StepSurface, loop: StepFaceLoop, sameSense: boolean
       let ahead = step + 1;
       while (raw[(anchor + ahead) % count]!.pole) ahead += 1;
       const next = raw[(anchor + ahead) % count]!;
-      const v = entry.uv[1];
+      // A turned ellipse or closed curve repeats in this parameter too, so the pole is taken on the turn nearest the point before it.
+      const v = periodV > 0 ? unwrapNext(previous.v, entry.uv[1], periodV) : entry.uv[1];
       const direction = ((v > previous.v ? -1 : 1) * (sameSense ? 1 : -1)) as 1 | -1;
       const u = periodU > 0 ? strictlyBeyond(previous.u, next.uv[0], periodU, direction) : next.uv[0];
       ring.push({ u: previous.u, v, p: entry.p });
@@ -767,5 +768,15 @@ export function weldMesh(positions: readonly number[], indices: readonly number[
     const c = map[indices[index + 2]!]!;
     if (a !== b && b !== c && c !== a) triangles.push(a, b, c);
   }
-  return { positions: welded, indices: triangles };
+  // Only the points a triangle still uses are kept, so a body put into a part carries nothing it does not draw.
+  const kept = new Array<number>(welded.length / 3).fill(-1);
+  const compact: number[] = [];
+  const renumbered = triangles.map((index) => {
+    if (kept[index]! < 0) {
+      kept[index] = compact.length / 3;
+      compact.push(welded[index * 3]!, welded[index * 3 + 1]!, welded[index * 3 + 2]!);
+    }
+    return kept[index]!;
+  });
+  return { positions: compact, indices: renumbered };
 }

@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { formatForFileName, metersPerUnit, resolvedSourceUnit } from "./formats.js";
 import { inspectExchangeObject } from "./metrics.js";
-import type { ExchangeFormatRecord, ExchangeImportOptions, ExchangeImportResult } from "./types.js";
+import type { ExchangeFormatRecord, ExchangeImportedSolid, ExchangeImportOptions, ExchangeImportResult } from "./types.js";
 
 const MAX_FILES = 64;
+/** How far a triangle of an imported STEP surface may sit from the surface itself. */
+const STEP_CHORD_TOLERANCE_MM = 0.05;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 const MAX_VERTICES = 5_000_000;
 
@@ -21,16 +23,18 @@ export async function importReferenceModel(files: readonly File[], options: Exch
 
   const local = createLocalLoadingManager(files);
   try {
-    const object = await parsePrimary(primary.file, primary.format, local.manager);
+    const step = primary.format.id === "step" ? await stepObject(await primary.file.text()) : undefined;
+    const object = step?.object ?? await parsePrimary(primary.file, primary.format, local.manager);
     object.name = primary.file.name;
-    const sourceUnit = resolvedSourceUnit(primary.format, options.unit);
+    // A STEP file states its own unit and the reader has already applied it, so the unit choice must not scale it again.
+    const sourceUnit = step === undefined ? resolvedSourceUnit(primary.format, options.unit) : "mm";
     object.scale.multiplyScalar(metersPerUnit(sourceUnit));
     prepareRenderableObject(object, primary.file.name);
     object.updateMatrixWorld(true);
     const metrics = inspectExchangeObject(object);
     if (metrics.meshCount === 0 && metrics.pointCount === 0 && metrics.lineCount === 0) throw new Error("The file parsed but contained no supported mesh, point, or line geometry.");
     if (metrics.vertexCount + metrics.pointCount > MAX_VERTICES) throw new Error(`The parsed asset exceeds the ${MAX_VERTICES.toLocaleString()} vertex safety limit.`);
-    const warnings = buildWarnings(primary.format, options.unit, local.unresolved, candidates.length);
+    const warnings = [...buildWarnings(primary.format, options.unit, local.unresolved, candidates.length), ...(step?.notes ?? [])];
     return {
       object,
       format: primary.format,
@@ -39,7 +43,8 @@ export async function importReferenceModel(files: readonly File[], options: Exch
       sourceUnit,
       metrics,
       warnings,
-      releaseResources: local.release
+      releaseResources: local.release,
+      ...(step === undefined ? {} : { solids: step.solids })
     };
   } catch (error) {
     local.release();
@@ -113,34 +118,43 @@ async function parsePrimary(file: File, format: ExchangeFormatRecord, manager: T
       const hasColor = geometry.hasAttribute("color");
       return new THREE.Points(geometry, new THREE.PointsMaterial({ color: "#5bd8e8", size: 0.0016, sizeAttenuation: true, vertexColors: hasColor }));
     }
-    case "step":
-      return stepObject(await text());
     default:
       throw new Error(`${format.name} is cataloged but has no local viewport parser.`);
   }
 }
 
 /**
- * A STEP file read into the viewport. Each solid keeps its own mesh and its own name, and the surfaces are evaluated
- * at the chord tolerance rather than redrawn from the triangles another program would have written, so a hole that was
- * a cylinder comes back round. The file's own unit is applied here, which is why the object is then scaled back out of
- * millimetres: the importer scales every format by its source unit, and for STEP the file says what that unit is.
+ * A STEP file read for the viewport: one mesh for each solid, the solids themselves for putting into the part, and in
+ * plain words what was evaluated exactly, what was approximated and what was not read. Surfaces are evaluated at the
+ * chord tolerance rather than redrawn from another program's triangles, so a hole that was a cylinder comes back round.
  */
-async function stepObject(source: string): Promise<THREE.Object3D> {
+async function stepObject(source: string): Promise<{ readonly object: THREE.Object3D; readonly solids: readonly ExchangeImportedSolid[]; readonly notes: readonly string[] }> {
   const { readStepFile } = await import("./step-read.js");
-  const report = readStepFile(source, { chordToleranceMm: 0.05 });
-  if (!report.ok) throw new Error(report.message);
+  const report = readStepFile(source, { chordToleranceMm: STEP_CHORD_TOLERANCE_MM });
+  if (!report.ok) throw new Error(`${report.message} ${report.recovery}`);
   const root = new THREE.Group();
   for (const solid of report.value.solids) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute([...solid.positionsMm], 3));
     geometry.setIndex([...solid.indices]);
     const mesh = meshFromGeometry(geometry, solid.source === "exact-brep" ? "#6fd0e2" : "#c8b36a");
-    mesh.name = solid.productName === solid.name ? solid.name : `${solid.productName} · ${solid.name}`;
+    const owner = solid.instanceName !== "" ? solid.instanceName : solid.productName;
+    mesh.name = owner === solid.name || owner === "" ? solid.name : `${owner} · ${solid.name}`;
     root.add(mesh);
   }
   if (root.children.length === 0) throw new Error("The STEP file parsed but held no solid this reader could build.");
-  return root;
+
+  const count = report.value.solids.length;
+  const evaluated = report.value.solids.filter((solid) => solid.source === "exact-brep").length;
+  const stored = count - evaluated;
+  const notes = [`Read ${count} solid${count === 1 ? "" : "s"} from the file, in ${report.value.unitName}.`];
+  if (evaluated > 0) notes.push(`${evaluated} ${evaluated === 1 ? "was" : "were"} described by surfaces. Planes, cylinders, cones, spheres, tori and swept or revolved curves were evaluated on the surfaces themselves and turned into triangles within ${STEP_CHORD_TOLERANCE_MM} mm of them.`);
+  if (stored > 0) notes.push(`${stored} ${stored === 1 ? "was" : "were"} already triangles in the file and ${stored === 1 ? "is" : "are"} shown as written.`);
+  notes.push(...report.value.warnings);
+  const skipped = Object.entries(report.value.skipped);
+  if (skipped.length > 0) notes.push(`Not read, so a body may have gaps: ${skipped.map(([name, total]) => `${name} (${total})`).join(", ")}.`);
+  notes.push("PS3D holds what it imports as triangle meshes: the file's surfaces, history, constraints and tolerances are not kept.");
+  return { object: root, solids: report.value.solids, notes };
 }
 
 function meshFromGeometry(geometry: THREE.BufferGeometry, color: string): THREE.Mesh {
@@ -223,6 +237,6 @@ function buildWarnings(format: ExchangeFormatRecord, requestedUnit: ExchangeImpo
   if (candidateCount > 1) warnings.push("Multiple primary 3D files were selected; PS3D opened the first supported model and treated the rest as companions.");
   if (unresolved.length > 0) warnings.push(`${unresolved.length} missing or non-local companion resource request(s) were blocked.`);
   if (format.id === "vtk") warnings.push("Three.js has deprecated its legacy VTK loader; convert future assets to glTF when possible.");
-  if (format.id === "step" && requestedUnit !== "auto" && requestedUnit !== "mm") warnings.push(`A STEP file states its own unit and was read in that unit. The ${requestedUnit} source-unit choice then scaled it again; choose Auto to keep the file's own size.`);
+  if (format.id === "step" && requestedUnit !== "auto" && requestedUnit !== "mm") warnings.push(`A STEP file states its own unit, so the ${requestedUnit} source-unit choice was not applied.`);
   return warnings;
 }

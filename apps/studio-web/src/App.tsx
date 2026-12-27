@@ -86,7 +86,7 @@ import {
 } from "../../../packages/workbench-core/src/index.js";
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
-import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, placedMeshPositions, placementOfComponent, solidsOfPart, stepModelOf, stepPartOf, tessellatedSolidOf, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
+import { analyzeFaces, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, flatLayoutDxf, flatLayoutSvg, addStepSolidsToPart, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis } from "../../../packages/workbench-geometry/src/index.js";
 import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
@@ -121,6 +121,7 @@ import { isToExtent, resolveExtent, trimToFace } from "./extent-resolve.js";
 import { reachTargetFromClick, vertexPickGuides, type ReachPickMode } from "./reach-pick.js";
 import { chainsOfSelection, chainsToToggle, nextEdgeSelection, straightEdgeFromTarget, vertexCrossSegments, vertexPickText, type SelectedEdgePick } from "./edge-pick-wiring.js";
 import { blendSpecOf, facesOfBody } from "./edge-blend-step.js";
+import { describeStepExport, planStepExport } from "./step-export.js";
 import { blendAllFeature, centroidHoleFeature } from "./one-shot-steps.js";
 import { applyParameterValues, bindTypedSize } from "./feature-parameters.js";
 import { openCommandPanel, openCommandPanelForEdit, panelAddFace, panelClearSelection, panelDraft, panelEdgeGroups, panelGlobalKeyCommits, panelNavigationLock, panelReopenPlan, panelSetHolePoint, panelTitle, panelToggleEdge, panelWithError, panelWithValue, type CommandPanelState, type PanelCommand, type PanelEdgeSet } from "./command-panel.js";
@@ -4021,56 +4022,25 @@ export function App(): React.JSX.Element {
   };
 
   /**
-   * Writes the part, and the assembly components that carry a snapshot mesh, as one STEP AP242 file. Nothing here
-   * reads the viewport: a body reaches the file as the surfaces its feature history names, or as triangles with the
-   * reason recorded, and the message repeats that split so the number of exact bodies is never guessed at.
+   * Writes what the workspace shows as one STEP AP242 file. Nothing here reads the viewport: a body reaches the file as
+   * the surfaces that made it, or as triangles with the reason recorded, and the message repeats that split so the
+   * number of exact bodies is never guessed at.
    */
   const exportStepFile = (unit: "mm" | "in"): void => {
     if (exchangeBusy) return;
     setExchangeBusy(true);
     const current = projectRef.current;
     try {
-      const previewBodies = (current.part.previewBodies ?? []).filter((body) => body.visible);
-      const generalBodies = (current.part.generalBodies ?? []).filter((body) => body.visible);
-      const leftOut: string[] = [];
-      const solids = solidsOfPart(previewBodies, generalBodies, (body) => {
-        const mesh = newPrimitiveMesh(body);
-        if (mesh === undefined) {
-          leftOut.push(body.name);
-          return undefined;
-        }
-        return { positionsMm: placedMeshPositions(mesh.positions, body.translationMm, body.rotationDeg), indices: mesh.indices };
-      });
-      const parts = solids.length === 0 ? [] : [stepPartOf("part:main", current.part.name || current.name, solids)];
-      const components = (current.assembly?.components ?? []).filter((component) => component.visible && component.mesh !== undefined);
-      const occurrences = components.map((component, index) => ({
-        id: `occurrence:${component.id}`,
-        name: component.name,
-        partId: `part:component-${index}`,
-        placement: placementOfComponent(component)
-      }));
-      const componentParts = components.map((component, index) => stepPartOf(
-        `part:component-${index}`,
-        component.name,
-        [tessellatedSolidOf(component.name, { positionsMm: component.mesh!.positionsMm, indices: component.mesh!.indices }, "an assembly component holds a snapshot mesh of a part, not its features")]
-      ));
-      const allParts = [...parts, ...componentParts];
-      if (allParts.length === 0) throw new Error("There is no visible body to write. Make a solid, or show one in the model browser, and try again.");
-      const assembly = occurrences.length === 0
-        ? undefined
-        : { id: "assembly:project", name: current.name, occurrences: parts.length === 0 ? occurrences : [{ id: "occurrence:part", name: current.part.name || current.name, partId: "part:main", placement: { origin: [0, 0, 0] as const, axis: [0, 0, 1] as const, refDirection: [1, 0, 0] as const } }, ...occurrences] };
-      const model = stepModelOf(current.name, unit, allParts, assembly, []);
-      const fileName = exportFileName(current.name, current.part.name || "part", "step");
-      const written = writeStepFile(model, { fileName });
+      const plan = planStepExport(current, unit);
+      if (plan === undefined) {
+        throw new Error(current.activeWorkspace === "assembly"
+          ? "There is no visible component to write. Show one in the assembly and try again."
+          : "There is no visible body to write. Make a solid, or show one in the model browser, and try again.");
+      }
+      const fileName = exportFileName(current.name, plan.source === "assembly" ? "assembly" : current.part.name || "part", "step");
+      const written = writeStepFile(plan.model, { fileName });
       downloadBlob(new Blob([written.text], { type: "application/step" }), fileName);
-      const exactPart = written.exactBodies.length === 0
-        ? "No body in it is exact"
-        : `${written.exactBodies.length} ${written.exactBodies.length === 1 ? "body is" : "bodies are"} written as exact surfaces`;
-      const tessellatedPart = written.tessellatedBodies.length === 0
-        ? ""
-        : ` ${written.tessellatedBodies.length} ${written.tessellatedBodies.length === 1 ? "body is" : "bodies are"} written as a tessellated shape: ${written.tessellatedBodies.map((body) => `${body.name} (${body.reason})`).join("; ")}.`;
-      const missingPart = leftOut.length === 0 ? "" : ` Left out, because there is neither an exact shape nor a mesh for ${leftOut.length === 1 ? "it" : "them"}: ${leftOut.join(", ")}.`;
-      const message = `Exported ${fileName} in ${unit === "in" ? "inches" : "millimetres"}. ${exactPart}.${tessellatedPart}${missingPart} No file written here has been opened in another CAD system yet.`;
+      const message = describeStepExport(fileName, unit, written);
       setExchangeFeedback(message);
       setStatusText(message);
       setStatus("ready");
@@ -4080,6 +4050,25 @@ export function App(): React.JSX.Element {
       setStatus("error");
       setStatusText(message);
     } finally { setExchangeBusy(false); }
+  };
+
+  /** Puts the solids of an imported STEP file into the part as mesh solids, as one Undo step. */
+  const addImportedSolids = (): void => {
+    const solids = activeImportRef.current?.solids;
+    if (solids === undefined || solids.length === 0) return;
+    const fileName = activeImportRef.current!.primaryFileName;
+    const added = addStepSolidsToPart(projectRef.current, solids, () => crypto.randomUUID());
+    const leftOut = added.leftOut.length === 0 ? "" : ` ${added.leftOut.join(" ")}`;
+    if (added.bodyIds.length === 0) {
+      setStatus("error");
+      setStatusText(`Nothing was added from ${fileName}.${leftOut}`);
+      return;
+    }
+    pushProject(added.project);
+    clearActiveImport();
+    setSelectedId(added.bodyIds[0]!);
+    setStatus("ready");
+    setStatusText(`Added ${added.bodyIds.length} solid ${added.bodyIds.length === 1 ? "body" : "bodies"} from ${fileName} to the part, as triangle meshes.${leftOut}`);
   };
 
   const exportPdfPackage = async (): Promise<void> => {
@@ -5067,7 +5056,7 @@ export function App(): React.JSX.Element {
       </section>}
       {!masterCartOpen && <>
       {project.activeWorkspace === "part" && activeImport === undefined && <PartInspector onGeneralBodyToAssembly={createComponentFromGeneralBody} onGeneralBodyVisibility={(bodyId) => { applyProjectOperation({ kind: "toggle-general-body-visibility", bodyId }); }} onGeneralBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-general-body", bodyId })) setSelectedId(null); }} design={designOf(project)} onEditFeature={editTimelineFeature} part={project.part} model={model} working={status === "working"} bodyColor={viewportState.bodyColor} shadingMode={viewportState.shadingMode} selectedId={selectedId} selectedFace={selectedFace !== null && selectedFace.bodyId === selectedId ? selectedFace.faceIndex : null} onSelectFace={(bodyId, faceIndex) => setSelectedFace(faceIndex === null ? null : { bodyId, faceIndex })} onSelect={setSelectedId} onBodyColor={(color) => viewportRef.current?.setBodyColor(color)} onShadingMode={(mode) => viewportRef.current?.setShadingMode(mode)} onCommit={(parameter, value) => void commitPartParameter(parameter, value)} onInsertIntoAssembly={insertCurrentPartIntoAssembly} onCreatePreviewBody={createPartPreviewBody} onPreviewBodyTransform={(bodyId, translationMm, rotationDeg) => applyProjectOperation({ kind: "set-part-preview-body-transform", bodyId, translationMm, rotationDeg })} onPreviewBodySize={(bodyId, sizeMm, primitiveParams) => applyProjectOperation({ kind: "set-part-preview-body-size", bodyId, sizeMm, ...(primitiveParams === undefined ? {} : { primitiveParams }) })} onPreviewBodyColor={(bodyId, color) => applyProjectOperation({ kind: "set-part-preview-body-color", bodyId, color })} onPreviewBodyVisibility={(bodyId) => applyProjectOperation({ kind: "toggle-part-preview-body-visibility", bodyId })} onPreviewBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-part-preview-body", bodyId })) setSelectedId(null); }} onConstructionReference={handleConstructionReference} />}
-      {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} />}
+      {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} onAddSolids={addImportedSolids} />}
       {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
       {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} onSheet={(sheet) => applyProjectOperation({ kind: "set-drawing-sheet", sheet })} onProjection={(projection) => applyProjectOperation({ kind: "set-drawing-projection", projection })} onScale={(scale) => applyProjectOperation({ kind: "set-drawing-scale", scale })} onDimensions={(show) => applyProjectOperation({ kind: "set-drawing-dimensions", show })} onViewPreset={(preset) => applyProjectOperation({ kind: "set-drawing-view-preset", preset })} onDisplayStyle={(style) => applyProjectOperation({ kind: "set-drawing-display-style", style })} onSectionView={(show) => applyProjectOperation({ kind: "set-drawing-section-view", show })} onDraftingStandard={(standard) => applyProjectOperation({ kind: "set-drawing-drafting-standard", standard })} onGdt={(show) => applyProjectOperation({ kind: "set-drawing-gdt", show })} onDatumScheme={(scheme) => applyProjectOperation({ kind: "set-drawing-datum-scheme", scheme })} onGdtSpecification={(positionMm, flatnessMm, perpendicularityMm) => applyProjectOperation({ kind: "set-drawing-gdt-specification", positionMm, flatnessMm, perpendicularityMm })} onGeneralTolerance={(linearMm, angularDeg) => applyProjectOperation({ kind: "set-drawing-general-tolerance", linearMm, angularDeg })} onNotes={(notes) => applyProjectOperation({ kind: "set-drawing-notes", notes })} onTitleBlock={(fields) => applyProjectOperation({ kind: "set-drawing-title-block", ...fields })} />}

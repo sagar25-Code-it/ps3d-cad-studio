@@ -43,6 +43,15 @@ export interface ExchangeImportOptions {
   readonly unit: ExchangeUnit;
 }
 
+/** One solid of an exact-CAD file, in millimetres, kept so it can be put into the part as a body and not only looked at. */
+export interface ExchangeImportedSolid {
+  readonly name: string;
+  readonly productName: string;
+  readonly instanceName: string;
+  readonly positionsMm: readonly number[];
+  readonly indices: readonly number[];
+}
+
 export interface ExchangeImportResult {
   readonly object: THREE.Object3D;
   readonly format: ExchangeFormatRecord;
@@ -52,6 +61,8 @@ export interface ExchangeImportResult {
   readonly metrics: ExchangeMetrics;
   readonly warnings: readonly string[];
   readonly releaseResources: () => void;
+  /** Present for a STEP file: the solids it holds. */
+  readonly solids?: readonly ExchangeImportedSolid[];
 }
 
 export type ExchangeExportFormat = "glb" | "gltf" | "obj" | "stl" | "ply" | "usdz";
