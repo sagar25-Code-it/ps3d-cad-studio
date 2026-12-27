@@ -51,3 +51,9 @@
 .link-status.missing { background: #c62836; }
 .freedom-row.over-constrained > button { border-color: #c62836; }
 .clash-pair { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.inspector-panel section.palette-reveal { animation: ps3d-assembly-reveal 1.2s ease-out; }
+@keyframes ps3d-assembly-reveal {
+  0%, 100% { box-shadow: none; }
+  20% { box-shadow: 0 0 0 2px #2a88c4; }
+}
+@media (prefers-reduced-motion: reduce) { .inspector-panel section.palette-reveal { animation: none; outline: 2px solid #2a88c4; } }

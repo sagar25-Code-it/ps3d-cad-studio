@@ -557,7 +557,8 @@ export function App(): React.JSX.Element {
   const partModelScene = useMemo(() => withFormCages(withCosmeticThreads(buildPartPreview(project.part), project), project), [project.part, project.design]);
   const partSceneSet = useMemo(() => partScenes(partModelScene, project), [partModelScene, project.design]);
   const partScene = partSceneSet.view;
-  const interferences = useMemo(() => findAssemblyInterference(displayedAssembly), [displayedAssembly]);
+  // Screened where the design puts the parts, like the exact clash, so an exploded view cannot make the two disagree.
+  const interferences = useMemo(() => findAssemblyInterference({ ...displayedAssembly, explodeMm: 0 }), [displayedAssembly]);
   // The part-link state and the degrees of freedom are cheap: they read placements and signatures, so the panel keeps
   // them live. The exact clash and the clearance walk every triangle, so they run only when the user asks for them.
   const assemblyLinkable = useMemo(() => linkableBodies(project.part), [project.part]);
@@ -2771,6 +2772,17 @@ export function App(): React.JSX.Element {
     setAnalysisRequest((current) => ({ mode, nonce: (current?.nonce ?? 0) + 1 }));
   };
 
+  /** Brings a panel of the Assembly inspector into view and flashes it, so a ribbon button visibly does something. */
+  const revealAssemblyPanel = (testId: string): void => {
+    window.setTimeout(() => {
+      const panel = globalThis.document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      if (panel === null) return;
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      panel.classList.add("palette-reveal");
+      window.setTimeout(() => panel.classList.remove("palette-reveal"), 1400);
+    }, 60);
+  };
+
   const handleVirtualSelection = (selectionId: string): boolean => {
     if (selectionId.startsWith("design-health:")) {
       openDesignHealth();
@@ -2781,21 +2793,25 @@ export function App(): React.JSX.Element {
       return true;
     }
     if (selectionId === "analysis:exact-clash") {
+      revealAssemblyPanel("assembly-exact-clash");
       runAssemblyClash();
       return true;
     }
     if (selectionId === "analysis:clearance" || selectionId === "assembly-action:clearance") {
+      revealAssemblyPanel("assembly-clearance");
       setStatusText("Pick the first component, then the second in the Minimum clearance panel of the Assembly inspector, and press Measure clearance.");
       return true;
     }
     if (selectionId === "assembly-action:joints") {
       const jointCount = projectRef.current.assembly.joints?.length ?? 0;
+      revealAssemblyPanel(jointCount === 0 ? "assembly-joint-builder" : "assembly-joints");
       setStatusText(jointCount === 0
         ? "No joints yet. Select the parent component, then pick the child and a kind in the Create joint panel of the Assembly inspector."
-        : `${jointCount} joint${jointCount === 1 ? "" : "s"}: drag any freedom in the Joints panel of the Assembly inspector; a drag stops at the joint's limit.`);
+        : `${jointCount} joint${jointCount === 1 ? "" : "s"}: slide any freedom in the Joints panel, or select a jointed part and pull the arrow in the view; both stop at the joint's limit.`);
       return true;
     }
     if (selectionId === "assembly-action:freedoms") {
+      revealAssemblyPanel("assembly-freedoms");
       const over = assemblyFreedomRows.filter((row) => row.state === "over-constrained");
       setStatusText(over.length === 0
         ? `Degrees of freedom: ${assemblyFreedomRows.map((row) => `${row.componentName} ${row.translation}+${row.rotation}`).join(", ")}.`
@@ -2803,6 +2819,7 @@ export function App(): React.JSX.Element {
       return true;
     }
     if (selectionId === "assembly-action:part-links") {
+      revealAssemblyPanel("assembly-part-links");
       const stale = assemblyLinkRows.filter((row) => row.state === "out-of-date");
       if (stale.length === 0) {
         const linked = assemblyLinkRows.filter((row) => row.state === "up-to-date").length;
@@ -2829,6 +2846,7 @@ export function App(): React.JSX.Element {
       return true;
     }
     if (selectionId === "assembly-action:mates") {
+      revealAssemblyPanel("assembly-mates");
       const firstMate = projectRef.current.assembly.mates[0];
       if (firstMate !== undefined) { setSelectedId(firstMate.id); setStatusText(`Selected ${firstMate.name}. Direct-mate records are listed in the Assembly inspector.`); }
       else setStatusText("No direct mates yet — add one from the Assembly inspector to create a fixed relationship.");
