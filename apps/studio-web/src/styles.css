@@ -1,4 +1,6 @@
 @import "./styles/base.css";
+/* The design-system tokens (docs/DESIGN_SYSTEM.md) load before the shell so every sheet below can read them. */
+@import "./styles/design-system.css";
 @import "./styles/shell.css";
 @import "./styles/panels.css";
 @import "./styles/workspaces.css";

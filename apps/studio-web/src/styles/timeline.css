@@ -4,16 +4,16 @@
  * bottom padding while the strip is shown so nothing is covered.
  */
 .studio-app[data-timeline="on"] .workbench-grid { padding-bottom: 46px; box-sizing: border-box; }
-.timeline-bar { position: fixed; left: 0; right: 0; bottom: 34px; z-index: 30; display: flex; align-items: center; gap: 0.6rem; min-width: 0; height: 46px; padding: 0 0.7rem; border-top: 1px solid #aeb5bb; color: #2f353a; background: #eef0f2; box-shadow: 0 -4px 14px #15191d1f; font-size: 0.78rem; }
+.timeline-bar { position: fixed; left: 0; right: 0; bottom: 34px; z-index: 30; display: flex; align-items: center; gap: 0.6rem; min-width: 0; height: 46px; padding: 0 0.7rem; border-top: 1px solid #aeb5bb; color: #2f353a; background: #eef0f2; box-shadow: 0 -4px 14px #15191d1f; font-size: var(--ui-text-xs); }
 .timeline-controls { display: flex; gap: 0.2rem; }
-.timeline-controls button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid #c5ccd2; border-radius: 4px; color: #2f353a; background: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.timeline-controls button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid #c5ccd2; border-radius: var(--ui-radius-1); color: #2f353a; background: #fff; font-size: var(--ui-text-lg); line-height: 1; cursor: pointer; }
 .timeline-controls button:disabled { opacity: 0.4; cursor: default; }
 .timeline-controls button:not(:disabled):hover { background: #e4eef7; }
 .timeline-controls .command-icon { width: 14px; height: 14px; }
 .timeline-track { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; scrollbar-width: thin; }
 .timeline-slot { display: inline-flex; align-items: center; }
-.timeline-empty { margin: 0; color: #5d6a73; font-size: 0.74rem; white-space: nowrap; }
-.timeline-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 12rem; height: 30px; padding: 0 0.55rem; border: 1px solid #b9c1c8; border-radius: 5px; color: #2c3237; background: #fff; font: inherit; cursor: pointer; }
+.timeline-empty { margin: 0; color: #5d6a73; font-size: var(--ui-text-xs); white-space: nowrap; }
+.timeline-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 12rem; height: 30px; padding: 0 0.55rem; border: 1px solid #b9c1c8; border-radius: var(--ui-radius-2); color: #2c3237; background: #fff; font: inherit; cursor: pointer; }
 .timeline-chip .command-icon { flex: none; width: 15px; height: 15px; color: #1f6fb6; }
 .timeline-chip .timeline-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-chip:hover { border-color: #5a9fd4; background: #f0f7fd; }
@@ -25,8 +25,8 @@
 .timeline-chip.note { border-color: #b7791f; }
 .timeline-chip.note .command-icon { color: #b7791f; }
 .timeline-chip.inactive { opacity: 0.7; }
-.timeline-badge { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: #c0392b; font-size: 12px; line-height: 1; }
-.timeline-marker { display: inline-block; flex: none; width: 9px; height: 30px; margin: 0 1px; border-radius: 3px; cursor: pointer; }
+.timeline-badge { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: #c0392b; font-size: var(--ui-text-xs); line-height: 1; }
+.timeline-marker { display: inline-block; flex: none; width: 9px; height: 30px; margin: 0 1px; border-radius: var(--ui-radius-1); cursor: pointer; }
 .timeline-marker::before { content: ""; display: block; width: 1px; height: 100%; margin: 0 auto; background: transparent; }
 .timeline-marker:hover::before { background: #8fb7d8; }
 .timeline-marker.current { width: 14px; cursor: ew-resize; touch-action: none; }
@@ -34,52 +34,52 @@
 .timeline-marker.current.dragging::before { width: 5px; }
 .timeline-marker.drop { width: 14px; }
 .timeline-marker.drop::before { width: 3px; background: #1f6fb6; opacity: 0.55; }
-.timeline-rename { height: 30px; min-width: 9rem; padding: 0 0.5rem; border: 2px solid #1f6fb6; border-radius: 5px; font: inherit; }
+.timeline-rename { height: 30px; min-width: 9rem; padding: 0 0.5rem; border: 2px solid #1f6fb6; border-radius: var(--ui-radius-2); font: inherit; }
 /* The step menu is mounted at the app root (menuHost in TimelineBar.tsx), outside the strip's stacking context, and sits above every docked panel, command panel and dialog backdrop (the highest of those is 200). */
-.studio-app .timeline-menu { position: fixed; z-index: 240; display: grid; align-content: start; box-sizing: border-box; min-width: 11.5rem; max-width: calc(100vw - 16px); overflow-y: auto; padding: 0.25rem; border: 1px solid #aeb5bb; border-radius: 6px; background: #fff; box-shadow: 0 10px 28px #15191d55; }
-.studio-app .timeline-menu button { width: 100%; min-height: 32px; padding: 0.35rem 0.7rem; border: 0; border-radius: 4px; color: #2c3237; background: transparent; box-shadow: none; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.studio-app .timeline-menu { position: fixed; z-index: 240; display: grid; align-content: start; box-sizing: border-box; min-width: 11.5rem; max-width: calc(100vw - 16px); overflow-y: auto; padding: 0.25rem; border: 1px solid #aeb5bb; border-radius: var(--ui-radius-2); background: #fff; box-shadow: 0 10px 28px #15191d55; }
+.studio-app .timeline-menu button { width: 100%; min-height: 32px; padding: 0.35rem 0.7rem; border: 0; border-radius: var(--ui-radius-1); color: #2c3237; background: transparent; box-shadow: none; font: inherit; font-size: var(--ui-text-xs); text-align: left; cursor: pointer; }
 .studio-app .timeline-menu button:hover:not(:disabled), .studio-app .timeline-menu button:focus-visible { background: #e4eef7; }
 .studio-app .timeline-menu button:disabled { color: #8b949b; cursor: default; }
 .studio-app .timeline-menu button.danger { color: #b02a1c; }
 
 /* The selected-solid card and the collapsible template-plate parameters in the Part inspector. */
-.studio-app .plate-parameters { margin: 0 0 0.6rem; border: 1px solid #c5ccd2; border-radius: 6px; background: #fff; }
-.studio-app .plate-parameters > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; color: #2c3237; font-size: 12.5px; list-style: none; cursor: pointer; }
+.studio-app .plate-parameters { margin: 0 0 0.6rem; border: 1px solid #c5ccd2; border-radius: var(--ui-radius-2); background: #fff; }
+.studio-app .plate-parameters > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; color: #2c3237; font-size: var(--ui-text-xs); list-style: none; cursor: pointer; }
 .studio-app .plate-parameters > summary::-webkit-details-marker { display: none; }
-.studio-app .plate-parameters > summary span { color: #5d6a73; font-size: 12px; }
+.studio-app .plate-parameters > summary span { color: #5d6a73; font-size: var(--ui-text-xs); }
 .studio-app .plate-parameters[open] > summary { border-bottom: 1px solid #e0e4e8; }
-.studio-app .solid-card .solid-source { margin: 0.1rem 0 0.55rem; color: #4a545c; font-size: 12.5px; line-height: 1.45; }
+.studio-app .solid-card .solid-source { margin: 0.1rem 0 0.55rem; color: #4a545c; font-size: var(--ui-text-xs); line-height: 1.45; }
 .studio-app .solid-card .solid-warning.note { border-color: #b7791f; color: #6b4a12; background: #fdf6e3; }
-.studio-app .solid-card .solid-warning { margin: 0 0 0.55rem; padding: 0.4rem 0.55rem; border: 1px solid #c0392b; border-radius: 5px; color: #8f2a1f; background: #fdeceb; font-size: 12.5px; }
+.studio-app .solid-card .solid-warning { margin: 0 0 0.55rem; padding: 0.4rem 0.55rem; border: 1px solid #c0392b; border-radius: var(--ui-radius-2); color: #8f2a1f; background: #fdeceb; font-size: var(--ui-text-xs); }
 .studio-app .solid-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.65rem; }
-.studio-app .solid-actions button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.65rem; font-size: 12.5px; }
+.studio-app .solid-actions button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.65rem; font-size: var(--ui-text-xs); }
 .studio-app .solid-actions button.primary { border-color: #1f6fb6; color: #fff; background: #1f6fb6; }
 .studio-app .solid-actions button.danger { color: #b02a1c; }
 .studio-app .solid-actions .command-icon { width: 15px; height: 15px; }
 .studio-app .solid-steps { display: grid; gap: 0.3rem; margin: 0 0 0.6rem; padding: 0; list-style: none; }
-.studio-app .solid-steps li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.5rem; border: 1px solid #d3d9de; border-radius: 5px; background: #f7f9fa; }
+.studio-app .solid-steps li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.5rem; border: 1px solid #d3d9de; border-radius: var(--ui-radius-2); background: #f7f9fa; }
 .studio-app .solid-steps li.failed { border-color: #c0392b; background: #fdeceb; }
 .studio-app .solid-steps li span { display: grid; min-width: 0; }
-.studio-app .solid-steps li strong { font-size: 12.5px; }
-.studio-app .solid-steps li small { color: #5d6a73; font-size: 12px; overflow-wrap: anywhere; }
-.studio-app .solid-steps li button { flex: none; padding: 0.25rem 0.55rem; font-size: 12px; }
+.studio-app .solid-steps li strong { font-size: var(--ui-text-xs); }
+.studio-app .solid-steps li small { color: #5d6a73; font-size: var(--ui-text-xs); overflow-wrap: anywhere; }
+.studio-app .solid-steps li button { flex: none; padding: 0.25rem 0.55rem; font-size: var(--ui-text-xs); }
 
 /* Sketch-plane dialog: the offset field and the "sketch on a face" choices. */
-.sketch-plane-offset { display: grid; gap: 0.3rem; margin: 0.65rem 0 0; color: #2c3237; font-size: 12.5px; }
+.sketch-plane-offset { display: grid; gap: 0.3rem; margin: 0.65rem 0 0; color: #2c3237; font-size: var(--ui-text-xs); }
 .sketch-plane-offset .feature-edit-field { display: flex; align-items: center; gap: 0.5rem; }
-.sketch-plane-offset input { width: 7rem; padding: 0.4rem 0.5rem; border: 1px solid #aeb5bb; border-radius: 5px; font: inherit; font-size: 12.5px; }
-.sketch-plane-offset small { color: #5d6a73; font-size: 12px; }
+.sketch-plane-offset input { width: 7rem; padding: 0.4rem 0.5rem; border: 1px solid #aeb5bb; border-radius: var(--ui-radius-2); font: inherit; font-size: var(--ui-text-xs); }
+.sketch-plane-offset small { color: #5d6a73; font-size: var(--ui-text-xs); }
 .sketch-plane-faces { display: grid; gap: 0.35rem; margin-top: 0.7rem; }
-.sketch-plane-faces-title { color: #5d6a73; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
-.sketch-plane-face { display: flex; align-items: center; gap: 0.55rem; padding: 0.45rem 0.6rem; border: 1px solid #c5ccd2; border-radius: 6px; background: #fff; font: inherit; text-align: left; cursor: pointer; }
+.sketch-plane-faces-title { color: #5d6a73; font-size: var(--ui-text-xs); letter-spacing: 0.04em; text-transform: uppercase; }
+.sketch-plane-face { display: flex; align-items: center; gap: 0.55rem; padding: 0.45rem 0.6rem; border: 1px solid #c5ccd2; border-radius: var(--ui-radius-2); background: #fff; font: inherit; text-align: left; cursor: pointer; }
 .sketch-plane-face:hover { border-color: #5a9fd4; background: #f0f7fd; }
 .sketch-plane-face .command-icon { flex: none; width: 17px; height: 17px; color: #1f6fb6; }
 .sketch-plane-face span { display: grid; min-width: 0; }
-.sketch-plane-face strong { font-size: 12.5px; }
-.sketch-plane-face small { color: #5d6a73; font-size: 12px; }
+.sketch-plane-face strong { font-size: var(--ui-text-xs); }
+.sketch-plane-face small { color: #5d6a73; font-size: var(--ui-text-xs); }
 
 /* Menubar dropdowns: section dividers and disabled items that still explain themselves. */
-.cad-menu-popover button.has-divider { margin-top: 0.3rem; border-top: 1px solid #dfe3e7; border-radius: 0 0 4px 4px; padding-top: 0.55rem; }
+.cad-menu-popover button.has-divider { margin-top: 0.3rem; border-top: 1px solid #dfe3e7; border-radius: 0 0 var(--ui-radius-1) var(--ui-radius-1); padding-top: 0.55rem; }
 .cad-menu-popover button:disabled { opacity: 0.5; cursor: default; }
 
 /* Command palette: the gated-commands toggle in the footer. */
@@ -91,22 +91,22 @@
 .save-project-dialog .new-project-dirty .command-icon { color: #c77b2b; }
 
 /* Exchange Center: what a visible-scene export holds right now. */
-.exchange-export-contents { margin: 0.45rem 0 0.2rem; padding: 0.45rem 0.6rem; border: 1px solid #c5ccd2; border-radius: 6px; background: #f7f9fa; color: #2c3237; font-size: 12.5px; line-height: 1.5; }
+.exchange-export-contents { margin: 0.45rem 0 0.2rem; padding: 0.45rem 0.6rem; border: 1px solid #c5ccd2; border-radius: var(--ui-radius-2); background: #f7f9fa; color: #2c3237; font-size: var(--ui-text-xs); line-height: 1.5; }
 .exchange-export-contents span { color: #5d6a73; }
 
 /* Remote MCP host recipes in the Automate workspace. */
-.remote-host-center header .remote-test { flex: none; align-self: flex-start; padding: 0.5rem 0.9rem; border: 1px solid #1f6fb6; border-radius: 6px; color: #fff; background: #1f6fb6; font: inherit; font-size: 12.5px; cursor: pointer; }
+.remote-host-center header .remote-test { flex: none; align-self: flex-start; padding: 0.5rem 0.9rem; border: 1px solid #1f6fb6; border-radius: var(--ui-radius-2); color: #fff; background: #1f6fb6; font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
 .remote-host-center header .remote-test:disabled { opacity: 0.6; cursor: default; }
-.remote-probe { display: grid; gap: 0.15rem; margin: 0.6rem 0; padding: 0.55rem 0.7rem; border-radius: 6px; border: 1px solid #c5ccd2; font-size: 12.5px; }
-.remote-probe strong { font-size: 13px; }
+.remote-probe { display: grid; gap: 0.15rem; margin: 0.6rem 0; padding: 0.55rem 0.7rem; border-radius: var(--ui-radius-2); border: 1px solid #c5ccd2; font-size: var(--ui-text-xs); }
+.remote-probe strong { font-size: var(--ui-text-sm); }
 .remote-probe span { color: #4a545c; line-height: 1.45; }
 .remote-probe.ready { border-color: #2e7d4f; background: #ecf7f0; }
 .remote-probe.setup-required { border-color: #c77b2b; background: #fdf3e7; }
 .remote-probe.unreachable { border-color: #c0392b; background: #fdeceb; }
-.remote-recipe-grid article small { display: block; margin: 0.35rem 0; color: #5d6a73; font-size: 12px; line-height: 1.45; }
+.remote-recipe-grid article small { display: block; margin: 0.35rem 0; color: #5d6a73; font-size: var(--ui-text-xs); line-height: 1.45; }
 .remote-recipe-grid pre.recipe-steps { white-space: pre-wrap; }
-.remote-recipe-note { display: block; margin-top: 0.5rem; color: #5d6a73; font-size: 12px; }
-.remote-recipe-note code { font-size: 11.5px; }
+.remote-recipe-note { display: block; margin-top: 0.5rem; color: #5d6a73; font-size: var(--ui-text-xs); }
+.remote-recipe-note code { font-size: var(--ui-text-xs); }
 
 /* Padlock trailing icon on a fully-constrained sketch in the model browser. */
 .tree-item .tree-trailing { display: inline-flex; align-items: center; margin-left: auto; padding-left: 0.3rem; color: #2e7d4f; }
@@ -114,33 +114,33 @@
 .tree-item.selected .tree-trailing { color: #fff; }
 
 /* Quick-measure strip under the viewport: the selected entity's live metrics. */
-.studio-app .quick-measure-bar { position: absolute; left: 0.75rem; bottom: 2.6rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; padding: 0.4rem 0.7rem; border: 1px solid #c5ccd2; border-radius: 6px; background: rgba(255, 255, 255, 0.95); color: #2c3237; font-size: 12.5px; pointer-events: none; box-shadow: 0 2px 6px #15191d1a; }
+.studio-app .quick-measure-bar { position: absolute; left: 0.75rem; bottom: 2.6rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; padding: 0.4rem 0.7rem; border: 1px solid #c5ccd2; border-radius: var(--ui-radius-2); background: rgba(255, 255, 255, 0.95); color: #2c3237; font-size: var(--ui-text-xs); pointer-events: none; box-shadow: 0 2px 6px #15191d1a; }
 .studio-app .quick-measure-bar .quick-measure-title { font-weight: 600; color: #1f6fb6; }
 
 /* Delete-step confirmation (HS-02): the steps and solids that go with the one being deleted. The dialog frame is the dark shell one. */
 .studio-app .delete-step-list { display: grid; gap: 0.3rem; max-height: 14rem; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
-.studio-app .delete-step-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.7rem; padding: 0.4rem 0.6rem; border: 1px solid #315063; border-radius: 6px; background: #0d1e2b; }
-.studio-app .delete-step-list li strong { color: #edf6f8; font-size: 0.8rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-list li span { color: #afc0c8; font-size: 0.76rem; overflow-wrap: anywhere; }
+.studio-app .delete-step-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.7rem; padding: 0.4rem 0.6rem; border: 1px solid #315063; border-radius: var(--ui-radius-2); background: #0d1e2b; }
+.studio-app .delete-step-list li strong { color: #edf6f8; font-size: var(--ui-text-sm); overflow-wrap: anywhere; }
+.studio-app .delete-step-list li span { color: #afc0c8; font-size: var(--ui-text-xs); overflow-wrap: anywhere; }
 .studio-app .delete-step-choices { display: grid; gap: 0.35rem; min-width: 0; margin: 0.4rem 0; padding: 0; border: 0; }
-.studio-app .delete-step-choices legend { padding: 0; margin-bottom: 0.25rem; color: #afc0c8; font-size: 0.8rem; }
-.studio-app .delete-step-choices label { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.5rem 0.6rem; border: 1px solid #315063; border-radius: 6px; background: #0d1e2b; cursor: pointer; }
+.studio-app .delete-step-choices legend { padding: 0; margin-bottom: 0.25rem; color: #afc0c8; font-size: var(--ui-text-sm); }
+.studio-app .delete-step-choices label { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.5rem 0.6rem; border: 1px solid #315063; border-radius: var(--ui-radius-2); background: #0d1e2b; cursor: pointer; }
 .studio-app .delete-step-choices label.selected { border-color: #5aa7d6; background: #12293a; }
 .studio-app .delete-step-choices input { flex: none; width: 1rem; height: 1rem; margin: 0.15rem 0 0; }
 .studio-app .delete-step-choices label span { display: grid; gap: 0.15rem; min-width: 0; }
-.studio-app .delete-step-choices label strong { color: #edf6f8; font-size: 0.85rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-choices label small { color: #afc0c8; font-size: 0.8rem; overflow-wrap: anywhere; }
-.studio-app .delete-step-heading { margin: 0.5rem 0 0.25rem; color: #afc0c8; font-size: 0.8rem; }
+.studio-app .delete-step-choices label strong { color: #edf6f8; font-size: var(--ui-text-md); overflow-wrap: anywhere; }
+.studio-app .delete-step-choices label small { color: #afc0c8; font-size: var(--ui-text-sm); overflow-wrap: anywhere; }
+.studio-app .delete-step-heading { margin: 0.5rem 0 0.25rem; color: #afc0c8; font-size: var(--ui-text-sm); }
 .studio-app .engineering-confirmation-dialog > footer > button.primary.danger { border-color: #b8453a; color: #fff; background: #a93a30; }
 
 /* Browser rows (HS-10): the eye on a body row and the inline rename field. The row is a flex pair so the eye never overlaps the label. */
 .studio-app .tree-row { display: flex; align-items: stretch; gap: 2px; }
 .studio-app .tree-row > .tree-item { flex: 1 1 0; width: auto; min-width: 0; }
-.studio-app .tree-row > .tree-eye { flex: none; display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; border-color: transparent; border-radius: 5px; color: #3c4349; background: transparent; box-shadow: none; cursor: pointer; }
+.studio-app .tree-row > .tree-eye { flex: none; display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; border-color: transparent; border-radius: var(--ui-radius-2); color: #3c4349; background: transparent; box-shadow: none; cursor: pointer; }
 .studio-app .tree-row > .tree-eye:hover { border-color: #c5cacf; background: #fff; }
 .studio-app .tree-row > .tree-eye[aria-pressed="false"] { color: #8b949b; }
 .studio-app .tree-eye .command-icon { width: 16px; height: 16px; }
-.studio-app .tree-rename { box-sizing: border-box; width: 100%; min-height: 34px; margin: 2px 0; padding: 0 0.5rem; border: 2px solid #c62836; border-radius: 5px; color: #1f2327; background: #fff; font: inherit; font-size: 12.5px; }
+.studio-app .tree-rename { box-sizing: border-box; width: 100%; min-height: 34px; margin: 2px 0; padding: 0 0.5rem; border: 2px solid #c62836; border-radius: var(--ui-radius-2); color: #1f2327; background: #fff; font: inherit; font-size: var(--ui-text-xs); }
 .studio-app .tree-row > .tree-rename { flex: 1 1 0; width: auto; min-width: 0; }
 
 /* A step or solid that could not be rebuilt (HS-21): the row says so in the error colour, on top of the red chip in the timeline. */
@@ -160,5 +160,5 @@
 /* A run of pattern copies folded into one item (HS-19): the folded chip carries a plus, an open group has a small fold button before it. */
 .timeline-chip.group { border-style: dashed; }
 .timeline-chip .timeline-badge.group-count { color: #1f6fb6; background: #dcecfa; }
-.timeline-group-toggle { flex: none; width: 22px; height: 30px; margin-right: 0.25rem; padding: 0; border: 1px dashed #b9c1c8; border-radius: 5px; color: #1f6fb6; background: #fff; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+.timeline-group-toggle { flex: none; width: 22px; height: 30px; margin-right: 0.25rem; padding: 0; border: 1px dashed #b9c1c8; border-radius: var(--ui-radius-2); color: #1f6fb6; background: #fff; font: inherit; font-size: var(--ui-text-lg); line-height: 1; cursor: pointer; }
 .timeline-group-toggle:hover { border-color: #5a9fd4; background: #f0f7fd; }

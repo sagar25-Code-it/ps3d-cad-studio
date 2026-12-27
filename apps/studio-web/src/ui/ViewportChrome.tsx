@@ -237,7 +237,7 @@ function ViewCube({ state, onOrientation, onViewAngles }: { readonly state: View
     </svg>
     <button className={`viewcube-home ${state.orientation === "isometric" ? "active" : ""}`} onClick={() => onOrientation("isometric")} title="Isometric home view">HOME</button>
     <div className="viewbox-more" aria-label="Standard named views">
-      {ORIENTATION_KEYS.map((view) => <button key={view.id} className={state.orientation === view.id ? "active" : ""} onClick={() => onOrientation(view.id)} title={capitalize(view.id)}>{view.label}</button>)}
+      {ORIENTATION_KEYS.map((view) => <button key={view.id} className={state.orientation === view.id ? "active" : ""} onClick={() => onOrientation(view.id)} title={capitalize(view.id)} aria-label={`${capitalize(view.id)} view`}>{view.label}</button>)}
     </div>
     <small>{state.orientation === "custom" ? `${state.azimuthDeg}° / ${state.elevationDeg}°` : capitalize(state.orientation)}</small>
   </div>;

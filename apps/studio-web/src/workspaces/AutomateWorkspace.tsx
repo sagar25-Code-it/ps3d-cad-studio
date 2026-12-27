@@ -3,6 +3,7 @@ import type { EngineeringIntentPlan, WorkbenchOperation, WorkbenchProject, Works
 import { WORKBENCH_MCP_TOOLS, handleWorkbenchMcpTool, type Ps3dExperienceLevel, type WorkbenchMcpResult } from "../../../../packages/workbench-mcp/src/index.js";
 import { CapabilityBadge } from "../ui/CapabilityBadge.js";
 import { buildHostRecipes, readRemoteProbe, remoteMcpUrl, type RemoteProbeReading } from "../mcp-recipes.js";
+import { scrollMotion } from "../motion.js";
 
 interface AutomateWorkspaceProps {
   readonly project: WorkbenchProject;
@@ -146,7 +147,7 @@ export function AutomateWorkspace(props: AutomateWorkspaceProps): React.JSX.Elem
   useEffect(() => {
     if (props.remoteRevealRequest === 0) return;
     setView("guided");
-    const frame = window.requestAnimationFrame(() => remoteSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    const frame = window.requestAnimationFrame(() => remoteSectionRef.current?.scrollIntoView({ behavior: scrollMotion(), block: "start" }));
     return () => window.cancelAnimationFrame(frame);
   }, [props.remoteRevealRequest]);
   const demoOperation = useMemo(() => createDemoOperation(props.project, demoIntent), [demoIntent, props.project]);

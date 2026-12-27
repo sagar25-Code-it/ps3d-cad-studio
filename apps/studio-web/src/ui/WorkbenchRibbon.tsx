@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RibbonOverflow } from "./RibbonOverflow.js";
 import type { DisplayUnit } from "../../../../packages/model-schema/src/index.js";
 import type { AssemblyTemplateId, DrawingDatumScheme, DrawingDisplayStyle, DrawingDraftingStandard, DrawingSettings, ElectricalComponentKind, ElectricalStandard, ElectricalTemplateId, PartPreviewBodyShape, SurfaceIntent, VehicleLayerId, VehicleSimulationState, VehicleTemplateId, WorkbenchProject } from "../../../../packages/workbench-core/src/index.js";
 import type { SketchTool } from "../../../../packages/workbench-sketch/src/index.js";
@@ -551,6 +552,7 @@ export function WorkbenchRibbon(props: WorkbenchRibbonProps): React.JSX.Element 
     </>}
     <div className="ribbon-spacer" />
     <div className="ribbon-project-facts"><span>Revision</span><strong>{props.project.revision}</strong><span>Selection</span><strong>{props.selectedId?.split(":").at(-1) ?? "none"}</strong></div>
+    <RibbonOverflow />
   </section>;
 }
 

@@ -3,59 +3,59 @@
  * Every label inside the sketch canvas overlays stays at 11.5px or larger, the status strip wraps instead of truncating,
  * and the palette is wide enough for the larger text. Loaded after the theme sheets and before the responsive policy.
  */
-.studio-app .sketch-stage .canvas-hud { flex-wrap: wrap; gap: 0.15rem 0.9rem; font-size: 0.74rem; line-height: 1.35; }
-.studio-app .sketch-stage .canvas-hud strong { font-size: 0.74rem; }
+.studio-app .sketch-stage .canvas-hud { flex-wrap: wrap; gap: 0.15rem 0.9rem; font-size: var(--ui-text-xs); line-height: 1.35; }
+.studio-app .sketch-stage .canvas-hud strong { font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .sketch-palette { width: 204px; font-size: 0.78rem; }
-.studio-app .sketch-stage .sketch-palette header span { font-size: 0.66rem; }
+.studio-app .sketch-stage .sketch-palette header span { font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .sketch-palette header strong { font-size: 0.88rem; }
 .studio-app .sketch-stage .sketch-palette header button { padding: 0.32rem 0.55rem; font-size: 0.76rem; }
 .studio-app .sketch-stage .sketch-palette > label { padding: 0.3rem 0.12rem; font-size: 0.78rem; }
 .studio-app .sketch-stage .sketch-palette .palette-action { margin-top: 0.4rem; padding: 0.4rem 0.5rem; font-size: 0.78rem; }
-.studio-app .sketch-stage .sketch-make-solid .make-solid-title { font-size: 0.68rem; }
+.studio-app .sketch-stage .sketch-make-solid .make-solid-title { font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .sketch-make-solid .make-solid-row { grid-template-columns: 1fr 1fr auto; }
 .studio-app .sketch-stage .sketch-make-solid select,
 .studio-app .sketch-stage .sketch-make-solid input { padding: 0.3rem; font-size: 0.76rem; }
-.studio-app .sketch-stage .sketch-make-solid small { font-size: 0.72rem; }
-.studio-app .sketch-stage .make-solid-plane { font-size: 0.72rem; }
-.studio-app .sketch-stage .palette-shortcuts { font-size: 0.72rem; }
+.studio-app .sketch-stage .sketch-make-solid small { font-size: var(--ui-text-xs); }
+.studio-app .sketch-stage .make-solid-plane { font-size: var(--ui-text-xs); }
+.studio-app .sketch-stage .palette-shortcuts { font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .palette-number { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0.12rem; border-bottom: 1px solid #dfe2e5; font-size: 0.78rem; }
 .studio-app .sketch-stage .palette-number input { width: 4.2rem; padding: 0.25rem; border: 1px solid #aeb5bb; border-radius: 3px; color: #2c3237; background: #fff; font-size: 0.78rem; text-align: right; }
-.studio-app .sketch-stage .navigation-bar span { font-size: 0.72rem; }
+.studio-app .sketch-stage .navigation-bar span { font-size: var(--ui-text-xs); }
 
 /* The in-place editor for a driving dimension. */
 .studio-app .sketch-stage .dimension-editor { position: absolute; z-index: 9; display: grid; gap: 0.25rem; width: 190px; padding: 0.4rem 0.5rem; border: 1px solid #e0a93a; border-radius: 6px; color: #fff3cb; background: #1b1405f2; box-shadow: 0 6px 20px #0007; font-family: var(--mono); }
-.studio-app .sketch-stage .dimension-editor label { display: grid; grid-template-columns: 4.4rem 1fr 1.4rem; align-items: center; gap: 0.35rem; font-size: 0.74rem; }
+.studio-app .sketch-stage .dimension-editor label { display: grid; grid-template-columns: 4.4rem 1fr 1.4rem; align-items: center; gap: 0.35rem; font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .dimension-editor label span { color: #f0cc7a; }
 .studio-app .sketch-stage .dimension-editor input { min-width: 0; padding: 0.18rem 0.3rem; border: 1px solid #8a6a1c; border-radius: 3px; color: #fff8e4; background: #0e0a02; font: 0.78rem var(--mono); text-align: right; }
 .studio-app .sketch-stage .dimension-editor input:focus { outline: 2px solid #f4bd42; outline-offset: 0; }
-.studio-app .sketch-stage .dimension-editor small { color: #c9a24a; font-size: 0.72rem; }
-.studio-app .sketch-stage .dimension-editor em { color: #c9a24a; font-size: 0.68rem; font-style: normal; }
+.studio-app .sketch-stage .dimension-editor small { color: #c9a24a; font-size: var(--ui-text-xs); }
+.studio-app .sketch-stage .dimension-editor em { color: #c9a24a; font-size: var(--ui-text-xs); font-style: normal; }
 
 /* Typed input next to the cursor while a shape is being placed. */
 .studio-app .sketch-stage .dynamic-input { position: absolute; z-index: 9; display: grid; gap: 0.25rem; width: 190px; padding: 0.4rem 0.5rem; border: 1px solid #3a8fd0; border-radius: 6px; color: #e2eefb; background: #0b1a27f2; box-shadow: 0 6px 20px #0007; font-family: var(--mono); }
-.studio-app .sketch-stage .dynamic-input label { display: grid; grid-template-columns: 4.2rem 1fr 1.4rem; align-items: center; gap: 0.35rem; font-size: 0.74rem; }
+.studio-app .sketch-stage .dynamic-input label { display: grid; grid-template-columns: 4.2rem 1fr 1.4rem; align-items: center; gap: 0.35rem; font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .dynamic-input label span { color: #9fc2de; }
 .studio-app .sketch-stage .dynamic-input input { min-width: 0; padding: 0.18rem 0.3rem; border: 1px solid #35597a; border-radius: 3px; color: #f2f8ff; background: #07131d; font: 0.78rem var(--mono); text-align: right; }
 .studio-app .sketch-stage .dynamic-input label.locked input { border-color: #f2b84a; color: #ffe7b0; }
 .studio-app .sketch-stage .dynamic-input input:focus { outline: 2px solid #5db4f2; outline-offset: 0; }
-.studio-app .sketch-stage .dynamic-input small { color: #7f9db6; font-size: 0.72rem; }
-.studio-app .sketch-stage .dynamic-input em { color: #7f9db6; font-size: 0.68rem; font-style: normal; }
+.studio-app .sketch-stage .dynamic-input small { color: #7f9db6; font-size: var(--ui-text-xs); }
+.studio-app .sketch-stage .dynamic-input em { color: #7f9db6; font-size: var(--ui-text-xs); font-style: normal; }
 
 /* Typed-input errors, the Select Other list and the shortcut editor (input extras). */
 .studio-app .sketch-stage .dynamic-input label.invalid input { border-color: #ff6b6b; color: #ffd2d2; background: #2a0d0d; }
-.studio-app .sketch-stage .dynamic-input .dynamic-error { color: #ff9c9c; font-size: 0.7rem; font-style: normal; line-height: 1.25; }
-.studio-app .sketch-stage .dynamic-input .dynamic-note { color: #f2b84a; font-size: 0.68rem; font-style: normal; line-height: 1.25; }
+.studio-app .sketch-stage .dynamic-input .dynamic-error { color: #ff9c9c; font-size: var(--ui-text-xs); font-style: normal; line-height: 1.25; }
+.studio-app .sketch-stage .dynamic-input .dynamic-note { color: #f2b84a; font-size: var(--ui-text-xs); font-style: normal; line-height: 1.25; }
 .studio-app .sketch-stage .select-other { position: absolute; z-index: 10; display: grid; min-width: 11rem; max-width: 16rem; gap: 2px; padding: 0.3rem; border: 1px solid #3a8fd0; border-radius: 6px; color: #e2eefb; background: #0b1a27f2; box-shadow: 0 6px 20px #0007; font-size: 0.76rem; }
 .studio-app .sketch-stage .select-other header { display: flex; align-items: center; justify-content: space-between; padding: 0 0.2rem 0.2rem; color: #9fc2de; }
 .studio-app .sketch-stage .select-other header button { border: 0; color: inherit; background: transparent; font-size: 1rem; cursor: pointer; }
 .studio-app .sketch-stage .select-other button[role="option"] { display: grid; grid-template-columns: 1.2rem 1fr; gap: 0.3rem; align-items: center; padding: 0.22rem 0.3rem; border: 1px solid transparent; border-radius: 4px; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .studio-app .sketch-stage .select-other button[role="option"]:hover { background: #17344d; }
 .studio-app .sketch-stage .select-other button[role="option"].current { border-color: #f2b84a; color: #ffe7b0; }
-.studio-app .sketch-stage .select-other em { padding: 0.2rem 0.2rem 0; color: #7f9db6; font-size: 0.66rem; font-style: normal; }
-.studio-app .sketch-palette .palette-hint { display: block; padding: 0.25rem 0.12rem; color: #6b7880; font-size: 0.68rem; }
+.studio-app .sketch-stage .select-other em { padding: 0.2rem 0.2rem 0; color: #7f9db6; font-size: var(--ui-text-xs); font-style: normal; }
+.studio-app .sketch-palette .palette-hint { display: block; padding: 0.25rem 0.12rem; color: #6b7880; font-size: var(--ui-text-xs); }
 .shortcut-editor { width: min(640px, calc(100vw - 2rem)); max-height: calc(100vh - 2.5rem); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .shortcut-editor-body { display: grid; gap: 0.6rem; padding: 0.8rem 1rem; overflow: auto; }
-.shortcut-editor-hint { margin: 0; color: #52636d; font-size: 0.74rem; }
+.shortcut-editor-hint { margin: 0; color: #52636d; font-size: var(--ui-text-xs); }
 .shortcut-editor-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 1.6rem; font-size: 0.76rem; }
 .shortcut-editor-notice.error { color: #a32626; }
 .shortcut-editor-notice.conflict { color: #8a5a00; }
@@ -69,6 +69,6 @@
 .shortcut-editor .shortcut-key.unbound { color: #7a8790; }
 .shortcut-editor .shortcut-key.capturing { border-color: #166eaa; color: #0f3b60; background: #dcebf6; outline: 2px solid #5db4f2; }
 .shortcut-editor-actions { display: flex; gap: 0.3rem; justify-content: flex-end; }
-.shortcut-editor-actions button, .shortcut-editor-status button, .shortcut-editor-footer button { padding: 0.2rem 0.55rem; border: 1px solid #8c9aa5; border-radius: 4px; color: #35424a; background: #fff; font-size: 0.72rem; cursor: pointer; }
+.shortcut-editor-actions button, .shortcut-editor-status button, .shortcut-editor-footer button { padding: 0.2rem 0.55rem; border: 1px solid #8c9aa5; border-radius: 4px; color: #35424a; background: #fff; font-size: var(--ui-text-xs); cursor: pointer; }
 .shortcut-editor-actions button:disabled { opacity: 0.45; cursor: default; }
 .shortcut-editor-footer { display: flex; justify-content: space-between; padding: 0.7rem 1rem; border-top: 1px solid #c4cdd2; }

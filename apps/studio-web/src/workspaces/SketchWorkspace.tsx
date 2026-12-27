@@ -140,6 +140,7 @@ import { useGestureMagnet } from "../gesture/gesture-hooks.js";
 import { textBoxPoints, textBoxTopRight, textPathData } from "./sketch/text-draw.js";
 import { useSketchText } from "./sketch/useSketchText.js";
 import { planTextHeight } from "../../../../packages/workbench-sketch/src/text-plans.js";
+import { scrollMotion } from "../motion.js";
 
 type DrivingDimension = "length" | "width" | "height" | "radius" | "angle" | "arc-length" | "perimeter";
 type PlaneKey = "xy" | "xz" | "yz";
@@ -609,7 +610,7 @@ export function SketchWorkspace(props: SketchWorkspaceProps): React.JSX.Element 
     setPaletteLayout((current) => (current.collapsed ? { ...current, collapsed: false } : current));
     const palette = paletteRef.current;
     if (palette === null) return undefined;
-    palette.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    palette.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
     palette.classList.add("palette-reveal");
     const timer = window.setTimeout(() => palette.classList.remove("palette-reveal"), 1200);
     return () => window.clearTimeout(timer);

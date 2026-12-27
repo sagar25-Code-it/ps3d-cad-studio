@@ -30,7 +30,7 @@
 .driving-dimension.repositionable .driving-dimension-hit { cursor: grab; }
 .driving-dimension-hit { cursor: pointer; }
 .driving-dimension-hit:focus-visible { outline: 2px solid #4aa8f0; }
-.studio-app .sketch-stage .dimension-editor label.dimension-reference-toggle { grid-template-columns: auto 1fr; font-size: 0.7rem; }
+.studio-app .sketch-stage .dimension-editor label.dimension-reference-toggle { grid-template-columns: auto 1fr; font-size: var(--ui-text-xs); }
 .studio-app .sketch-stage .dimension-editor label.dimension-reference-toggle input { width: auto; text-align: left; }
 
 /* ---- handles: a visible dot and a larger invisible target ---- */
@@ -56,17 +56,17 @@
 .studio-app .sketch-stage .sketch-palette.collapsed header { padding-bottom: 0; border-bottom: 0; }
 .sketch-palette .palette-collapse { min-width: 1.9rem; }
 .sketch-palette .palette-segments { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.2rem; margin: 0.3rem 0; }
-.sketch-palette .palette-segments button { padding: 0.28rem 0.2rem; font-size: 0.72rem; }
+.sketch-palette .palette-segments button { padding: 0.28rem 0.2rem; font-size: var(--ui-text-xs); }
 .sketch-palette .palette-segments button.active, .sketch-palette .palette-view-tools button.active { border-color: #1f6fb6; color: #1f6fb6; background: #eaf5fb; font-weight: 700; }
 .sketch-palette details { padding: 0.2rem 0; border-bottom: 1px solid #dfe2e5; }
-.sketch-palette details summary { cursor: pointer; font-size: 0.74rem; font-weight: 600; }
+.sketch-palette details summary { cursor: pointer; font-size: var(--ui-text-xs); font-weight: 600; }
 .sketch-palette .constraint-legend { display: grid; gap: 0.1rem; margin: 0.25rem 0 0; padding: 0; list-style: none; max-height: 11rem; overflow-y: auto; }
 .sketch-palette .constraint-legend li.absent { opacity: 0.5; }
-.sketch-palette .constraint-legend label { display: grid; grid-template-columns: auto 1.6rem 1fr; align-items: center; gap: 0.3rem; border: 0; padding: 0.08rem 0; font-size: 0.72rem; }
+.sketch-palette .constraint-legend label { display: grid; grid-template-columns: auto 1.6rem 1fr; align-items: center; gap: 0.3rem; border: 0; padding: 0.08rem 0; font-size: var(--ui-text-xs); }
 .sketch-palette .constraint-legend b { font-family: var(--mono); text-align: center; }
 .sketch-palette .palette-view-tools { display: grid; grid-template-columns: 1fr; gap: 0.2rem; margin: 0.35rem 0; }
-.sketch-palette .palette-view-tools button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.45rem; font-size: 0.74rem; text-align: left; }
-.sketch-palette .palette-dimension-display small { display: block; margin-top: 0.2rem; color: #697178; font-size: 0.68rem; }
+.sketch-palette .palette-view-tools button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.45rem; font-size: var(--ui-text-xs); text-align: left; }
+.sketch-palette .palette-dimension-display small { display: block; margin-top: 0.2rem; color: #697178; font-size: var(--ui-text-xs); }
 
 /* ---- relation records in the inspector ---- */
 .record-list-scroll { max-height: 16rem; overflow-y: auto; }
@@ -76,7 +76,7 @@
 .record-row.selected .record-pick { outline: 2px solid #e0a93a; outline-offset: -2px; }
 .record-row.relaxed .record-pick { opacity: 0.6; }
 .record-row.redundant .record-pick { border-color: #ff6b6b; }
-.record-row .record-relax, .record-row .record-delete { padding: 0.25rem 0.45rem; font-size: 0.68rem; }
+.record-row .record-relax, .record-row .record-delete { padding: 0.25rem 0.45rem; font-size: var(--ui-text-xs); }
 
 /* ---- touch screens: bigger targets ---- */
 @media (pointer: coarse) {

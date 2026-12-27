@@ -123,7 +123,8 @@ export function ProjectTree({ project, selectedId, selectedStepId, onSelectStep,
   const workingSketchListed = history.editingSketchId === null && (project.sketch.entities.length > 0 || project.activeWorkspace === "sketch");
   // HS-21: a solid whose rebuild failed says so on its row, with the step and the reason.
   const failures = failedBodies(history);
-  return <aside ref={treeRef} className="project-tree" aria-label="Model browser and feature history" onContextMenu={(event) => {
+  // The id is what the rail's collapse button points at with aria-controls (apps/studio-web/src/ui/PanelRails.tsx).
+  return <aside ref={treeRef} id="model-browser-panel" className="project-tree" aria-label="Model browser and feature history" onContextMenu={(event) => {
     event.preventDefault();
     const row = (event.target as Element).closest<HTMLElement>("[data-tree-id]");
     const id = row?.dataset["treeId"] ?? null;
