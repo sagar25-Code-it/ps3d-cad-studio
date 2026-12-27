@@ -7,11 +7,14 @@ import type {
   DrawingViewPreset,
   PartIntent
 } from "../../workbench-core/src/index.js";
+import type { GdtCharacteristic } from "./gdt.js";
 
 export type DrawingViewId = "front" | "top" | "right" | "section-a" | "isometric";
 export type DrawingViewRole = "base" | "projected" | "section" | "pictorial";
 export type DrawingDimensionKind = "linear" | "diameter" | "basic" | "linear-chain" | "linear-baseline" | "ordinate";
-export type GdtCharacteristic = "position" | "flatness" | "perpendicularity";
+export type { GdtCharacteristic };
+/** The three characteristics the centred-bore plate sheet writes; the full set of fourteen is in gdt.ts. */
+export type PlateGdtCharacteristic = Extract<GdtCharacteristic, "position" | "flatness" | "perpendicularity">;
 
 export interface DrawingViewRecord {
   readonly id: DrawingViewId;
@@ -35,7 +38,7 @@ export interface DrawingDimensionRecord {
 
 export interface DrawingGdtFrameRecord {
   readonly id: string;
-  readonly characteristic: GdtCharacteristic;
+  readonly characteristic: PlateGdtCharacteristic;
   readonly toleranceMm: number;
   readonly diameterZone: boolean;
   readonly datumReferences: readonly ("A" | "B" | "C")[];
@@ -288,7 +291,7 @@ function dimension(id: string, kind: DrawingDimensionKind, nominalMm: number, to
   return { id, kind, nominalMm, label, toleranceSource, sourceId, viewId };
 }
 
-function gdtFrame(id: string, characteristic: GdtCharacteristic, toleranceMm: number, diameterZone: boolean, datumReferences: readonly ("A" | "B" | "C")[], sourceId: string): DrawingGdtFrameRecord {
+function gdtFrame(id: string, characteristic: PlateGdtCharacteristic, toleranceMm: number, diameterZone: boolean, datumReferences: readonly ("A" | "B" | "C")[], sourceId: string): DrawingGdtFrameRecord {
   return { id, characteristic, toleranceMm, diameterZone, datumReferences, sourceId, valueSource: "explicit-drawing-specification" };
 }
 
@@ -483,7 +486,7 @@ function featureControlFrame(record: DrawingGdtFrameRecord, x: number, y: number
   return `<g class="feature-control-frame" data-characteristic="${record.characteristic}" fill="#f9fbfc" stroke="#173346" stroke-width="0.4"><rect x="${n(x)}" y="${n(y)}" width="${n(totalWidth)}" height="7"/>${separators.map((offset) => `<path d="M${n(x + offset)} ${n(y)}v7"/>`).join("")}${gdtSymbol(record.characteristic, x + symbolWidth / 2, y + 3.5)}<g fill="#173346" stroke="none" font-family="ui-monospace,monospace" font-size="3.2" text-anchor="middle"><text x="${n(x + symbolWidth + toleranceWidth / 2)}" y="${n(y + 5)}">${escapeXml(toleranceText)}</text>${datumTexts}</g></g>`;
 }
 
-function gdtSymbol(characteristic: GdtCharacteristic, x: number, y: number): string {
+function gdtSymbol(characteristic: PlateGdtCharacteristic, x: number, y: number): string {
   if (characteristic === "position") return `<g fill="none" stroke="#173346" stroke-width="0.45"><circle cx="${n(x)}" cy="${n(y)}" r="2.1"/><path d="M${n(x - 3)} ${n(y)}h6M${n(x)} ${n(y - 3)}v6"/></g>`;
   if (characteristic === "flatness") return `<path d="M${n(x - 2.6)} ${n(y + 1.7)}h4.4l1.1-3.4h-4.4z" fill="none" stroke="#173346" stroke-width="0.55"/>`;
   return `<path d="M${n(x - 2.4)} ${n(y - 2.4)}v4.8h4.8M${n(x - 0.2)} ${n(y + 2.4)}v-2.2h2.6" fill="none" stroke="#173346" stroke-width="0.55"/>`;

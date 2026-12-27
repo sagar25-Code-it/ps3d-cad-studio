@@ -309,8 +309,8 @@ export function scaleText(scale: number): string {
 }
 
 /** Everything drawn on one sheet, in sheet millimetres. */
-export function buildSheet(spec: SheetSpec, views: readonly DrawingViewContent[], sheetAnnotations: readonly SheetPrimitive[] = []): SheetResult {
-  const arrangement = arrangeViews(views, spec);
+export function buildSheet(spec: SheetSpec, views: readonly DrawingViewContent[], sheetAnnotations: readonly SheetPrimitive[] = [], options: { readonly gapMm?: number } = {}): SheetResult {
+  const arrangement = arrangeViews(views, spec, options);
   const byId = new Map(arrangement.placements.map((placement) => [placement.id, placement]));
   const primitives: SheetPrimitive[] = [...sheetFurniture(spec)];
   for (const view of views) {

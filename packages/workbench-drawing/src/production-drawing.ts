@@ -177,7 +177,8 @@ export function detailViewContent(request: DetailViewRequest): DetailViewResult 
       label: `DETAIL ${request.definition.label.toUpperCase()} (${scaleText(scale)})`,
       kind: "detail",
       segments: detail.segments,
-      detailCircleRadiusMm: request.definition.radiusMm,
+      // The circle round the detail is drawn at the enlarged size, the same as the lines inside it.
+      detailCircleRadiusMm: detail.radiusMm,
       scale: request.parentScale
     },
     parentAnnotations: detailCirclePrimitives(request.definition.label.toUpperCase(), request.definition.centreMm, request.definition.radiusMm),
