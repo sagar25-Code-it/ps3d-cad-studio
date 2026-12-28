@@ -274,6 +274,19 @@ export const designSystemTests: readonly TestCase[] = [
     }
   },
   {
+    name: "No text colour falls back from a variable that is never defined, which is how light text ends up on a light panel",
+    run: () => {
+      const names = [...read("apps/studio-web/src/styles.css").matchAll(/@import "\.\/styles\/([a-z-]+)\.css";/g)].map((match) => `${STYLES}/${match[1]}.css`);
+      const sheets = names.map((path) => ({ path, css: read(path) }));
+      const defined = new Set(sheets.flatMap(({ css }) => [...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((match) => match[1]!)));
+      for (const { path, css } of sheets) {
+        for (const match of css.matchAll(/(?<![a-z-])color:\s*var\((--[a-z0-9-]+)\s*,/g)) assert(defined.has(match[1]!), `${path}: color reads ${match[1]}, which nothing defines`);
+      }
+      assert(/\.command-panel \{[^}]*color: var\(--ui-text\);/.test(read(`${STYLES}/command-panel.css`)), "the command panel's words follow the theme");
+      assert(/event\.preventDefault\(\); partHotkeyRef\.current\(command\)/.test(read("apps/studio-web/src/App.tsx")), "a Part letter that opens a panel is not also typed into it");
+    }
+  },
+  {
     name: "The token sheet loads before the shell's sheets and after the base, so every sheet below can read a token",
     run: () => {
       const entry = read("apps/studio-web/src/styles.css");

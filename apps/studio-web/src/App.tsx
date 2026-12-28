@@ -4786,7 +4786,8 @@ export function App(): React.JSX.Element {
       // Esc clears the face / edge selection (a pending viewport pick is cancelled by its own listener).
       if (key === "escape" && pickRef.current === null) { setSelectedFace(null); setSelectedVertex(null); setSelectedEdges((current) => current.length === 0 ? current : []); return; }
       const command = partHotkeyCommand(key, projectRef.current.activeWorkspace);
-      if (command !== undefined) { partHotkeyRef.current(command); return; }
+      // The command may focus a field as it opens; without this the letter that opened it is then typed into that field.
+      if (command !== undefined) { event.preventDefault(); partHotkeyRef.current(command); return; }
       // Outside the Part workspace the Fusion letters stand aside and the older view keys keep working.
       if (key === "f") { fitViewportRef.current(); return; }
       if (key === "m") setViewportNavigation("measure");
