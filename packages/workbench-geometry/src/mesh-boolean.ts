@@ -227,6 +227,10 @@ function boxesOverlap(a: Solid["bounds"], b: Solid["bounds"]): boolean {
 // BSP tree
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Every walk of the tree keeps its own stack instead of calling itself. A detailed body makes a tree thousands of nodes
+ * deep, and how deep a function may call itself depends on where it runs: a worker allows far less than the page does.
+ */
 class BspNode {
   plane: Plane | undefined;
   front: BspNode | undefined;
@@ -234,52 +238,69 @@ class BspNode {
   polygons: Poly[] = [];
 
   build(polygons: Poly[], depth: number): void {
-    if (polygons.length === 0) return;
-    if (depth > MAX_TREE_DEPTH) throw new Error("TOO_DEEP");
-    if (this.plane === undefined) this.plane = choosePlane(polygons);
-    const front: Poly[] = [];
-    const back: Poly[] = [];
-    for (const polygon of polygons) splitPolygon(this.plane, polygon, this.polygons, this.polygons, front, back);
-    if (front.length > 0) {
-      this.front ??= new BspNode();
-      this.front.build(front, depth + 1);
+    const work: { node: BspNode; input: Poly[]; depth: number }[] = [{ node: this, input: polygons, depth }];
+    for (let step = work.pop(); step !== undefined; step = work.pop()) {
+      const { node, input } = step;
+      if (input.length === 0) continue;
+      if (step.depth > MAX_TREE_DEPTH) throw new Error("TOO_DEEP");
+      node.plane ??= choosePlane(input);
+      const front: Poly[] = [];
+      const back: Poly[] = [];
+      for (const polygon of input) splitPolygon(node.plane, polygon, node.polygons, node.polygons, front, back);
+      if (back.length > 0) work.push({ node: (node.back ??= new BspNode()), input: back, depth: step.depth + 1 });
+      if (front.length > 0) work.push({ node: (node.front ??= new BspNode()), input: front, depth: step.depth + 1 });
     }
-    if (back.length > 0) {
-      this.back ??= new BspNode();
-      this.back.build(back, depth + 1);
+  }
+
+  /** This node and everything under it: each node before its front side, and its front side before its back. */
+  nodes(): BspNode[] {
+    const found: BspNode[] = [];
+    const work: BspNode[] = [this];
+    for (let node = work.pop(); node !== undefined; node = work.pop()) {
+      found.push(node);
+      if (node.back !== undefined) work.push(node.back);
+      if (node.front !== undefined) work.push(node.front);
     }
+    return found;
   }
 
   invert(): void {
-    for (let index = 0; index < this.polygons.length; index += 1) this.polygons[index] = flipPoly(this.polygons[index]!);
-    if (this.plane !== undefined) this.plane = { n: [-this.plane.n[0], -this.plane.n[1], -this.plane.n[2]], w: -this.plane.w };
-    this.front?.invert();
-    this.back?.invert();
-    const swap = this.front;
-    this.front = this.back;
-    this.back = swap;
+    for (const node of this.nodes()) {
+      for (let index = 0; index < node.polygons.length; index += 1) node.polygons[index] = flipPoly(node.polygons[index]!);
+      if (node.plane !== undefined) node.plane = { n: [-node.plane.n[0], -node.plane.n[1], -node.plane.n[2]], w: -node.plane.w };
+      const swap = node.front;
+      node.front = node.back;
+      node.back = swap;
+    }
   }
 
+  /** What is left of `polygons` outside this tree's solid: everything kept on the front side, then everything kept on the back. */
   clipPolygons(polygons: Poly[]): Poly[] {
-    if (this.plane === undefined) return polygons.slice();
-    const front: Poly[] = [];
-    const back: Poly[] = [];
-    for (const polygon of polygons) splitPolygon(this.plane, polygon, front, back, front, back);
-    const keptFront = this.front === undefined ? front : this.front.clipPolygons(front);
-    const keptBack = this.back === undefined ? [] : this.back.clipPolygons(back);
-    return keptFront.concat(keptBack);
+    const kept: Poly[] = [];
+    const work: { node: BspNode; input: Poly[] }[] = [{ node: this, input: polygons }];
+    for (let step = work.pop(); step !== undefined; step = work.pop()) {
+      const { node, input } = step;
+      if (node.plane === undefined) {
+        for (const polygon of input) kept.push(polygon);
+        continue;
+      }
+      const front: Poly[] = [];
+      const back: Poly[] = [];
+      for (const polygon of input) splitPolygon(node.plane, polygon, front, back, front, back);
+      if (node.back !== undefined) work.push({ node: node.back, input: back });
+      if (node.front !== undefined) work.push({ node: node.front, input: front });
+      else for (const polygon of front) kept.push(polygon);
+    }
+    return kept;
   }
 
   clipTo(other: BspNode): void {
-    this.polygons = other.clipPolygons(this.polygons);
-    this.front?.clipTo(other);
-    this.back?.clipTo(other);
+    for (const node of this.nodes()) node.polygons = other.clipPolygons(node.polygons);
   }
 
   allPolygons(): Poly[] {
-    let all = this.polygons.slice();
-    if (this.front !== undefined) all = all.concat(this.front.allPolygons());
-    if (this.back !== undefined) all = all.concat(this.back.allPolygons());
+    const all: Poly[] = [];
+    for (const node of this.nodes()) for (const polygon of node.polygons) all.push(polygon);
     return all;
   }
 }

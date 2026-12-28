@@ -1,8 +1,9 @@
 import type { DesignSolidFeature, PatternDefinition, PatternShape, WorkbenchOperation, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { MAX_DESIGN_FEATURES, MAX_GENERAL_BODIES, applyWorkbenchOperation, baseFeatureOf, describePattern, designOf, isFeatureActive, modifiesBody } from "../../../packages/workbench-core/src/index.js";
 import { patternTransforms, summarizePattern } from "../../../packages/workbench-geometry/src/index.js";
-import { isRebuildFailure, replayAllBodies } from "./design-regeneration.js";
+import { isRebuildFailure } from "./design-regeneration.js";
 import { copyGeneralBody, patternContextOf } from "./pattern-replay.js";
+import { replayAllBodies } from "./rebuild/rebuild-client.js";
 
 /** What the pattern dialog asks for. `featureIds` empty or absent patterns the whole body; otherwise it repeats those hole and cut steps. */
 export interface PatternRequest {

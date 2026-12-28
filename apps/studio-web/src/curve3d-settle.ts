@@ -1,7 +1,7 @@
 import type { WorkbenchOperation, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { applyWorkbenchOperation, designOf } from "../../../packages/workbench-core/src/index.js";
 import { followCurves3dReport } from "./curve3d-follow.js";
-import { replayAllBodies } from "./design-regeneration.js";
+import { replayAllBodies } from "./rebuild/rebuild-client.js";
 
 /**
  * After the solids of a timeline were rebuilt, the projected 3D curves that read them are worked out again (a curve projected onto the top

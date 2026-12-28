@@ -30,5 +30,6 @@
 @import "./styles/curve3d.css";
 @import "./styles/assembly.css";
 @import "./styles/drawing.css";
+@import "./styles/rebuild.css";
 /* Responsive policy must load last so workspace-specific fixed dimensions cannot override it. */
 @import "./styles/responsive.css";

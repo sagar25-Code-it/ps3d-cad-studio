@@ -648,3 +648,15 @@ An engineering review compared PS3D with Siemens NX and Fusion 360. This wave bu
 
 - In the built app: an earlier saved project reopened; STEP written and read back; a revolute joint held at its limit; exact clash and clearance; a production drawing exported in all three formats; a flange unfolded to a 124.52 mm blank; a weldment frame with its cut list. Layout probe clean at 1024x640, 1280x650, 1366x768, 1536x730, 1920x1080 and 2560x1300 on the sketch, part, assembly and drawing workspaces; the colour check covered all ten workspaces at 1536x730.
 - Not checked: any file in another CAD system, a real press brake, touch input, and a browser other than the built-in one.
+
+## Mesh rebuilds off the page thread (2026-12)
+
+Stage A of `docs/KERNEL_SPIKE_2026-12.md`. No new dependency, no kernel change and no change to saved files.
+
+- Timeline replay, adding and editing a solid step, Compute All, sketch-driven rebuilds, Combine, Trim to face, sheet metal flat patterns, clash and clearance, and the Part previews now run in workers (`apps/studio-web/src/rebuild/`). The page stays responsive while they run.
+- A rebuild longer than 400 ms shows a notice with its running time and Cancel. Cancel, a timeout (180 s for the model, 60 s for a preview) and a worker crash all leave the last saved revision as it was.
+- A result is applied only if the design did not change while it was being built. Any edit counts, including showing or hiding a sketch; switching workspace does not.
+- The mesh Boolean walks its BSP tree with its own stack. A worker allows far fewer nested calls than the page, so cuts that worked on the page had failed in the worker. Output is unchanged: 72 cases compared against the previous code, none differing.
+- Also fixed: command panel words were near-white on the light theme, and the letter that opened a panel was typed into its first field.
+- Still on the page thread: one-shot mesh edits on bodies that have no timeline step (hole, fillet, chamfer, counterbore, countersink, tapped hole, edge blend) and the pattern dialog preview. A browser without workers runs everything on the page as before.
+- Checked in the built app: a 9,600-triangle and an 11,600-triangle cut inside the worker (2 to 3 s, longest page stall about 64 ms); Cancel; a change made mid-rebuild being refused; the notice with the Extrude panel open at six window sizes from 1024 x 640 to 2560 x 1300. Not checked: a rebuild long enough to reach the timeout (tested with a fake worker only), and any browser other than the built-in one.

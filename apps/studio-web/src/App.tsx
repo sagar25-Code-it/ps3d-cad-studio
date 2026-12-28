@@ -97,7 +97,7 @@ import {
 import { newPrimitiveMesh } from "../../../packages/workbench-geometry/src/primitive-bodies.js";
 import { evaluateConstructionPlane, planeFrameOfFace, resolveBinder } from "../../../packages/workbench-geometry/src/index.js";
 import { analyzeFaces, annotatedFlatDxf, annotatedFlatSvg, applyEdgeBlend, bendTableRowsCsv, describePickedEdge, faceOutlineSegments, flangeReliefs, frameThroughPoints, addStepSolidsToPart, nearestFrameEdge, nearestPickableEdge, pickableEdges, resolveFace, sharedFlangeEnds, sheetFrameOf, shellBody, snapToAxis, SHEET_MATERIAL_RULES, type AnnotatedFlatLayout } from "../../../packages/workbench-geometry/src/index.js";
-import { assemblyClearance, findAssemblyClashes, assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
+import { assemblyExplodeLimitMm, buildAssemblyPreview, buildPartPreview, buildSurfacePreview, findAssemblyInterference, meshChamfer, meshCounterbore, meshCountersink, meshFillet, meshHole, meshTappedHole, METRIC_FASTENERS, COARSE_PITCH_MM, tapDrillDiameterMm } from "../../../packages/workbench-geometry/src/index.js";
 import { listPierceHits, pierceRefreshEdit, refreshPierceConstraints } from "../../../packages/workbench-geometry/src/sketch-pierce.js";
 import { buildVehiclePreview } from "../../../packages/workbench-vehicle/src/index.js";
 import { buildDesignHealthReport } from "../../../packages/workbench-health/src/index.js";
@@ -118,7 +118,7 @@ import {
   type ExchangeUnit
 } from "../../../packages/exchange-3d/src/index.js";
 import { detectSketchProfiles, explainNoProfiles, resolveProfileRegion, sketchToolLabel, type SketchTool } from "../../../packages/workbench-sketch/src/index.js";
-import { combineGeneralBodies, createGeneralSolidBody, type SketchPlane } from "./general-modeling.js";
+import { createGeneralSolidBody, type SketchPlane } from "./general-modeling.js";
 import { chooseBodyFor } from "./body-choice.js";
 import { DRAW_PROFILE_NEXT, FINISHED_SKETCH_NEXT, needsSecondSolid } from "./flow-text.js";
 import { isGlobalRenameKey, renameTargetFor } from "./rename-target.js";
@@ -128,7 +128,7 @@ import { EMPTY_REFERENCE_LAYER, sketchReferenceLayer } from "./sketch-reference.
 import { placementOfPickedPlane, sketchPlaneOfFace, type FacePick } from "./sketch-face-pick.js";
 import { edgesToPick, isSketchProjectCommand, needsPick, pickedEdgeRun, sourceBodyOf, type SketchProjectCommand, type SketchProjectPick } from "./sketch-project-command.js";
 import { planSketchProjectForSession, refreshLooseSketchProjections } from "./sketch-projection-refresh.js";
-import { isToExtent, resolveExtent, trimToFace } from "./extent-resolve.js";
+import { isToExtent, resolveExtent } from "./extent-resolve.js";
 import { reachTargetFromClick, vertexPickGuides, type ReachPickMode } from "./reach-pick.js";
 import { chainsOfSelection, chainsToToggle, nextEdgeSelection, straightEdgeFromTarget, vertexCrossSegments, vertexPickText, type SelectedEdgePick } from "./edge-pick-wiring.js";
 import { blendSpecOf, facesOfBody } from "./edge-blend-step.js";
@@ -150,7 +150,7 @@ import { shouldRefit } from "./view-fit.js";
 import { defaultCreateOperation, touchingBodies } from "./operation-default.js";
 import { hotkeyCancelsPanel, partHotkeyCommand, type PartHotkeyCommand } from "./part-hotkeys.js";
 import { createBodyEditHandlers, type BodyEditMode } from "./body-edit-handlers.js";
-import { flatPatternForBody, isRebuildFailure, isRebuildNote, sketchLookupOf, sketchNormal, hasModifiers, planeKeyOf, rebuildDependents, rebuildSolidFeature, replayAllBodies, throughAllOverride } from "./design-regeneration.js";
+import { isRebuildFailure, isRebuildNote, sketchLookupOf, sketchNormal, hasModifiers, planeKeyOf, throughAllOverride } from "./design-regeneration.js";
 import { TimelineBar } from "./ui/TimelineBar.js";
 import { chainAllButLast, groupDeleteHeadline, groupDeleteImpact, groupDeleteIntents, groupSuppressIntents } from "./ui/timeline-group-actions.js";
 import type { TimelineGroup } from "./ui/timeline-groups.js";
@@ -273,6 +273,9 @@ import { followCurves3d } from "./curve3d-follow.js";
 import { useCurve3dTools } from "./curve3d-tools.js";
 import { settleCurves3d } from "./curve3d-settle.js";
 import { scrollMotion } from "./motion.js";
+import { flatPatternForBody, rebuildSolidFeature, replayAllBodies, combineGeneralBodies, trimToFace, measureClearance as assemblyClearance, findClashes as findAssemblyClashes, modelRebuild, RebuildStoppedError } from "./rebuild/rebuild-client.js";
+import { onCurrentView, sameDesign } from "./rebuild/design-unchanged.js";
+import { RebuildNotice } from "./ui/RebuildNotice.js";
 
 type WithoutEnvelope<T> = T extends unknown ? Omit<T, "operationId" | "expectedRevision"> : never;
 type OperationIntent = WithoutEnvelope<WorkbenchOperation>;
@@ -436,6 +439,8 @@ export function App(): React.JSX.Element {
   const partCreatePanelRef = useRef<PartCreateState | null>(null);
   partCreatePanelRef.current = partCreate;
   const partCreateCommittingRef = useRef(false);
+  /** Set while the Edit Feature dock's change is building, so closing the dock stops that build and no other. */
+  const featureEditApplyingRef = useRef(false);
   const [treeRevealRequest, setTreeRevealRequest] = useState(0);
   const [sketchOptionsRevealRequest, setSketchOptionsRevealRequest] = useState(0);
   const [undoDepth, setUndoDepth] = useState(0);
@@ -742,6 +747,26 @@ export function App(): React.JSX.Element {
     const [workspace, recent] = await Promise.all([getPsCadWorkspaceStatus(), listRecentProjects()]);
     setFileWorkspaceStatus(workspace);
     setRecentProjects(recent);
+  }, []);
+
+  /** True when the design is still the one a result was worked out from; otherwise says why the result is dropped. */
+  const stillCurrent = (started: WorkbenchProject): boolean => {
+    if (sameDesign(projectRef.current, started)) return true;
+    setStatus("ready");
+    setStatusText("The design changed while it was rebuilding, so nothing was applied. Try it again.");
+    return false;
+  };
+
+  // A cancelled or timed-out build rejects wherever it was awaited; one place puts the status line back.
+  useEffect(() => {
+    const stopped = (event: PromiseRejectionEvent): void => {
+      if (!(event.reason instanceof RebuildStoppedError)) return;
+      event.preventDefault();
+      setStatus("ready");
+      setStatusText(event.reason.message);
+    };
+    window.addEventListener("unhandledrejection", stopped);
+    return () => window.removeEventListener("unhandledrejection", stopped);
   }, []);
 
   const applyProjectOperation = useCallback((intent: OperationIntent, announce = true): boolean => {
@@ -1453,8 +1478,10 @@ export function App(): React.JSX.Element {
       return undefined;
     }
     // A body with no timeline step of its own (saved before the timeline, or an import) keeps the older in-place Boolean.
+    const started = projectRef.current;
     const result = await combineGeneralBodies({ target, tool, mode: choice.mode, bodyId: `general-body:${crypto.randomUUID()}`, name: `${label} ${target.name}${choice.mode === "cut" ? " − " : " + "}${tool.name}`.slice(0, 120) });
     if (!result.ok) return result.message;
+    if (!sameDesign(projectRef.current, started)) return "The design changed while the bodies were being combined, so nothing was applied. Try it again.";
     if (!applyProjectOperation({ kind: "boolean-general-bodies", targetBodyId: target.id, toolBodyId: tool.id, mode: choice.mode, keepTool: choice.keepTool, body: result.body })) return "The project rejected the Boolean result.";
     setSelectedId(result.body.id);
     setCombineRequest(null);
@@ -2166,6 +2193,7 @@ export function App(): React.JSX.Element {
     const ordinal = history.features.filter((feature) => feature.kind === kind).length + 1;
     let found: { readonly feature: DesignSolidFeature; readonly reached: Extract<Awaited<ReturnType<typeof resolveExtent>>, { readonly ok: true }> } | undefined;
     let failure = "";
+    const started = projectRef.current;
     for (const direction of ["one-side", "flipped"] as const) {
       const feature: DesignSolidFeature = {
         id: `feature:${kind}-${crypto.randomUUID()}`, name: `${revolving ? "Revolve" : "Extrude"} to ${pickMode} ${ordinal}`, kind, suppressed: false,
@@ -2187,6 +2215,7 @@ export function App(): React.JSX.Element {
       if (!combined.ok) { setStatus("error"); setStatusText(`${lead} did not change the solid: ${combined.message}`); return; }
       resultBody = { ...combined.body, color: targetBody.color };
     }
+    if (!stillCurrent(started)) return;
     if (applyProjectOperation({ kind: "add-design-solid", feature: { ...feature, valueMm: reached.step.valueMm }, body: resultBody }, false)) {
       switchWorkspace("part");
       setSelectedId(bodyId);
@@ -2696,27 +2725,29 @@ export function App(): React.JSX.Element {
     setAssemblyClashRunning(true);
     setStatus("working");
     setStatusText("Measuring the exact clash over every triangle of every visible body.");
-    // The scan is synchronous; one frame is given back first so the panel can show that it is measuring.
-    window.setTimeout(() => {
-      const started = performance.now();
-      const report = findAssemblyClashes(assembly);
+    const revision = projectRef.current.revision;
+    const started = performance.now();
+    void findAssemblyClashes(assembly).then((report) => {
       const elapsedMs = Math.round(performance.now() - started);
-      setAssemblyClash({ report, revision: projectRef.current.revision, elapsedMs });
-      setAssemblyClashRunning(false);
+      setAssemblyClash({ report, revision, elapsedMs });
       setStatus("ready");
       setStatusText(report.interferingCount === 0
         ? `No interference: ${report.componentsTested} bodies, ${report.trianglesTested} triangles, ${report.triangleTests} triangle tests in ${elapsedMs} ms. ${report.touchingCount} pair${report.touchingCount === 1 ? "" : "s"} touching.`
         : `${report.interferingCount} interfering pair${report.interferingCount === 1 ? "" : "s"} out of ${report.pairsTested} tested: ${report.pairs.filter((pair) => pair.state === "interfering").map((pair) => `${pair.componentNames.join(" / ")}${pair.penetrationMeasured ? ` by ${pair.penetrationMm.toFixed(3)} mm` : ""}`).join("; ")}. ${report.triangleTests} triangle tests in ${elapsedMs} ms.`);
-    }, 0);
+    }).catch((error: unknown) => {
+      setStatus(error instanceof RebuildStoppedError ? "ready" : "error");
+      setStatusText(describeFailure(error, "Measuring the clash"));
+    }).finally(() => setAssemblyClashRunning(false));
   };
 
-  const measureAssemblyClearance = (firstId: string, secondId: string): void => {
-    const measurement = assemblyClearance(displayedAssemblyRef.current, firstId, secondId);
+  const measureAssemblyClearance = async (firstId: string, secondId: string): Promise<void> => {
+    const revision = projectRef.current.revision;
+    const measurement = await assemblyClearance(displayedAssemblyRef.current, firstId, secondId);
     if (measurement === undefined) {
       setStatusText("Both components need geometry PS3D can measure. A hidden component is left out of the scan.");
       return;
     }
-    setAssemblyClearanceState({ measurement, revision: projectRef.current.revision });
+    setAssemblyClearanceState({ measurement, revision });
     setStatus("ready");
     setStatusText(measurement.state === "clear"
       ? `${measurement.componentNames.join(" and ")} are ${measurement.distanceMm.toFixed(4)} mm apart, measured from (${measurement.firstPointMm.map((value) => value.toFixed(2)).join(", ")}) to (${measurement.secondPointMm.map((value) => value.toFixed(2)).join(", ")}) mm.`
@@ -3121,9 +3152,10 @@ export function App(): React.JSX.Element {
       const outcome = await commitWorkingSketchAtomically(current, { featureId: `feature:sketch-${crypto.randomUUID()}`, name: nextFeatureName(designOf(current), "Sketch"), then });
       if (!outcome.ok) { setStatus("error"); setStatusText(outcome.message); return undefined; }
       // The kernel rebuild is asynchronous; if the project moved meanwhile, redo the finish on the newer project rather than overwrite it.
-      if (projectRef.current.revision !== current.revision) continue;
-      lastSketchCommitRef.current = outcome.value;
-      return outcome.value;
+      if (!sameDesign(projectRef.current, current)) continue;
+      const finished = { ...outcome.value, project: onCurrentView(outcome.value.project, current, projectRef.current) };
+      lastSketchCommitRef.current = finished;
+      return finished;
     }
     setStatus("error");
     setStatusText("The project changed while the sketch was being finished. Press Finish again.");
@@ -3378,14 +3410,15 @@ export function App(): React.JSX.Element {
       resultBody = { ...combined.body, color: targetBody.color };
       // A cut that severs the solid keeps every piece: the step is added through a replay, which files the other pieces as bodies.
       if ((combined.pieces ?? []).length > 0) {
+        if (!stillCurrent(live)) return;
         if (await commitWithReplay({ kind: "add-design-solid", feature, body: resultBody }, feature.id, false, { from: base })) { switchWorkspace("part"); setSelectedId(bodyId); setStatus("ready"); }
         return;
       }
     }
-    if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while the solid was building, so it was not added. Try it again."); return; }
+    if (!sameDesign(projectRef.current, live)) { setStatus("ready"); setStatusText("The design changed while the solid was building, so it was not added. Try it again."); return; }
     const added = applyIntent(base, { kind: "add-design-solid", feature: stored, body: resultBody });
     if (!added.ok) { setStatus("error"); setStatusText(added.message); return; }
-    pushProject(added.value.project);
+    pushProject(onCurrentView(added.value.project, live, projectRef.current));
     setDiagnostic(undefined);
     {
       switchWorkspace("part");
@@ -3427,6 +3460,7 @@ export function App(): React.JSX.Element {
   const cancelPartCreate = (): void => {
     const open = partCreatePanelRef.current;
     if (open === null) return;
+    if (partCreateCommittingRef.current) modelRebuild.cancel();
     partCreatePanelRef.current = null;
     setPartCreate(null);
     setStatus("ready");
@@ -3488,6 +3522,8 @@ export function App(): React.JSX.Element {
   const commitWithReplay = async (intent: OperationIntent, mustApply?: string, forceReplay = false, options: { readonly from?: WorkbenchProject; readonly alsoApply?: readonly OperationIntent[] } = {}): Promise<boolean> => {
     // `from` is a project the caller worked out but has not recorded (a sketch finished by the same command); `alsoApply` are the
     // command's other changes (hiding a consumed tool). Everything lands as ONE project, so one Undo takes back the whole command (HS-25).
+    // Two replays at once would each start from the same design and the second would only be thrown away.
+    if (modelRebuild.state().pending > 0) { setStatusText("The last change is still rebuilding. Wait for it to finish, or press Cancel."); return false; }
     const live = projectRef.current;
     const before = options.from ?? live;
     const first = applyWorkbenchOperation(before, { ...intent, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: before.revision } as WorkbenchOperation);
@@ -3506,7 +3542,7 @@ export function App(): React.JSX.Element {
       // Projected 3D curves read the sketches as they are now; a sweep along one is rebuilt from the curve's new result.
       next = followCurves3d(next);
       const results = await replayAllBodies(next);
-      if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
+      if (!sameDesign(projectRef.current, live)) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
       const blocked = mustApply === undefined ? undefined : results.find((result) => result.featureId === mustApply && isRebuildFailure(result));
       if (blocked?.message !== undefined) { setStatus("error"); setStatusText(`Not applied: ${blocked.message}`); return false; }
       if (results.length > 0) {
@@ -3515,14 +3551,14 @@ export function App(): React.JSX.Element {
           next = second.value.project;
           // A sketch that projected one of the rebuilt solids but has no step yet is not replayed by any of them: refresh its curves by sketch.
           const loose = await refreshLooseSketchProjections(next);
-          if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
+          if (!sameDesign(projectRef.current, live)) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
           if (loose.length > 0) {
             const third = applyWorkbenchOperation(next, { kind: "regenerate-design", results: [], sketchCurves: loose, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
             if (third.ok) next = third.value.project;
           }
           // Projected 3D curves follow the solids that were just rebuilt (a sweep along one is rebuilt again).
           next = await settleCurves3d(next);
-          if (projectRef.current !== live) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
+          if (!sameDesign(projectRef.current, live)) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so that edit was not applied. Try it again."); return false; }
           const failed = results.filter(isRebuildFailure);
           if (failed.length > 0) summary = `${summary} ${failed.length} step${failed.length === 1 ? "" : "s"} could not be applied: ${failed[0]!.message}`;
           const noted = results.find((result) => isRebuildNote(result.message));
@@ -3534,7 +3570,7 @@ export function App(): React.JSX.Element {
       const applied = applyWorkbenchOperation(next, { ...extra, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
       if (applied.ok) next = applied.value.project;
     }
-    pushProject(next);
+    pushProject(onCurrentView(next, live, projectRef.current));
     setDiagnostic(undefined);
     setStatus("ready");
     setStatusText(summary);
@@ -3586,20 +3622,20 @@ export function App(): React.JSX.Element {
     const followedPlanes = planeFrames.length === 0 ? undefined : applyWorkbenchOperation(before, { kind: "follow-design-planes", frames: planeFrames, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: before.revision } as WorkbenchOperation);
     const start = followCurves3d(followedPlanes?.ok === true ? followedPlanes.value.project : before);
     const results = await replayAllBodies(start);
-    if (projectRef.current !== before) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so Compute All was not applied. Run it again."); return; }
+    if (!sameDesign(projectRef.current, before)) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so Compute All was not applied. Run it again."); return; }
     let next = start;
     if (results.length > 0) {
       const applied = applyWorkbenchOperation(next, { kind: "regenerate-design", results, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
       if (applied.ok) next = applied.value.project;
       const loose = await refreshLooseSketchProjections(next);
-      if (projectRef.current !== before) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so Compute All was not applied. Run it again."); return; }
+      if (!sameDesign(projectRef.current, before)) { setStatus("ready"); setStatusText("The design changed while it was rebuilding, so Compute All was not applied. Run it again."); return; }
       if (loose.length > 0) {
         const refreshed = applyWorkbenchOperation(next, { kind: "regenerate-design", results: [], sketchCurves: loose, operationId: `operation:ui-${crypto.randomUUID()}`, expectedRevision: next.revision } as WorkbenchOperation);
         if (refreshed.ok) next = refreshed.value.project;
       }
       next = await settleCurves3d(next);
     }
-    if (next !== before) pushProject(next);
+    if (next !== before) pushProject(onCurrentView(next, before, projectRef.current));
     const failed = results.filter(isRebuildFailure);
     setDiagnostic(undefined);
     setStatus(failed.length > 0 ? "error" : "ready");
@@ -3635,8 +3671,10 @@ export function App(): React.JSX.Element {
       if (await commitWithReplay({ kind: "update-design-solid", feature: next, body: existing }, next.id, replayAll)) setFeatureEdit(undefined);
       return;
     }
-    const rebuilt = await rebuildSolidFeature(next, sketchFeature, existing?.color, sketchLookupOf(designOf(projectRef.current)));
+    const started = projectRef.current;
+    const rebuilt = await rebuildSolidFeature(next, sketchFeature, existing?.color, sketchLookupOf(designOf(started)));
     if (!rebuilt.ok) { setStatus("error"); setStatusText(rebuilt.message); return; }
+    if (!stillCurrent(started)) return;
     if (applyProjectOperation({ kind: "update-design-solid", feature: next, body: rebuilt.body })) setFeatureEdit(undefined);
   };
 
@@ -4973,8 +5011,8 @@ export function App(): React.JSX.Element {
     const editing = patternDialog?.mode === "edit" ? patternDialog.groupId : undefined;
     const outcome = editing !== undefined ? await editPattern(before, editing, request) : await addPattern(before, request);
     if (!outcome.ok) return outcome.message;
-    if (projectRef.current !== before) return "The design changed while the pattern was rebuilding, so it was not applied. Try it again.";
-    pushProject(outcome.project);
+    if (!sameDesign(projectRef.current, before)) return "The design changed while the pattern was rebuilding, so it was not applied. Try it again.";
+    pushProject(onCurrentView(outcome.project, before, projectRef.current));
     setSelectedId(outcome.selectBodyId);
     setDiagnostic(undefined);
     setStatus("ready");
@@ -5274,7 +5312,7 @@ export function App(): React.JSX.Element {
       {!masterCartOpen && <>
       {project.activeWorkspace === "part" && activeImport === undefined && <PartInspector onGeneralBodyToAssembly={createComponentFromGeneralBody} onGeneralBodyVisibility={(bodyId) => { applyProjectOperation({ kind: "toggle-general-body-visibility", bodyId }); }} onGeneralBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-general-body", bodyId })) setSelectedId(null); }} design={designOf(project)} onEditFeature={editTimelineFeature} part={project.part} model={model} working={status === "working"} bodyColor={viewportState.bodyColor} shadingMode={viewportState.shadingMode} selectedId={selectedId} selectedFace={selectedFace !== null && selectedFace.bodyId === selectedId ? selectedFace.faceIndex : null} onSelectFace={(bodyId, faceIndex) => setSelectedFace(faceIndex === null ? null : { bodyId, faceIndex })} onSelect={setSelectedId} onBodyColor={(color) => viewportRef.current?.setBodyColor(color)} onShadingMode={(mode) => viewportRef.current?.setShadingMode(mode)} onCommit={(parameter, value) => void commitPartParameter(parameter, value)} onInsertIntoAssembly={insertCurrentPartIntoAssembly} onCreatePreviewBody={createPartPreviewBody} onPreviewBodyTransform={(bodyId, translationMm, rotationDeg) => applyProjectOperation({ kind: "set-part-preview-body-transform", bodyId, translationMm, rotationDeg })} onPreviewBodySize={(bodyId, sizeMm, primitiveParams) => applyProjectOperation({ kind: "set-part-preview-body-size", bodyId, sizeMm, ...(primitiveParams === undefined ? {} : { primitiveParams }) })} onPreviewBodyColor={(bodyId, color) => applyProjectOperation({ kind: "set-part-preview-body-color", bodyId, color })} onPreviewBodyVisibility={(bodyId) => applyProjectOperation({ kind: "toggle-part-preview-body-visibility", bodyId })} onPreviewBodyDelete={(bodyId) => { if (applyProjectOperation({ kind: "delete-part-preview-body", bodyId })) setSelectedId(null); }} onConstructionReference={handleConstructionReference} />}
       {project.activeWorkspace === "part" && activeImport !== undefined && <ImportedModelInspector result={activeImport} onExchange={() => setExchangeOpen(true)} onClear={clearActiveImport} onAddSolids={addImportedSolids} />}
-      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} linkReports={assemblyLinkRows} bodyChoices={assemblyBodyChoices} onRebuildComponents={(componentIds) => applyProjectOperation({ kind: "rebuild-assembly-components", ...(componentIds === undefined ? {} : { componentIds }) })} onLinkComponent={(componentId, bodyId) => applyProjectOperation({ kind: "link-assembly-component", componentId, bodyId })} onUnlinkComponent={(componentId) => applyProjectOperation({ kind: "unlink-assembly-component", componentId })} freedoms={assemblyFreedomRows} jointProblems={assemblyJointProblems} onAddJoint={(joint) => applyProjectOperation({ kind: "add-assembly-joint", joint })} onDeleteJoint={(jointId) => { if (applyProjectOperation({ kind: "delete-assembly-joint", jointId }) && selectedId === jointId) setSelectedId(null); }} onDriveJoint={(jointId, motion) => applyProjectOperation({ kind: "set-assembly-joint-motion", jointId, motion })} onPreviewJoint={previewAssemblyJoint} onCommitJoint={commitAssemblyJoint} dragFreedom={assemblyDragFreedom} onDragFreedom={setAssemblyDragFreedom} onJointLimits={(jointId, limits) => applyProjectOperation({ kind: "set-assembly-joint-limits", jointId, limits })} onRestJoints={() => applyProjectOperation({ kind: "rest-assembly-joints" })} projectRevision={project.revision} clash={assemblyClash} clashRunning={assemblyClashRunning} onRunClash={runAssemblyClash} clearance={assemblyClearanceState} onMeasureClearance={measureAssemblyClearance} />}
+      {project.activeWorkspace === "assembly" && <AssemblyInspector assembly={displayedAssembly} maxExplodeMm={assemblyExplodeMaxMm} selectedId={selectedId} interferences={interferences} onTemplate={requestAssemblyTemplate} onExplodePreview={previewAssemblyExplode} onExplodeCommit={commitAssemblyExplode} onMove={(componentId, translationMm) => applyProjectOperation({ kind: "set-component-translation", componentId, translationMm })} onToggleGrounded={(componentId) => applyProjectOperation({ kind: "toggle-component-grounded", componentId })} onToggleVisible={(componentId) => applyProjectOperation({ kind: "toggle-component-visibility", componentId })} onDelete={deleteAssemblyComponent} onAddMate={(mate) => applyProjectOperation({ kind: "add-assembly-mate", mate })} onSolveMates={() => applyProjectOperation({ kind: "solve-assembly-mates" })} onDeleteMate={(mateId) => { if (applyProjectOperation({ kind: "delete-assembly-mate", mateId }) && selectedId === mateId) setSelectedId(null); }} onSelect={setSelectedId} onOpenElectricalSource={(componentId) => { switchWorkspace("electrical"); setSelectedId(componentId ?? null); setTreeRevealRequest((request) => request + 1); }} linkReports={assemblyLinkRows} bodyChoices={assemblyBodyChoices} onRebuildComponents={(componentIds) => applyProjectOperation({ kind: "rebuild-assembly-components", ...(componentIds === undefined ? {} : { componentIds }) })} onLinkComponent={(componentId, bodyId) => applyProjectOperation({ kind: "link-assembly-component", componentId, bodyId })} onUnlinkComponent={(componentId) => applyProjectOperation({ kind: "unlink-assembly-component", componentId })} freedoms={assemblyFreedomRows} jointProblems={assemblyJointProblems} onAddJoint={(joint) => applyProjectOperation({ kind: "add-assembly-joint", joint })} onDeleteJoint={(jointId) => { if (applyProjectOperation({ kind: "delete-assembly-joint", jointId }) && selectedId === jointId) setSelectedId(null); }} onDriveJoint={(jointId, motion) => applyProjectOperation({ kind: "set-assembly-joint-motion", jointId, motion })} onPreviewJoint={previewAssemblyJoint} onCommitJoint={commitAssemblyJoint} dragFreedom={assemblyDragFreedom} onDragFreedom={setAssemblyDragFreedom} onJointLimits={(jointId, limits) => applyProjectOperation({ kind: "set-assembly-joint-limits", jointId, limits })} onRestJoints={() => applyProjectOperation({ kind: "rest-assembly-joints" })} projectRevision={project.revision} clash={assemblyClash} clashRunning={assemblyClashRunning} onRunClash={runAssemblyClash} clearance={assemblyClearanceState} onMeasureClearance={(firstId, secondId) => void measureAssemblyClearance(firstId, secondId)} />}
       {project.activeWorkspace === "surface" && <SurfaceInspector surface={project.surface} metrics={surfacePreview.metrics} onParameter={(parameter, value) => applyProjectOperation({ kind: "set-surface-parameter", parameter, value })} />}
       {project.activeWorkspace === "drawing" && <DrawingWorkspace settings={project.drawing} artifact={drawing} sources={drawingSourceOptions(project, productionSpec === undefined)} onSource={chooseDrawingSource}
         {...(productionSpec === undefined || producedDrawing === undefined ? {} : { production: { drawing: productionSpec, built: producedDrawing, sheetIndex: drawingSheetIndex, onSheetIndex: setDrawingSheetIndex, onChange: (next: ProductionDrawing, label: string) => applyProjectOperation({ kind: "set-drawing-production", production: next, label }), onExport: exportDrawing } })}
@@ -5333,7 +5371,7 @@ export function App(): React.JSX.Element {
           : <p>The current assembly has {project.assembly.electricalLinks?.length ?? 0} ECAD-linked packages and {project.assembly.electricalRoutes?.length ?? 0} conductor paths. Replacing it with <strong>{pendingAssemblyTemplate.replaceAll("-", " ")}</strong> removes that physical trace from Assembly, while preserving the source schematic. The replacement is one undoable revision.</p>}</div><footer><button data-dialog-initial-focus onClick={() => setPendingAssemblyTemplate(undefined)}>Cancel</button><button className="danger" onClick={() => { const template = pendingAssemblyTemplate; setPendingAssemblyTemplate(undefined); applyProjectOperation({ kind: "apply-assembly-template", template }); }}>{project.assembly.electromechanicalSource === undefined ? "Replace assembly" : "Break link and replace"}</button></footer></section></div>}
     {pendingElectricalTemplate !== undefined && <div className="engineering-confirmation-backdrop"><section ref={engineeringDialogRef} tabIndex={-1} className="engineering-confirmation-dialog compact" role="dialog" aria-modal="true" aria-labelledby="electrical-template-replacement-title" aria-describedby="electrical-template-replacement-description"><header><div><span>SCHEMATIC REPLACEMENT REVIEW</span><h2 id="electrical-template-replacement-title">Replace current devices and nets?</h2></div><button onClick={cancelElectricalTemplateReview} aria-label="Close schematic replacement review">×</button></header><div className="engineering-review-copy" id="electrical-template-replacement-description"><p>Generating <strong>{pendingElectricalTemplate.replaceAll("-", " ")}</strong> replaces all {project.electrical.components.length} current devices and {project.electrical.nets.length} current nets, including local edits. The replacement is one undoable project revision.</p></div><footer><button data-dialog-initial-focus onClick={cancelElectricalTemplateReview}>Cancel</button><button className="danger" onClick={() => { const template = pendingElectricalTemplate; setPendingElectricalTemplate(undefined); if (applyProjectOperation({ kind: "apply-electrical-template", template })) setSelectedId(null); }}>Replace and generate</button></footer></section></div>}
     {pendingVehicleTemplate !== undefined && <div className="engineering-confirmation-backdrop"><section ref={engineeringDialogRef} tabIndex={-1} className="engineering-confirmation-dialog compact" role="dialog" aria-modal="true" aria-labelledby="vehicle-template-replacement-title" aria-describedby="vehicle-template-replacement-description"><header><div><span>VEHICLE TOPOLOGY REPLACEMENT REVIEW</span><h2 id="vehicle-template-replacement-title">Replace the current engineering study?</h2></div><button onClick={() => { setPendingVehicleTemplate(undefined); setStatusText("Vehicle replacement cancelled; the current topology and inputs were preserved."); }} aria-label="Close vehicle topology replacement review">×</button></header><div className="engineering-review-copy" id="vehicle-template-replacement-description"><p>Replacing <strong>{project.vehicle.template.replaceAll("-", " ")}</strong> with <strong>{pendingVehicleTemplate.replaceAll("-", " ")}</strong> resets all {Object.keys(project.vehicle.parameters).length} vehicle inputs, the suspension state, evidence-status fields, and layer visibility to the target generic template. The current {vehiclePreview.geometry.hardpoints.length}-hardpoint graph is removed. The replacement is one undoable project revision.</p><p>The new package remains illustrative and carries the same do-not-fabricate, roadworthiness, and homologation boundaries.</p></div><footer><button data-dialog-initial-focus onClick={() => { setPendingVehicleTemplate(undefined); setStatusText("Vehicle replacement cancelled; the current topology and inputs were preserved."); }}>Cancel</button><button className="danger" onClick={() => { const template = pendingVehicleTemplate; setPendingVehicleTemplate(undefined); if (applyProjectOperation({ kind: "apply-vehicle-template", template })) setSelectedId(null); }}>Replace topology and inputs</button></footer></section></div>}
-    {combineRequest !== null && <CombineDialog bodies={(project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name, visible: body.visible }))} initialTargetId={combineRequest.targetId} initialMode={combineRequest.mode} onApply={applyCombine} onCancel={() => setCombineRequest(null)} />}
+    {combineRequest !== null && <CombineDialog bodies={(project.part.generalBodies ?? []).map((body) => ({ id: body.id, name: body.name, visible: body.visible }))} initialTargetId={combineRequest.targetId} initialMode={combineRequest.mode} onApply={applyCombine} onCancel={() => { modelRebuild.cancel(); setCombineRequest(null); }} />}
     {patternDialog !== null && <PatternDialog
       key={`${patternDialog.mode}:${patternDialog.kind}:${patternDialog.groupId ?? patternDialog.sourceBodyId}`}
       kind={patternDialog.kind} mode={patternDialog.mode} sourceBodyId={patternDialog.sourceBodyId}
@@ -5344,7 +5382,8 @@ export function App(): React.JSX.Element {
       {...(patternDialog.initial === undefined ? {} : { initial: patternDialog.initial })}
       preview={(request) => previewPattern(projectRef.current, request)}
       onApply={applyPatternRequest}
-      onCancel={() => setPatternDialog(null)} />}
+      onCancel={() => { modelRebuild.cancel(); setPatternDialog(null); }} />}
+    <RebuildNotice />
     <CommandPalette open={paletteOpen} workspace={project.activeWorkspace} onClose={() => setPaletteOpen(false)} onCommand={executeCadCommand} />
     {!masterCartOpen && !renderStudioOpen && gestureWorkspaceOf(project.activeWorkspace) !== undefined && <>
       <CameraGestureControl
@@ -5382,7 +5421,7 @@ export function App(): React.JSX.Element {
     <AboutDialog open={aboutOpen} update={buildUpdate} onClose={() => setAboutOpen(false)} />
     <ChangeParametersDialog open={parametersOpen} project={project} busy={status === "working"} onApply={changeParameters} onClose={() => setParametersOpen(false)} />
     {curveTools.panels}
-    <FeatureEditDialog feature={featureEdit} project={project} busy={status === "working"} escapeFlags={escapeFlags} onApply={(next) => void updateTimelineSolid(next)} onClose={() => setFeatureEdit(undefined)} onPreview={setDockPreview} valueBridge={dockBridge} previewNote={partPreview.note} />
+    <FeatureEditDialog feature={featureEdit} project={project} busy={status === "working"} escapeFlags={escapeFlags} onApply={(next) => { featureEditApplyingRef.current = true; void updateTimelineSolid(next).finally(() => { featureEditApplyingRef.current = false; }); }} onClose={() => { if (featureEditApplyingRef.current) modelRebuild.cancel(); setFeatureEdit(undefined); }} onPreview={setDockPreview} valueBridge={dockBridge} previewNote={partPreview.note} />
     <BendTableDialog
       open={bendTableBodyId !== undefined}
       bodyName={project.part.generalBodies?.find((body) => body.id === bendTableBodyId)?.name ?? "Sheet metal"}

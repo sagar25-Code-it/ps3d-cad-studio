@@ -1,8 +1,8 @@
 import type { DesignSketchFeature, DesignSolidFeature, GeneralSolidBody, SketchEntity, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { designOf, isFeatureActive, modifiesBody, PROJECTION_NOTE_PREFIX } from "../../../packages/workbench-core/src/index.js";
-import { replayBodyState } from "./design-regeneration.js";
 import { LINKED_PROJECT_MODES, planSketchProject, type SketchProjectCommand, type SketchProjectPlan } from "./sketch-project-command.js";
 import { followSketchProjections, projectionBodyIds } from "./sketch-projection-follow.js";
+import { replayBodyState } from "./rebuild/rebuild-client.js";
 
 /**
  * Linked projections outside a rebuild. A rebuild works a sketch's projected curves out again whenever a step built on that sketch is

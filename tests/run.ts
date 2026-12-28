@@ -255,6 +255,7 @@ import { viewFitTests } from "./view-fit.test.js";
 import { partCreateTests } from "./part-create.test.js";
 import { partHotkeyTests } from "./part-hotkeys.test.js";
 import { combineStepTests } from "./combine-step.test.js";
+import { rebuildWorkerTests } from "./rebuild-worker.test.js";
 import { ribbonHonestyTests } from "./ribbon-honesty.test.js";
 import { hoverPickTests } from "./hover-pick.test.js";
 import { commandPanelTests } from "./command-panel.test.js";
@@ -503,6 +504,7 @@ const tests: readonly TestCase[] = [
   ...partCreateTests,
   ...partHotkeyTests,
   ...combineStepTests,
+  ...rebuildWorkerTests,
   ...ribbonHonestyTests,
   ...hoverPickTests,
   ...commandPanelTests,

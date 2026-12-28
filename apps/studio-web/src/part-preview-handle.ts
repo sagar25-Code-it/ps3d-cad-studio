@@ -2,9 +2,10 @@ import type { DesignSolidFeature, WorkbenchProject } from "../../../packages/wor
 import { designOf } from "../../../packages/workbench-core/src/index.js";
 import { valueFromDrag } from "../../../packages/viewport-three/src/handle-drag.js";
 import type { Mm3 } from "../../../packages/viewport-three/src/handle-drag.js";
-import { rebuildSolidFeature, sketchNormal } from "./design-regeneration.js";
+import { sketchNormal } from "./design-regeneration.js";
 import { parameterFieldsOf } from "./feature-parameters.js";
 import { panelEdgeGroups, type CommandPanelState } from "./command-panel.js";
+import { previewStepBuild as rebuildSolidFeature } from "./rebuild/rebuild-client.js";
 
 /**
  * Where the drag arrow of a command stands and what dragging it means. The arrow changes the command's main value (a fillet's radius,

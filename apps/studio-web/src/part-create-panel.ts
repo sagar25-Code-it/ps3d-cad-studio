@@ -1,10 +1,11 @@
 import type { DesignHistory, DesignSolidFeature, GeneralSolidBody, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { designOf, previewFieldExpression } from "../../../packages/workbench-core/src/index.js";
 import { detectSketchProfiles } from "../../../packages/workbench-sketch/src/index.js";
-import { rebuildSolidFeature, sketchLookupOf } from "./design-regeneration.js";
+import { sketchLookupOf } from "./design-regeneration.js";
 import { matchingSketches } from "./explicit-pick.js";
 import { defaultCreateOperation, touchingBodies } from "./operation-default.js";
 import { answerOnViewText, onViewLimitMessage, type OnViewParse } from "./ui/on-view-input.js";
+import { previewStepBuild as rebuildSolidFeature } from "./rebuild/rebuild-client.js";
 
 /**
  * The Part-environment Extrude and Revolve command panel (PT-05 / PT-06): the pure state and decisions behind

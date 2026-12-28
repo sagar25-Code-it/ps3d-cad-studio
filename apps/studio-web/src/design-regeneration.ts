@@ -228,7 +228,7 @@ function clipMessage(text: string): string {
 export function sketchLookupOf(history: ReturnType<typeof designOf>): SketchLookup {
   const lookup = (featureId: string): DesignSketchFeature | undefined => history.features.find((candidate): candidate is DesignSketchFeature => candidate.id === featureId && candidate.kind === "sketch");
   // A sweep along a 3D curve step reads the curve's points from the same history.
-  return Object.assign(lookup, { curvePath: (stepId: string, strandName?: string) => curveStepPath({ design: history }, stepId, strandName) });
+  return Object.assign(lookup, { history, curvePath: (stepId: string, strandName?: string) => curveStepPath({ design: history }, stepId, strandName) });
 }
 
 /** The direction a sketch's solids rise in: its datum plane's normal, moved onto the sketch's tilt or three-point plane. */

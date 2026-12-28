@@ -1,0 +1,53 @@
+/*
+ * The "a solid is being built" notice. It sits in the bottom left corner, over the status line: the command panels open on the right and stay
+ * open while they build. Only Cancel takes the pointer, so whatever the notice lies over can still be clicked.
+ */
+.studio-app .rebuild-notice {
+  position: fixed;
+  left: var(--ui-space-2);
+  bottom: var(--ui-space-1);
+  pointer-events: none;
+  z-index: var(--ui-z-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  max-width: calc(100vw - 2 * var(--ui-space-4));
+  padding: var(--ui-space-1) var(--ui-space-1) var(--ui-space-1) var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-3);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  white-space: nowrap;
+  box-shadow: var(--ui-elevation-2);
+}
+
+.studio-app .rebuild-notice-time { min-width: 4ch; font-variant-numeric: tabular-nums; }
+
+.studio-app .rebuild-notice button {
+  min-height: var(--ui-control-height);
+  padding: 0 var(--ui-space-3);
+  pointer-events: auto;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-2);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
+.studio-app .rebuild-notice-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--ui-border);
+  border-top-color: var(--ui-accent);
+  border-radius: 50%;
+  animation: rebuild-notice-turn 0.8s linear infinite;
+}
+
+@keyframes rebuild-notice-turn { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-app .rebuild-notice-spinner { animation: none; }
+}

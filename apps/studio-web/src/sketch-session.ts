@@ -1,8 +1,9 @@
 import type { WorkbenchOperation, WorkbenchProject, WorkbenchSketch } from "../../../packages/workbench-core/src/index.js";
 import { applyWorkbenchOperation, designOf } from "../../../packages/workbench-core/src/index.js";
-import { isRebuildFailure, isRebuildNote, rebuildDependentsOfAll, type RebuildResult } from "./design-regeneration.js";
+import { isRebuildFailure, isRebuildNote, type RebuildResult } from "./design-regeneration.js";
 import { upgradeLegacyProfileRefs } from "./legacy-profile-refs.js";
 import { refreshLooseSketchProjections, refreshSketchProjections } from "./sketch-projection-refresh.js";
+import { rebuildDependentsOfAll } from "./rebuild/rebuild-client.js";
 
 /**
  * The life of a working sketch against the timeline: finishing it, cancelling it, and reopening another sketch while this one has

@@ -6,8 +6,9 @@ import {
   miterChainOf, nearestFrameEdge, sharedFlangeEnds, sheetFrameOf, SHEET_MATERIAL_RULES,
   type SheetFrame, type SheetMaterialRule
 } from "../../../packages/workbench-geometry/src/index.js";
-import { flatPatternForBody, rebuildSolidFeature, sketchNormal } from "./design-regeneration.js";
+import { sketchNormal } from "./design-regeneration.js";
 import { exportFileName } from "./file-names.js";
+import { flatPatternForBody, rebuildSolidFeature } from "./rebuild/rebuild-client.js";
 
 type Vec3 = readonly [number, number, number];
 type Guide = readonly [Vec3, Vec3];

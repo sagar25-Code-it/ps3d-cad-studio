@@ -1,4 +1,4 @@
-import type { DesignSketchFeature, DesignSolidFeature, GeneralSolidBody, SketchEntity, SweepPathRef } from "../../../packages/workbench-core/src/index.js";
+import type { DesignHistory, DesignSketchFeature, DesignSolidFeature, GeneralSolidBody, SketchEntity, SweepPathRef } from "../../../packages/workbench-core/src/index.js";
 import { detectSketchProfiles, resolveProfileRegion, sampleArcToBound, sampleSplineToBound, type ProfileRegion } from "../../../packages/workbench-sketch/src/index.js";
 import {
   loftProfiles, loopCentroid, pathStartFrame, placeDirection, resamplePath, solidMeshVolume, sweepAlongPath, sweepRigid, flipped,
@@ -13,6 +13,8 @@ type Point2 = readonly [number, number];
 /** Finds a sketch feature of the timeline by ID. It may also carry `curvePath`, which gives the points of a 3D curve step (a sweep path that is not a sketch's curves). */
 export type SketchLookup = ((featureId: string) => DesignSketchFeature | undefined) & {
   readonly curvePath?: (stepId: string, strandName?: string) => { readonly ok: true; readonly points: readonly V3[] } | { readonly ok: false; readonly message: string };
+  /** The timeline it looks in. A function cannot be copied to the geometry worker, so this is what is sent instead. */
+  readonly history?: DesignHistory;
 };
 
 export type SweepLoftOutcome =

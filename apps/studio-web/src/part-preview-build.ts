@@ -1,11 +1,12 @@
 import type { DesignSolidFeature, GeneralSolidBody, WorkbenchOperation, WorkbenchProject } from "../../../packages/workbench-core/src/index.js";
 import { applyWorkbenchOperation, baseFeatureOf, designOf } from "../../../packages/workbench-core/src/index.js";
 import { applyEdgeBlend, shellBody } from "../../../packages/workbench-geometry/src/index.js";
-import { isRebuildFailure, isRebuildNote, replayBodyState } from "./design-regeneration.js";
+import { isRebuildFailure, isRebuildNote } from "./design-regeneration.js";
 import { facesOfBody } from "./edge-blend-step.js";
 import { applyParameterValues } from "./feature-parameters.js";
 import { panelDraft, panelEdgeGroups, type CommandPanelState } from "./command-panel.js";
 import type { PreviewBuild, PreviewRequest } from "./part-preview.js";
+import { previewBodyState as replayBodyState } from "./rebuild/rebuild-client.js";
 
 /**
  * Builds the ghost for a command's current inputs without committing anything. The step is added to (or changed in) a COPY of the
